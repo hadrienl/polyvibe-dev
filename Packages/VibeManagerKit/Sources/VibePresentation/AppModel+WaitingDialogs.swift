@@ -45,6 +45,8 @@ struct AnsweredStartupDialog {
   static let limit: Duration = .seconds(10)
 
   let terminal: any TerminalSession
+  /// When the terminal had last written as it was read.
+  var output: ContinuousClock.Instant?
   private let words: String
   private var goneAt: ContinuousClock.Instant?
 
@@ -53,17 +55,24 @@ struct AnsweredStartupDialog {
     words = Self.words(of: screen)
   }
 
-  /// Whether `screen` still shows that very question, its request just gone. The option pointed at
-  /// may have moved: an arrow, then Return.
-  mutating func stillShows(_ screen: String, at now: ContinuousClock.Instant) -> Bool {
+  /// Whether `screen` still shows that very question, its request there (`isAsked`) or just gone.
+  /// The option pointed at may have moved: an arrow, then Return. Other words are another question,
+  /// whatever is asked meanwhile.
+  mutating func holdsBack(_ screen: String, isAsked: Bool, at now: ContinuousClock.Instant) -> Bool
+  {
     guard Self.words(of: screen) == words else { return false }
+    // Nothing was answered yet.
+    if isAsked { return true }
     let gone = goneAt ?? now
     goneAt = gone
     return now - gone < Self.limit
   }
 
   private static func words(of screen: String) -> String {
-    screen.filter { !$0.isWhitespace && !AgentDialogScreen.defaultPointers.contains($0) }
+    // Neither the blanks nor the rules, which follow the terminal's width.
+    screen.filter {
+      !$0.isWhitespace && !"─━".contains($0) && !AgentDialogScreen.defaultPointers.contains($0)
+    }
   }
 }
 
@@ -116,6 +125,7 @@ extension AppModel {
         reportedActivity(for: id)?.requests.isEmpty ?? true, !isOwnPanel || hidesRequest(of: id)
       else {
         forgetWaitingDialog(of: id)
+        await rememberStartupDialog(of: id)
         continue
       }
       if let read = waitingDialogReads[id], read.terminal !== terminal {
@@ -156,6 +166,12 @@ extension AppModel {
       } else {
         read.sightings = 0
         read.recordedPlace = nil
+        // Gone for good, not a screen blank for a moment: asked again, it is a question again.
+        if !AgentPanelRecognition.waitsForUser(screen: screen),
+          !screen.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+          answeredStartupDialogs[id] = nil
+        }
       }
       // Started again while its screen was read: the next reading begins with the new terminal.
       guard pane(for: id)?.session === terminal else { continue }
@@ -205,15 +221,36 @@ extension AppModel {
     _ screen: String, on terminal: any TerminalSession, of id: SessionID
   ) -> Bool {
     guard var answered = answeredStartupDialogs[id] else { return false }
-    // Its request is there, its card about to be: nothing was answered yet.
-    if answered.terminal === terminal,
-      activity(for: id)?.requests.contains(where: { $0.id.key == "startup" }) == true
+    let isHeld =
+      answered.terminal === terminal
+      && answered.holdsBack(screen, isAsked: asksStartup(id), at: .now)
+    answeredStartupDialogs[id] = isHeld ? answered : nil
+    return isHeld
+  }
+
+  /// Whether the request of the agent's start is there, its card shown or about to be.
+  private func asksStartup(_ id: SessionID) -> Bool {
+    activity(for: id)?.requests.contains { $0.id.key == "startup" } == true
+  }
+
+  /// Keeps the question of a start while its request is there, whoever brought it: this watch, or
+  /// the silence of the hooks.
+  private func rememberStartupDialog(of id: SessionID) async {
+    guard let launcher, let terminal = pane(for: id)?.session, asksStartup(id) else { return }
+    let output = await launcher.lastOutput(of: id)
+    if let answered = answeredStartupDialogs[id], answered.terminal === terminal,
+      let output, answered.output == output
     {
-      return true
+      return
     }
-    let stillShows = answered.terminal === terminal && answered.stillShows(screen, at: .now)
-    answeredStartupDialogs[id] = stillShows ? answered : nil
-    return stillShows
+    guard let screen = await launcher.screen(of: id),
+      AgentPanelRecognition.waitsForUser(screen: screen),
+      // Answered while its screen was read: what is drawn may be the next question.
+      asksStartup(id), pane(for: id)?.session === terminal
+    else { return }
+    var asked = AnsweredStartupDialog(screen: screen, terminal: terminal)
+    asked.output = output
+    answeredStartupDialogs[id] = asked
   }
 
   /// Whether the agent reported a request the user is not told of: its dialog is not known drawn.
