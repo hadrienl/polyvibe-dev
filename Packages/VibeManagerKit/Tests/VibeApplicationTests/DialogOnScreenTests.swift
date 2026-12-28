@@ -83,7 +83,7 @@ private struct CodexLikeDecoder: AgentSignalDecoding {
   }
 }
 
-/// Reads the command a dialog shows from its `$ ` line, a patch's paths from its `Destination: `
+/// Reads the command a dialog shows from its `$ ` line and the `> ` ones under it, a patch's paths from its `Destination: `
 /// lines, an MCP tool from a `tool: <server> <tool>` line, Computer Use asking for an app, which
 /// no hook reports, from a `computer: <app>` line, and allows with `y`.
 private struct ScreenKeymap: AgentAnswerKeymap {
@@ -110,8 +110,10 @@ private struct ScreenKeymap: AgentAnswerKeymap {
       let names = line.dropFirst(6).split(separator: " ")
       return AgentDrawnDialog(.mcpTool(server: String(names[0]), tool: String(names[1])))
     }
-    if let line = lines.last(where: { $0.hasPrefix("$ ") }) {
-      return AgentDrawnDialog(.shownCommand(String(line.dropFirst(2))))
+    if let first = lines.lastIndex(where: { $0.hasPrefix("$ ") }) {
+      let command = [lines[first]] + lines[(first + 1)...].prefix { $0.hasPrefix("> ") }
+      return AgentDrawnDialog(
+        .shownCommand(command.map { String($0.dropFirst(2)) }.joined(separator: "\n")))
     }
     let paths = lines.filter { $0.hasPrefix("Destination: ") }.map {
       String($0.dropFirst("Destination: ".count))
@@ -644,6 +646,70 @@ struct DialogOnScreenTests {
     await fixture.tracker.terminalNotification(fixture.id, "whole:echo a")
     await fixture.screen.show("$ echo a")
     #expect(await fixture.answer(.allowOnce, to: request) == .sent)
+  }
+
+  @Test("A script tried again with another indent, the first one settled, is answered (#915)")
+  func indentedAgain() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("if x:\nrun")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(await eventually(fixture.tracker, fixture.id) { $0?.requests.isEmpty == true })
+    let request = await fixture.ask("if x:\n  run")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:if x:\n  run")
+    await fixture.screen.show("$ if x:\n> run")
+    #expect(await fixture.answer(.allowOnce, to: request) == .sent)
+  }
+
+  @Test("The same two scripts, the first taken away on a guess: nothing is typed (#915)")
+  func indentedTrackLost() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("if x:\nrun")
+    let request = await fixture.ask("if x:\n  run")
+    await fixture.tracker.terminalNotification(fixture.id, "start:if x:")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(
+      await eventually(fixture.tracker, fixture.id) { $0?.requests.map(\.id) == [request] })
+    await fixture.screen.show("$ if x:\n> run")
+    #expect(await fixture.answer(.allowOnce, to: request) == .otherDialog)
+    #expect(await fixture.written.bytes.isEmpty)
+  }
+
+  @Test("The dialog leaves its place to another between any two readings: nothing is typed (#915)")
+  func changedBeforeTheKey() async {
+    // Never changed, then from each reading on: the last one is right before the key.
+    var readings = Int.max
+    var changesAfter = Int.max
+    repeat {
+      let fixture = Fixture()
+      await fixture.start()
+      let request = await fixture.ask("touch alpha")
+      await fixture.tracker.terminalNotification(fixture.id, "whole:touch alpha")
+      let (count, written, limit) = (Count(), fixture.written, changesAfter)
+      let answer = AnswerAgentRequest(
+        tracker: fixture.tracker,
+        write: { _, bytes in
+          await written.append(bytes)
+          return true
+        },
+        screen: { _ in
+          await count.add()
+          return await count.value <= limit ? "$ touch alpha" : "$ touch beta"
+        },
+        sleep: { _ in await Task.yield() })
+      let outcome = await answer(.allowOnce, to: request)
+      if changesAfter == Int.max {
+        #expect(outcome == .sent)
+        readings = await count.value
+        #expect(readings >= 3)
+        changesAfter = 0
+      } else {
+        #expect(outcome == .otherDialog, "after \(changesAfter) readings")
+        #expect(await written.bytes.isEmpty, "after \(changesAfter) readings")
+      }
+      changesAfter += 1
+    } while changesAfter < readings
   }
 
   @Test("A request the dialog drawn cannot be stays answered in the session")

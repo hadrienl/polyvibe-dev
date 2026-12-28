@@ -186,7 +186,8 @@ public struct AnswerAgentRequest: Sendable {
     // before drawing it (#283). The screen is read first: every dialog on it was reported by then,
     // and once the log is read up to its end, every report is known. Read again after, it must
     // show the same dialog — the keys are taken from that last reading.
-    if await tracker.readsRequestsOnScreen(id.sessionID) {
+    let isNamedOnScreen = await tracker.readsRequestsOnScreen(id.sessionID)
+    if isNamedOnScreen {
       let before = text
       guard await tracker.catchUp(id.sessionID), let before else {
         return await tracker.isFirstRequest(id) ? .otherDialog : .requestGone
@@ -228,9 +229,18 @@ public struct AnswerAgentRequest: Sendable {
           return .interrupted
         }
       }
-      // Earlier answers may already have advanced to a review. Only leaving the
-      // dialog that awaits the final key proves the whole interaction completed.
-      if confirmsDelivery, index == steps.count - 1 {
+      if index == 0, isNamedOnScreen {
+        // Read once more, right before the key: answered in the terminal meanwhile, the dialog has
+        // left its place to another.
+        finalScreen = await screen(id.sessionID)
+        guard let shown = await tracker.drawnDialog(finalScreen, in: id.sessionID),
+          await tracker.drawnDialog(text, in: id.sessionID) == shown,
+          await tracker.isFirstRequest(id)
+        else { return await tracker.isFirstRequest(id) ? .otherDialog : .requestGone }
+        typed = ContinuousClock.now
+      } else if confirmsDelivery, index == steps.count - 1 {
+        // Earlier answers may already have advanced to a review. Only leaving the
+        // dialog that awaits the final key proves the whole interaction completed.
         finalScreen = await screen(id.sessionID)
         // Before the write: what the agent draws after it, however quick, answers the key.
         typed = ContinuousClock.now
