@@ -84,11 +84,13 @@ def run(proof):
     time.sleep(1)
     proof.shot("folded")
     told("Show Children", "Collapsed", 2)
-    click(report, times=2)
+    click(report, times=3)
     time.sleep(1)
-    proof.expect(
-        "two quick clicks unfold and fold, and do not open the session",
-        lambda r: names(r) == folded and r["selected"] == "Session 4")
+    report = proof.expect(
+        "three quick clicks end unfolded, and do not open the session",
+        lambda r: names(r) == shown and r["selected"] == "Session 4" and r["childrenPoint"])
+    click(report)
+    report = proof.expect("one more folds", lambda r: names(r) == folded and r["childrenPoint"])
 
     # The keyboard, on the coordinator's row. A letter clicked first: the name, away from the count.
     x, y = report["childrenPoint"]
@@ -114,6 +116,17 @@ def run(proof):
                   if n.get_name() == "Show Children")
     Atspi.Action.do_action(button, 0)
     proof.expect("a screen reader's press shows them", lambda r: names(r) == shown)
+
+    # The keyboard on a child folded away goes to its coordinator, whose Right shows them again.
+    proof.reach("Session 1, ", "list item", starts=True)
+    proof.key("Down")
+    report = proof.expect(
+        "Down goes to the first child", lambda r: r["selected"] == "Session 2" and r["childrenPoint"])
+    click(report)
+    proof.expect("folded under the keyboard", lambda r: names(r) == folded)
+    time.sleep(0.5)
+    proof.key("Right")
+    proof.expect("the coordinator has the keyboard", lambda r: names(r) == shown)
 
     # Again and again, while children are created under it.
     proof.reach("Session 1, ", "list item", starts=True)

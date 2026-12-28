@@ -415,14 +415,21 @@
 
     private func makeChildren(_ token: String, in row: Row) -> Children {
       let children = Children()
-      let content = WinUI.StackPanel()
-      content.orientation = .horizontal
-      content.spacing = 5
+      // The words give way when the column is narrow, not the arrow.
+      let content = WinUI.Grid()
+      content.columnSpacing = 5
       children.words.fontSize = 12
       children.words.lineHeight = 16
       children.words.textWrapping = .noWrap
+      children.words.textTrimming = .characterEllipsis
       children.words.verticalAlignment = .center
-      for part in [children.mark, children.words, children.arrow] { content.children.append(part) }
+      for (index, part) in [children.mark, children.words, children.arrow].enumerated() {
+        let column = WinUI.ColumnDefinition()
+        column.width = WinUI.GridLength(value: 1, gridUnitType: index == 1 ? .star : .auto)
+        content.columnDefinitions.append(column)
+        WinUI.Grid.setColumn(part, Int32(index))
+        content.children.append(part)
+      }
       let button = children.button
       button.content = content
       button.horizontalAlignment = .left
@@ -473,6 +480,12 @@
       let weight = UWP.FontWeight(weight: shown.needsAttention ? 600 : 400)
       children.words.fontWeight = weight
       children.note.fontWeight = weight
+      if children.tooltip != shown.tooltip {
+        children.tooltip = shown.tooltip
+        let tooltip: Any? = shown.tooltip.isEmpty ? nil : shown.tooltip
+        ToolTipService.setToolTip(children.button, tooltip)
+        ToolTipService.setToolTip(children.note, tooltip)
+      }
       guard let action = shown.action else {
         children.button.visibility = .collapsed
         children.note.text = shown.words
@@ -506,10 +519,6 @@
       }
       AutomationProperties.setName(button, action)
       AutomationProperties.setHelpText(button, shown.words)
-      if children.tooltip != shown.tooltip {
-        children.tooltip = shown.tooltip
-        ToolTipService.setToolTip(button, shown.tooltip)
-      }
       button.visibility = .visible
     }
 

@@ -157,10 +157,12 @@ static void apply_children(GtkWidget *row, const Row *line) {
     gtk_label_set_markup(GTK_LABEL(words), markup);
     g_free(markup);
   }
+  const char *tooltip = line->children_tooltip;
+  gtk_widget_set_tooltip_text(folds ? button : note,
+                              tooltip != NULL && tooltip[0] != '\0' ? tooltip : NULL);
   if (!folds) return;
   gtk_image_set_from_icon_name(GTK_IMAGE(child(row, "children-icon")), line->children_icon);
   gtk_image_set_from_icon_name(GTK_IMAGE(child(row, "children-arrow")), line->children_arrow);
-  gtk_widget_set_tooltip_text(button, line->children_tooltip);
   gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                  line->children_action, GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
                                  line->children, -1);
@@ -846,6 +848,17 @@ void polyvibe_sidebar_set_tokens(void *handle, const char *const *tokens, size_t
                                 GTK_LIST_SCROLL_FOCUS, NULL);
         break;
       }
+    }
+    // On a child folded away: its coordinator takes it, or Right would no longer unfold.
+    const char *above = prefix > 0 ? tokens[prefix - 1] : NULL;
+    Row *line = above != NULL ? g_hash_table_lookup(sidebar->rows, above) : NULL;
+    gboolean is_back = FALSE;
+    for (size_t index = 0; !is_back && index < count; index++) {
+      is_back = strcmp(tokens[index], focused) == 0;
+    }
+    if (!is_back && line != NULL && line->children_action != NULL && !line->children_expanded) {
+      gtk_list_view_scroll_to(GTK_LIST_VIEW(sidebar->view), prefix - 1, GTK_LIST_SCROLL_FOCUS,
+                              NULL);
     }
     g_free(focused);
   }

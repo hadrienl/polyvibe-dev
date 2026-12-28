@@ -35,7 +35,7 @@ def session(index):
     made.pop("statusHistory", None)
     if children and index == 0:
         made["coordination"] = {"role": "coordinator"}
-    elif index <= children:
+    elif 0 < index <= children:
         made["coordination"] = {"role": "child", "coordinator": coordinator}
     return made
 

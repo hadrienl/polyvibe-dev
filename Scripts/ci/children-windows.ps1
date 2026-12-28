@@ -88,10 +88,12 @@ function Test-Children {
   Start-Sleep -Seconds 1
   Save-Screen 'folded'
   Assert-Told 'Show Children' 'Collapsed' 2
-  Invoke-Click (Find-Named 'Button' 'Show Children') 2
+  Invoke-Click (Find-Named 'Button' 'Show Children') 3
   Start-Sleep -Seconds 1
-  Expect 'two quick clicks unfold and fold, and do not open the session' {
-    param($r) (Get-Names $r) -ceq $folded -and $r.selected -ceq 'Session 4' }
+  Expect 'three quick clicks end unfolded, and do not open the session' {
+    param($r) (Get-Names $r) -ceq $shown -and $r.selected -ceq 'Session 4' }
+  Invoke-Click (Find-Named 'Button' 'Hide Children')
+  Expect 'one more folds' { param($r) (Get-Names $r) -ceq $folded }
 
   # The keyboard, on the coordinator's row.
   (Find-Named 'ListItem' 'Session 1,*').SetFocus()
