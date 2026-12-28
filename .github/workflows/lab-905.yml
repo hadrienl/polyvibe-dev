@@ -1,11 +1,11 @@
 name: Lab 905 (temporary)
 on:
   push:
-    branches: [lab/905-quota]
+    branches: [lab/905-uia]
 permissions:
   contents: read
 concurrency:
-  group: lab-905-quota
+  group: lab-905-uia
   cancel-in-progress: true
 jobs:
   parse:
@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [replay-web, replay-web-again, replay-web-heap, children-web, children-web-heap]
+        scenario: [replay-uia, replay-web-uia, children-uia, children-uia-heap, children-mta]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The published beta 3 and the Windows App Runtime

@@ -13,7 +13,7 @@ New-Item -ItemType Directory -Force $bin, $home905, $work | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'fake_codex.py') $bin
 if ($Scenario -like '*quota*') { $env:LAB_QUOTA = '1'; $env:LAB_RESET = if ($Scenario -like '*relaunch*') { '1200' } else { '150' }; $Seconds = 400 }
 if ($Scenario -like 'ask*') { $env:LAB_ASKS = '1' }
-if ($Scenario -match '^(replay|children)') { $env:LAB_MODE = $Matches[1]; if ($Scenario -like '*-web*') { $env:LAB_WEB = '1' }; $env:LAB_ASKS = '1'; $env:LAB_QUOTA = '1'; $env:LAB_RESET = '3000' }
+if ($Scenario -match '^(replay|children)') { $env:LAB_MODE = $Matches[1]; if ($Scenario -like '*-web*') { $env:LAB_WEB = '1' }; $mta = $Scenario -like '*-mta*'; if ($mta) { $env:POLYVIBE_APARTMENT = 'mta' }; $env:POLYVIBE_SHELL_REPORT = Join-Path $env:RUNNER_TEMP 'shell.json'; $env:LAB_ASKS = '1'; $env:LAB_QUOTA = '1'; $env:LAB_RESET = '3000' }
 python (Join-Path $PSScriptRoot 'prepare.py') $data $home905 $bin $work
 if ($LASTEXITCODE) { throw 'prepare failed' }
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Polyvibe.exe'
@@ -134,7 +134,13 @@ function Show-Crash {
   }
 }
 # The tester's two stops, played again and again, each time from the same data.
+function Start-Client([int] $Cycle) {
+  $process.Refresh()
+  $script:client = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'client.ps1')`"", $process.Id, ([int64]$process.MainWindowHandle), "`"$Output\client-$Cycle.log`""
+}
+$offsets = @(); $apartments = @{}
 function Start-App([int] $Cycle) {
+  Remove-Item $env:POLYVIBE_SHELL_REPORT -ErrorAction SilentlyContinue
   $script:process = Start-Process $Executable -PassThru -RedirectStandardOutput "$Output\app-$Cycle.log" -RedirectStandardError "$Output\app-$Cycle.err.log"
   $null = $script:process.Handle
   $until = (Get-Date).AddSeconds(60)
@@ -174,8 +180,11 @@ if ($env:LAB_MODE) {
   while ((Get-Date) -lt $stop) {
     $cycle += 1
     Get-ChildItem $bin -Filter 'running-*' | Remove-Item -Force
-    Start-App $cycle; Maximize-All; Front
+    Start-App $cycle; if (-not $mta) { Maximize-All }; Front
     $at = Get-Date
+    try { $kind = "$((Get-Content -Raw $env:POLYVIBE_SHELL_REPORT | ConvertFrom-Json).apartment)" } catch { $kind = 'unknown' }
+    $apartments[$kind] = 1 + $apartments[$kind]
+    if ($Scenario -like '*-uia*') { Start-Client $cycle }
     if ($env:LAB_MODE -eq 'replay') {
       $n = 0
       foreach ($name in 'Coordinator', 'Codex 1', 'Codex 2') { $n += 1; [void](Open-Session $name); Start-Sleep -Milliseconds (400 * $slow); Send '^+r' 300; Wait-Running $n (15 * $slow); Start-Sleep -Milliseconds 800 }
@@ -202,7 +211,7 @@ if ($env:LAB_MODE) {
       Watch 4000
     } else {
       # The pointer over the rows while the coordinator's two children come into the list.
-      [void](Open-Session 'Coordinator'); Send '^+r' 300
+      if ($mta) { Send '^1' 600; Send '^+r' 300; Wait-Running 1 15; Watch (1000 + 700 * ($cycle % 8)); Start-Client $cycle } else { [void](Open-Session 'Coordinator'); Send '^+r' 300 }
       foreach ($i in 0..70) { if ($process.HasExited) { break }; if ($cycle % 3) { [void][Lab]::SetCursorPos(130, 180 + 12 * ($i % 20)) }; Watch 180 }
       Watch 4000
     }
@@ -213,7 +222,13 @@ if ($env:LAB_MODE) {
     $waits += @(Select-String -Path $log -Pattern 'session.quotaWait"' -SimpleMatch -ErrorAction SilentlyContinue).Count
     $made += @(Select-String -Path $log -Pattern 'childCreated' -SimpleMatch -ErrorAction SilentlyContinue).Count
     Say "cycle $cycle, agents $(Running), answered $answered, emptied $emptied, waits $waits, children $made, web $webs"
-    if ($process.HasExited) { $crashed = $true; break }
+    if ($process.HasExited -and $mta) {
+      # The witness: where a window in the other apartment dies, launch after launch.
+      Start-Sleep -Seconds 2
+      $said = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; StartTime = $at } -MaxEvents 1 -ErrorAction SilentlyContinue
+      $where = if ($said) { "$($said.Properties[3].Value) $($said.Properties[6].Value) +$($said.Properties[7].Value)" } else { "none, exit 0x{0:X8}" -f $process.ExitCode }
+      $offsets += $where; Write-Host "  died: $where"
+    } elseif ($process.HasExited) { $crashed = $true; break }
     # Ended all at once, the host too, then the same data again.
     Stop-Process -Name Polyvibe, codex, msedgewebview2 -Force -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process -Filter "Name like 'python%'" | Where-Object { $_.CommandLine -like '*fake_codex*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -223,6 +238,9 @@ if ($env:LAB_MODE) {
       Copy-Item "$root\$($pair[1])" $pair[0] -Recurse -Force
     }
   }
+  Write-Host "APARTMENTS $(($apartments.GetEnumerator() | ForEach-Object { "$($_.Key) x$($_.Value)" }) -join ', ')"
+  $offsets | Group-Object | Sort-Object Count -Descending | ForEach-Object { Write-Host "OFFSET $($_.Count) x $($_.Name)" }
+  Get-ChildItem $Output -Filter 'client-*.log' | Select-Object -First 4 | ForEach-Object { Write-Host "CLIENT $($_.Name) $(Get-Content $_.FullName -Tail 1)" }
   Write-Host "REPLAYED $cycle cycles, answered $answered, emptied $emptied, waits $waits, children $made, web $webs"
   if ($crashed) { Write-Host ('CRASHED in cycle {0}, exit code 0x{1:X8}, {2:N1} s after the launch' -f $cycle, $process.ExitCode, ((Get-Date) - $at).TotalSeconds); Show-Crash; exit 1 }
   Write-Host 'ALIVE'
