@@ -228,7 +228,9 @@ public enum AgentActivityMachine {
       }
 
     case .startupDialogDrawn:
-      // Read before the hooks' silence says it: the same guess, sooner, never a second one.
+      // Read before the hooks' silence says it: the same guess, sooner, never a second one. The
+      // agent still starts: once answered, another dialog may follow, and nothing is to be typed
+      // before its hooks speak or their time is up.
       guard case .unconfirmed = next.source else { break }
       next.guessStartupDialog(context: context)
 
@@ -236,6 +238,7 @@ public enum AgentActivityMachine {
       if case .unconfirmed(let since) = next.source,
         context.now.timeIntervalSince(since) >= confirmationTimeout.seconds
       {
+        next.source = .inferred
         next.guessStartupDialog(context: context)
       }
       if !next.isStructured, next.activity == .working,
@@ -665,14 +668,9 @@ extension AgentActivityState {
     }
   }
 
-  /// A dialog of the start read off the screen was answered, the hooks still silent: another may
-  /// follow it — Claude Code asks about the external imports once the folder is trusted — and
-  /// nothing will say so. The guess of a start is made again, should they stay silent. Not after
-  /// a guess no screen confirmed: hooks that never speak would be guessed at for ever.
+  /// A dialog of the CLI's start holds its hooks back, most likely: the user is told there is one
+  /// to answer (#273). The first word of the hooks takes it away.
   mutating func guessStartupDialog(context: AgentActivityContext) {
-    source = .inferred
-    // Hooks that stay silent are held back by a dialog of the CLI's start, most likely: the
-    // user is told there is one to answer (#273). The first word of the hooks takes it away.
     guard requests.isEmpty else { return }
     enqueue(
       AgentRequestNotice(
@@ -682,6 +680,10 @@ extension AgentActivityState {
     if !requests.isEmpty { activity = .awaitingUser(.approval) }
   }
 
+  /// A dialog of the start read off the screen was answered, the hooks still silent: another may
+  /// follow it — Claude Code asks about the external imports once the folder is trusted — and
+  /// nothing will say so. The guess of a start is made again, should they stay silent. Not after
+  /// a guess no screen confirmed: hooks that never speak would be guessed at for ever.
   mutating func awaitNextStartupDialog(
     after prompt: AgentTerminalPrompt, context: AgentActivityContext
   ) {

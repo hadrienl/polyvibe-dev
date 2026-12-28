@@ -256,6 +256,7 @@ public final class AppModel {
   /// stands for it (#886). Followed on Windows and Linux.
   var waitingDialogs: [SessionID: AgentRequest] = [:]
   @ObservationIgnored var waitingDialogReads: [SessionID: WaitingDialogRead] = [:]
+  @ObservationIgnored var answeredStartupDialogs: [SessionID: AnsweredStartupDialog] = [:]
   @ObservationIgnored var waitingDialogWatch: Task<Void, Never>?
   /// The screens followed for a permission under Codex's automatic review, until its dialog shows.
   @ObservationIgnored var permissionDialogReads:

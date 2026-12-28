@@ -38,6 +38,35 @@ enum WaitingDialogPlace: String, DiagnosticTokenConvertible {
   case panel
 }
 
+/// The question of a start that was said, kept once its request is gone: an agent slow to draw what
+/// follows still shows it, and it is not to be asked again (#915).
+struct AnsweredStartupDialog {
+  /// How long the same words may stay on screen, then, before they are a question again.
+  static let limit: Duration = .seconds(10)
+
+  let terminal: any TerminalSession
+  private let words: String
+  private var goneAt: ContinuousClock.Instant?
+
+  init(screen: String, terminal: any TerminalSession) {
+    self.terminal = terminal
+    words = Self.words(of: screen)
+  }
+
+  /// Whether `screen` still shows that very question, its request just gone. The option pointed at
+  /// may have moved: an arrow, then Return.
+  mutating func stillShows(_ screen: String, at now: ContinuousClock.Instant) -> Bool {
+    guard Self.words(of: screen) == words else { return false }
+    let gone = goneAt ?? now
+    goneAt = gone
+    return now - gone < Self.limit
+  }
+
+  private static func words(of screen: String) -> String {
+    screen.filter { !$0.isWhitespace && !AgentDialogScreen.defaultPointers.contains($0) }
+  }
+}
+
 /// The safety net of the requests (#886): a dialog the agent's hooks did not report, or one of a
 /// kind nobody knows, never holds an agent without a word. Its screen is read, the session shown to
 /// wait, and the user sent to its terminal. Nothing is typed, nothing is answered.
@@ -67,6 +96,7 @@ extension AppModel {
     waitingDialogWatch?.cancel()
     waitingDialogWatch = nil
     waitingDialogReads = [:]
+    answeredStartupDialogs = [:]
   }
 
   private func readWaitingDialogs() async {
@@ -76,6 +106,7 @@ extension AppModel {
     }.map(\.id)
     let gone = Set(waitingDialogs.keys).union(waitingDialogReads.keys).subtracting(watched)
     for id in gone { forgetWaitingDialog(of: id) }
+    answeredStartupDialogs = answeredStartupDialogs.filter { watched.contains($0.key) }
     for id in watched {
       guard !Task.isCancelled else { return }
       // A request is known; or the application opened the panel itself and shows it: read then
@@ -115,7 +146,11 @@ extension AppModel {
       } else {
         showsDialog = AgentPanelRecognition.waitsForUser(screen: screen)
       }
-      if showsDialog {
+      if showsDialog, isAnsweredStartup(screen, on: terminal, of: id) {
+        read.sightings = 0
+        // Read again though the terminal writes nothing: it may stay there for good.
+        read.output = nil
+      } else if showsDialog {
         if read.sightings == 0 { read.isSeenInTerminal = isTerminalInFront(of: id) }
         read.sightings += 1
       } else {
@@ -128,7 +163,7 @@ extension AppModel {
       guard reportedActivity(for: id)?.requests.isEmpty ?? true else { continue }
       guard situation == .atWork else {
         if read.sightings >= Self.waitingDialogSightings {
-          await dialogStands(on: screen, in: situation, of: id)
+          await dialogStands(on: screen, of: terminal, in: situation, of: id)
         }
         continue
       }
@@ -154,13 +189,31 @@ extension AppModel {
   /// A dialog read long enough where the watch says nothing itself: an agent's start has a request
   /// of its own for it, and a panel of the application's is on screen already.
   private func dialogStands(
-    on screen: String, in situation: WaitingDialogSituation, of id: SessionID
+    on screen: String, of terminal: any TerminalSession, in situation: WaitingDialogSituation,
+    of id: SessionID
   ) async {
     if situation == .ownPanel {
       recordWaitingDialog(at: .panel, of: id)
     } else if await activityTracker?.startupDialogDrawn(screen, in: id) == true {
+      answeredStartupDialogs[id] = AnsweredStartupDialog(screen: screen, terminal: terminal)
       recordWaitingDialog(at: .startup, of: id)
     }
+  }
+
+  /// Whether the dialog on screen is the question of the start already said, its request gone since.
+  private func isAnsweredStartup(
+    _ screen: String, on terminal: any TerminalSession, of id: SessionID
+  ) -> Bool {
+    guard var answered = answeredStartupDialogs[id] else { return false }
+    // Its request is there, its card about to be: nothing was answered yet.
+    if answered.terminal === terminal,
+      activity(for: id)?.requests.contains(where: { $0.id.key == "startup" }) == true
+    {
+      return true
+    }
+    let stillShows = answered.terminal === terminal && answered.stillShows(screen, at: .now)
+    answeredStartupDialogs[id] = stillShows ? answered : nil
+    return stillShows
   }
 
   /// Whether the agent reported a request the user is not told of: its dialog is not known drawn.
