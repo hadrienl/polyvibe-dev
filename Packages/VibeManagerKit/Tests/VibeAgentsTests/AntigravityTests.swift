@@ -185,6 +185,7 @@ struct AntigravityTests {
           overrides["toolPermission"] as? String
             == (mode == .manual ? "request-review" : "proceed-in-sandbox"))
         #expect(args.contains("--sandbox") == (mode == .autoReview))
+        #expect(AgentLaunchApproval(args) == (mode == .autoReview ? .automatic : .manual))
         #expect(!args.contains("--dangerously-skip-permissions"))
         #expect(!args.contains("--prompt-interactive"))
         if mode == .autoReview {

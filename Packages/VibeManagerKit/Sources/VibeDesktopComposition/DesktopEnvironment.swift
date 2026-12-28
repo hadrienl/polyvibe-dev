@@ -420,6 +420,10 @@ public final class DesktopEnvironment {
         lastOutput: { [weak launcher] id in await launcher?.lastOutput(of: id) },
         screen: { [weak launcher] id in await launcher?.screen(of: id) },
         redraw: { [weak launcher] id in await launcher?.redrawScreenIfTrimmed(of: id) ?? false },
+        enlarge: { [weak launcher] id, rows in
+          await launcher?.enlargeTerminal(of: id, toRows: rows) ?? false
+        },
+        restore: { [weak launcher] id in await launcher?.restoreTerminal(of: id) },
         diagnostics: diagnostics, confirmsDelivery: true),
       requestPreferences: requestPreferences,
       agentUpdatePreferences: UserDefaultsAgentUpdatePreferences(suiteName: data.defaultsSuite),

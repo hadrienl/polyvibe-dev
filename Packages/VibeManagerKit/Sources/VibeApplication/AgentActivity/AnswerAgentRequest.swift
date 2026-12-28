@@ -62,6 +62,8 @@ public struct AnswerAgentRequest: Sendable {
   private let lastOutput: @Sendable (SessionID) async -> ContinuousClock.Instant?
   private let screen: @Sendable (SessionID) async -> String?
   private let redraw: @Sendable (SessionID) async -> Bool
+  private let enlarge: @Sendable (SessionID, Int) async -> Bool
+  private let restore: @Sendable (SessionID) async -> Void
   private let sleep: @Sendable (Duration) async throws -> Void
   private let diagnostics: Diagnostics
   private let confirmsDelivery: Bool
@@ -74,12 +76,17 @@ public struct AnswerAgentRequest: Sendable {
   ///   - screen: what the session's terminal shows now, as text; `nil` when it cannot be told.
   ///   - redraw: has the session's agent draw its whole screen again, when what `screen` reads
   ///     cannot be all of it — its history trimmed (#563); `false` when nothing was asked.
+  ///   - enlarge: gives the session's terminal that many rows, for a dialog too tall for it to be
+  ///     drawn whole (#915); `false` when it was not, and `restore` is then not called.
+  ///   - restore: gives it back the size it had.
   public init(
     tracker: TrackAgentActivity,
     write: @escaping @Sendable (SessionID, [UInt8]) async -> Bool,
     lastOutput: @escaping @Sendable (SessionID) async -> ContinuousClock.Instant? = { _ in nil },
     screen: @escaping @Sendable (SessionID) async -> String? = { _ in nil },
     redraw: @escaping @Sendable (SessionID) async -> Bool = { _ in false },
+    enlarge: @escaping @Sendable (SessionID, Int) async -> Bool = { _, _ in false },
+    restore: @escaping @Sendable (SessionID) async -> Void = { _ in },
     sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
     diagnostics: Diagnostics = .disabled,
     confirmsDelivery: Bool = false,
@@ -91,6 +98,8 @@ public struct AnswerAgentRequest: Sendable {
     self.lastOutput = lastOutput
     self.screen = screen
     self.redraw = redraw
+    self.enlarge = enlarge
+    self.restore = restore
     self.sleep = sleep
     self.diagnostics = diagnostics
     self.confirmsDelivery = confirmsDelivery
@@ -107,7 +116,15 @@ public struct AnswerAgentRequest: Sendable {
         for: answer, to: id, screen: await tracker.dialogScreen(before, in: id.sessionID)) ?? []
     var written: [[UInt8]] = []
     var reread: String?
-    let outcome = await give(answer, to: id, written: &written, reread: &reread)
+    var isEnlarged = false
+    let outcome = await give(
+      answer, to: id, written: &written, reread: &reread, isEnlarged: &isEnlarged)
+    // Read before the terminal is given its size back: what the answer was refused on.
+    var seen: AgentDialogSeen?
+    if outcome == .otherDialog {
+      seen = await tracker.dialogSeen(await screen(id.sessionID), insteadOf: id)
+    }
+    if isEnlarged { await restore(id.sessionID) }
     // Read again before anything was typed: the report shows what the keys were read off.
     if let reread {
       before = reread
@@ -124,18 +141,21 @@ public struct AnswerAgentRequest: Sendable {
           after: answer.withoutTypedText(await screen(id.sessionID) ?? "<unavailable>"),
           keys: keys, writtenKeys: written))
     }
-    diagnostics.record(
-      .session, outcome == .sent ? .info : .notice, "request.answered",
-      [
-        "session": diagnostics.pseudonym(id.sessionID), "outcome": .token(DiagnosticToken(outcome)),
-        "answer": .token(answer.diagnosticToken),
-      ])
+    var fields: [(name: StaticString, value: DiagnosticValue)] = [
+      ("session", diagnostics.pseudonym(id.sessionID)),
+      ("outcome", .token(DiagnosticToken(outcome))), ("answer", .token(answer.diagnosticToken)),
+    ]
+    if let seen { fields.append(("dialog", .token(DiagnosticToken(seen)))) }
+    if isEnlarged { fields.append(("enlarged", .flag(true))) }
+    diagnostics.log.record(
+      DiagnosticEvent(
+        .session, outcome == .sent ? .info : .notice, "request.answered", fields: fields))
     return outcome
   }
 
   private func give(
     _ answer: AgentAnswer, to id: AgentRequestID, written: inout [[UInt8]],
-    reread: inout String?
+    reread: inout String?, isEnlarged: inout Bool
   ) async -> Outcome {
     guard await tracker.offers(answer, to: id) else {
       return await tracker.isFirstRequest(id) ? .notAnswerable : .requestGone
@@ -149,17 +169,31 @@ public struct AnswerAgentRequest: Sendable {
     let read = await readScreen(answering: answer, to: id)
     if read.isReread { reread = read.text }
     var text = read.text
+    var isReread = read.isReread
+    // Too tall for its terminal, the dialog is drawn cut short, and would be at every try: it is
+    // read, and answered, in a terminal tall enough for it.
+    if let lines = await tracker.linesOfCutDialog(text, in: id.sessionID),
+      lines <= Self.tallestDialog
+    {
+      isEnlarged = await enlarge(id.sessionID, Self.rows(forDialogOf: lines))
+      if isEnlarged, let whole = await readWholeDialog(in: id.sessionID) {
+        text = whole
+        reread = whole
+        isReread = true
+      }
+    }
     // Whose dialog is drawn is read off the screen, against every request the agent reported
     // before drawing it (#283). The screen is read first: every dialog on it was reported by then,
     // and once the log is read up to its end, every report is known. Read again after, it must
     // show the same dialog — the keys are taken from that last reading.
-    if await tracker.readsRequestsOnScreen(id.sessionID) {
+    let isNamedOnScreen = await tracker.readsRequestsOnScreen(id.sessionID)
+    if isNamedOnScreen {
       let before = text
       guard await tracker.catchUp(id.sessionID), let before else {
         return await tracker.isFirstRequest(id) ? .otherDialog : .requestGone
       }
       text = await screen(id.sessionID)
-      if read.isReread { reread = text }
+      if isReread { reread = text }
       guard let text, await tracker.dialogOnScreen(text, readBefore: before, isFor: id) else {
         let isFirst = await tracker.isFirstRequest(id)
         // A dialog no hook reports may be the one drawn: its card takes this one's place, to be
@@ -195,9 +229,18 @@ public struct AnswerAgentRequest: Sendable {
           return .interrupted
         }
       }
-      // Earlier answers may already have advanced to a review. Only leaving the
-      // dialog that awaits the final key proves the whole interaction completed.
-      if confirmsDelivery, index == steps.count - 1 {
+      if index == 0, isNamedOnScreen {
+        // Read once more, right before the key: answered in the terminal meanwhile, the dialog has
+        // left its place to another.
+        finalScreen = await screen(id.sessionID)
+        guard let shown = await tracker.drawnDialog(finalScreen, in: id.sessionID),
+          await tracker.drawnDialog(text, in: id.sessionID) == shown,
+          await tracker.isFirstRequest(id)
+        else { return await tracker.isFirstRequest(id) ? .otherDialog : .requestGone }
+        typed = ContinuousClock.now
+      } else if confirmsDelivery, index == steps.count - 1 {
+        // Earlier answers may already have advanced to a review. Only leaving the
+        // dialog that awaits the final key proves the whole interaction completed.
         finalScreen = await screen(id.sessionID)
         // Before the write: what the agent draws after it, however quick, answers the key.
         typed = ContinuousClock.now
@@ -577,6 +620,40 @@ public struct AnswerAgentRequest: Sendable {
     return (drawn, true)
   }
 
+  /// The tallest dialog a terminal is enlarged for, in lines of what it asks: past it, the answer
+  /// is given in the terminal.
+  static let tallestDialog = 200
+
+  /// Room for what a dialog asks, for its options — the one that allows a prefix repeats the
+  /// command — and for its title and its footer.
+  static func rows(forDialogOf lines: Int) -> Int {
+    2 * lines + 30
+  }
+
+  /// The screen once its dialog is drawn whole in a terminal made taller, the same twice in a row
+  /// whatever else moves on screen, the second reading taken even past the limit;
+  /// `nil` when it is not in time.
+  private func readWholeDialog(in id: SessionID) async -> String? {
+    var previous: AgentDrawnDialog?
+    let start = ContinuousClock.now
+    for _ in 0..<Self.dialogReadings
+    where previous != nil || ContinuousClock.now - start < Self.dialogLimit {
+      do {
+        try await sleep(Self.dialogWait)
+      } catch {
+        return nil
+      }
+      guard let text = await screen(id), let dialog = await tracker.drawnDialog(text, in: id)
+      else {
+        previous = nil
+        continue
+      }
+      if dialog == previous { return text }
+      previous = dialog
+    }
+    return nil
+  }
+
   /// The screen once it shows the dialog `answer` is given to, answered before the agent drew it
   /// (#830); `nil` when it is not drawn in time, or when the requests of the session change
   /// meanwhile: the dialog drawn next may then be another's.
@@ -692,6 +769,27 @@ public struct AnswerAgentRequest: Sendable {
       }
     } while ContinuousClock.now - start < Self.settleLimit
   }
+}
+
+/// What a screen showed in place of the dialog an answer was for (#915): why it was not typed, for
+/// a diagnostic that must not hold what was on screen.
+public enum AgentDialogSeen: String, Hashable, Sendable, DiagnosticTokenConvertible {
+  case noScreen
+  case noDialog
+  /// Drawn without all of what it asks, its terminal too short.
+  case cutShort
+  /// A dialog, of no kind that is read.
+  case unread
+  /// Read, and no request reported is it.
+  case unknownRequest
+  /// Read, and another request's.
+  case otherRequest
+  /// Read, and as fit for another request.
+  case severalRequests
+  /// Read as the request's, after a request was taken away on a guess.
+  case trackLost
+  /// Read as the request's, too late: it changed meanwhile, or the log was not read in time.
+  case itsOwn
 }
 
 extension AgentAnswer {

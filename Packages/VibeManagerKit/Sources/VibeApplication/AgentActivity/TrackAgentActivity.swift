@@ -55,6 +55,37 @@ public actor TrackAgentActivity {
     /// When the process was adopted: a log line dated before it was written while the
     /// application was closed.
     var adoptedAt: Date?
+    /// The commands reported by this process, by their hash without a blank: a dialog leaves the
+    /// tabs out, and may be that of any of them that reads the same, settled on a guess or not
+    /// (#915). Kept in memory only.
+    var commands: [Int: Set<String>] = [:]
+
+    mutating func noteCommand(of content: AgentRequestContent) {
+      guard case .permission(let permission) = content, permission.tool == .shell,
+        let command = permission.subject
+      else { return }
+      commands[AgentDrawnDialog.withoutBlanks(command).hashValue, default: []].insert(command)
+    }
+
+    /// Whether `dialog` may be that of another command than `request`'s, in the queue or no longer.
+    func mayBeAnother(_ dialog: AgentDrawnDialog, than request: AgentRequest) -> Bool {
+      guard case .shownCommand(let shown) = dialog.subject,
+        case .permission(let permission) = request.content, let command = permission.subject
+      else { return false }
+      let others = commands[AgentDrawnDialog.withoutBlanks(shown).hashValue] ?? []
+      // Without a tab in either, only their lines are laid out otherwise — a script tried again with
+      // another indent —: a doubt when a request was taken away on a guess, not otherwise.
+      if others.contains(where: {
+        $0 != command && (state.isTrackLost || $0.contains("\t") || command.contains("\t"))
+          && AgentDrawnDialog.fits($0, shownAs: shown)
+      }) {
+        return true
+      }
+      // What a process adopted had reported before is not known.
+      let isInDoubt = state.isTrackLost || adoptedAt != nil
+      return isInDoubt && dialog.matchesOnlyWithoutTabs(request)
+        || state.isTrackLost && adoptedAt != nil
+    }
   }
 
   /// An answer waiting for the session's log to be read up to `target` (#283).
@@ -198,6 +229,7 @@ public actor TrackAgentActivity {
     tracked.sourceEvent = nil
     tracked.conversationIdentifier = nil
     tracked.adoptedAt = nil
+    tracked.commands = [:]
     tracked.state = reduce(tracked.state, .processStarted(structured: decoder != nil), for: id)
     sessions[id] = tracked
     if decoder != nil { follow(id, from: nil) }
@@ -233,6 +265,8 @@ public actor TrackAgentActivity {
     tracked.restoredUnprompted = false
     tracked.conversationIdentifier = nil
     tracked.adoptedAt = now()
+    tracked.commands = [:]
+    for request in tracked.state.requests { tracked.noteCommand(of: request.content) }
     if isVisible(id) { tracked.state.unreadSince = nil }
     sessions[id] = tracked
     if hasLog {
@@ -508,7 +542,9 @@ public actor TrackAgentActivity {
     }
     let requests = tracked.state.requests
     let matching = requests.indices.filter { dialog.matches(requests[$0]) }
-    guard matching.count == 1 else { return false }
+    guard matching.count == 1, !tracked.mayBeAnother(dialog, than: requests[matching[0]]) else {
+      return false
+    }
     let previous = tracked.state
     let named = requests[matching[0]].id
     tracked.state.arm(at: matching[0])
@@ -519,6 +555,39 @@ public actor TrackAgentActivity {
     sessions[id.sessionID] = tracked
     changed(id.sessionID, from: previous)
     return named == id && tracked.state.requests.first?.id == id
+  }
+
+  /// How many lines what the dialog drawn asks takes, when the terminal is too short for it.
+  public func linesOfCutDialog(_ text: String?, in session: SessionID) -> Int? {
+    text.flatMap { sessions[session]?.decoder?.answerKeymap?.linesOfCutDialog(onScreen: $0) }
+  }
+
+  /// The dialog `text` shows, as far as the session's CLI lets it be read.
+  public func drawnDialog(_ text: String?, in session: SessionID) -> AgentDrawnDialog? {
+    text.flatMap { sessions[session]?.decoder?.answerKeymap?.drawnDialog(onScreen: $0) }
+  }
+
+  /// What the screen showed instead of the request's dialog, for the diagnostics: a kind, never a
+  /// word of what is on it (#915).
+  public func dialogSeen(_ text: String?, insteadOf id: AgentRequestID) -> AgentDialogSeen {
+    guard let text else { return .noScreen }
+    if linesOfCutDialog(text, in: id.sessionID) != nil { return .cutShort }
+    guard let dialog = drawnDialog(text, in: id.sessionID) else {
+      return dialogScreen(text, in: id.sessionID) == nil ? .noDialog : .unread
+    }
+    guard let state = sessions[id.sessionID]?.state else { return .noScreen }
+    let matching = state.requests.filter(dialog.matches)
+    guard matching.contains(where: { $0.id == id }) else {
+      return matching.isEmpty ? .unknownRequest : .otherRequest
+    }
+    if matching.count > 1
+      || matching.contains(where: {
+        sessions[id.sessionID]?.mayBeAnother(dialog, than: $0) == true
+      })
+    {
+      return .severalRequests
+    }
+    return state.isTrackLost ? .trackLost : .itsOwn
   }
 
   /// Only the oldest readable permission is watched; nothing is typed by this observation.
@@ -621,11 +690,12 @@ public actor TrackAgentActivity {
     var candidates: Set<AgentRequestID> = [id]
     if let dialog = keymap.drawnDialog(onScreen: text) {
       // Read, and another request's alone: not this one's (#283).
-      let matching = requests.filter { !$0.isShown && dialog.matches($0) }.map(\.id)
-      guard matching.contains(id), matching.count > 1 || tracked.state.isTrackLost else {
-        return false
-      }
-      candidates = Set(matching)
+      let matching = requests.filter { !$0.isShown && dialog.matches($0) }
+      guard matching.contains(where: { $0.id == id }),
+        matching.count > 1 || tracked.state.isTrackLost
+          || matching.contains(where: { tracked.mayBeAnother(dialog, than: $0) })
+      else { return false }
+      candidates = Set(matching.map(\.id))
     }
     let previous = tracked.state
     tracked.state.isFirstRequestUncertain = true
@@ -693,6 +763,7 @@ public actor TrackAgentActivity {
     let previous = tracked.state
     tracked.logPosition = position
     if let signal = decoder.signal(for: event) {
+      if case .questionAsked(_, _, let notice?) = signal { tracked.noteCommand(of: notice.content) }
       // The line that carried a request is what it is known by, across relaunches too.
       let requestID = AgentRequestID(
         sessionID: id, key: "log:\(position.fileIdentifier):\(position.offset)")

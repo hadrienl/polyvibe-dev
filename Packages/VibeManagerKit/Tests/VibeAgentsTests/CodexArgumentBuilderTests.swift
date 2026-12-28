@@ -47,10 +47,18 @@ struct CodexArgumentBuilderTests {
         #expect(args[..<separator].contains("on-request"))
         #expect(!args.contains("--approve-for-me"))
       }
+      // What the diagnostics say of the launch (#915).
+      #expect(AgentLaunchApproval(args) == (mode == .autoReview ? .automatic : .manual))
       #expect(!args.contains("--dangerously-bypass-approvals-and-sandbox"))
       #expect(args.last == "--untrusted-prompt")
       if case .identifier = resume { #expect(args.first == "resume") }
     }
+  }
+
+  @Test("With no mode chosen, or its words in the prompt only, a launch is the CLI's own (#915)")
+  func approvalOfTheCLI() throws {
+    #expect(AgentLaunchApproval(try arguments()) == .cli)
+    #expect(AgentLaunchApproval(try arguments(initialPrompt: "--approve-for-me")) == .cli)
   }
 
   @Test("A bare launch only states the working directory")
