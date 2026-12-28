@@ -92,13 +92,20 @@ struct OneShotAgentRun: Sendable {
       throw Failure.noLaunchPlan
     }
     let invocation = try prepare(workspace, await provider.models())
+    let arguments: [String]
+    do {
+      arguments = try BatchFileLaunch.fittingAnswer(
+        invocation.arguments, to: plan.executablePath, filesIn: workspace)
+    } catch {
+      throw Failure.noWorkspace
+    }
     var environment = plan.environment
     environment.merge(invocation.environment) { _, added in added }
     let result: BoundedProcessResult
     do {
       result = try await runner.run(
         BoundedProcessRequest(
-          executablePath: plan.executablePath, arguments: invocation.arguments,
+          executablePath: plan.executablePath, arguments: arguments,
           environment: environment, workingDirectoryPath: workspace.path, timeout: timeout,
           standardInput: BoundedProcessInput(data: invocation.input)))
     } catch BoundedProcessError.cancelled {

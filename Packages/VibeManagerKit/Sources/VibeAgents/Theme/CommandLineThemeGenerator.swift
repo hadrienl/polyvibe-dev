@@ -53,9 +53,9 @@ public struct CommandLineThemeGenerator: ConversationThemeGenerating {
       switch failure {
       case .unavailable(let state):
         throw ThemeGenerationError.unavailable(Self.unavailability(state))
-      case .noWorkspace: throw ThemeGenerationError.failed("no temporary folder")
-      case .noLaunchPlan: throw ThemeGenerationError.failed("no launch plan")
-      case .couldNotStart: throw ThemeGenerationError.failed("could not start")
+      case .noWorkspace: throw ThemeGenerationError.failed(.noWorkspace)
+      case .noLaunchPlan: throw ThemeGenerationError.failed(.noLaunchPlan)
+      case .couldNotStart: throw ThemeGenerationError.failed(.couldNotStart)
       }
     }
   }
@@ -74,7 +74,7 @@ public struct CommandLineThemeGenerator: ConversationThemeGenerating {
     switch OneShotAgentRun.ExitFailure(result) {
     case .outdated: .unavailable(.outdated)
     case .signedOut: .unavailable(.signedOut)
-    case .failed(let reason): .failed(reason)
+    case .failed: .failed(.exit(result.exitCode))
     }
   }
 }
@@ -106,7 +106,7 @@ public struct ClaudeCodeThemeCommand: ThemeCommand {
   public func answer(from result: BoundedProcessResult, in _: URL) throws -> Data {
     switch StructuredAnswerCommand.claudeAnswer(from: result) {
     case .failed: throw CommandLineThemeGenerator.failure(of: result)
-    case .unstructured: throw ThemeGenerationError.failed("no structured output")
+    case .unstructured: throw ThemeGenerationError.failed(.unstructured)
     case .structured(let data): return data
     }
   }
@@ -130,7 +130,7 @@ public struct CodexThemeCommand: ThemeCommand {
     do {
       try Data(ConversationThemeSchema.forAgent(isDark: request.isDark).utf8).write(to: schema)
     } catch {
-      throw ThemeGenerationError.failed("no schema file")
+      throw ThemeGenerationError.failed(.noSchemaFile)
     }
     return StructuredAnswerCommand.codex(
       schema: schema, answer: workspace.appendingPathComponent(Self.answerFile))
@@ -151,7 +151,7 @@ public struct CodexThemeCommand: ThemeCommand {
       let data = StructuredAnswerCommand.codexAnswer(
         in: workspace.appendingPathComponent(Self.answerFile),
         limit: ConversationThemeFile.maximumSize)
-    else { throw ThemeGenerationError.failed("no answer") }
+    else { throw ThemeGenerationError.failed(.noAnswer) }
     return data
   }
 }
@@ -166,7 +166,7 @@ public struct MockThemeGenerator: ConversationThemeGenerating {
   }
 
   public func generate(_ request: ThemeGenerationRequest) async throws -> Data {
-    if behaviour == "fail" { throw ThemeGenerationError.failed("mock") }
+    if behaviour == "fail" { throw ThemeGenerationError.failed(.exit(1)) }
     var theme = request.current ?? (request.isDark ? .night : .paper)
     if behaviour == "illegible" { theme.text = theme.background }
     theme.personalName = theme.personalName ?? (request.isDark ? "Mock Night" : "Mock Paper")

@@ -182,6 +182,38 @@ expect "answered in the terminal, it waits no more" "not r['conversationCard'] a
 ask "present conversation"
 expect "the conversation is back" "not r['showsTerminal']"
 
+# The menu of the agent, under the conversation, while its agent runs (#901): its models are there, and
+# the one chosen reaches the agent.
+expect "the menu of the agent lists its models" \
+  "'Front' in r['running'] and 'Mock Deep' in r['agentMenu'] and r['agentModel'] == 'mock-fast' and r['agentMenuPoint']"
+read -r x y < <(/usr/bin/python3 -c 'import json, sys
+print(*[round(x) for x in json.load(open(sys.argv[1]))["agentMenuPoint"]])' "$POLYVIBE_CREATION_REPORT")
+xdotool mousemove --window "$(xdotool getactivewindow)" "$x" "$y" click 1
+expect "a click opens it" "r['agentMenuOpen']"
+# Longer than the composer goes on asking for the keyboard, once the conversation is back.
+sleep 2
+shot agent-menu
+expect "it keeps the keyboard" "r['agentMenuKeyboard'] and not r['composerFocused']"
+# "Switch To", its only entry to press, has the focus as it opens: Down would take it away. Then, under
+# the way back, "Mock Fast" and "Mock Deep".
+xdotool key Return
+sleep 1
+shot agent-models
+xdotool key Down
+xdotool key Down
+sleep 1
+shot agent-model-chosen
+xdotool key Return
+expect "the switch opens on the model chosen" \
+  "r['stage'] == 'switching' and r['switch'] == {'model': 'mock-deep', 'ready': True}"
+sleep 1
+shot agent-switch
+expect "it has the keyboard" "r['switchFocused']"
+xdotool key ctrl+Return
+expect "Ctrl+Enter starts the agent again with that model" \
+  "r['stage'] == 'none' and r['selected'] == 'Front' and 'Front' in r['running'] and r['agentModel'] == 'mock-deep'"
+expect "the menu says so" "'✓ Mock Deep' in r['agentMenu'] and not r['agentMenuOpen']"
+
 # Off by default, as on the Mac.
 ask "panel on"
 # Another application in front: the panel shows over it and leaves it the keyboard.

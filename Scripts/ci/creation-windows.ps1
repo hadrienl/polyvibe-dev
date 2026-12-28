@@ -23,6 +23,8 @@ public static extern System.IntPtr GetWindowLongPtr(System.IntPtr window, int in
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetCursorPos(int x, int y);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool SetWindowPos(System.IntPtr window, System.IntPtr after, int x, int y, int width, int height, uint flags);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetProcessDPIAware();
 [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
 public static extern bool SystemParametersInfoW(uint action, uint parameter, ref int value, uint flags);
@@ -233,6 +235,41 @@ try {
     param($r) -not $r.conversationCard.title -and @($r.waiting).Count -eq 0 }
   Ask 'present conversation'
   $null = Expect 'the conversation is back' { param($r) -not $r.showsTerminal }
+
+  # The menu of the agent, under the conversation, while its agent runs (#901): its models are there,
+  # and the one chosen reaches the agent.
+  $null = Expect 'the menu of the agent lists its models' {
+    param($r) $r.running -contains 'Front' -and $r.agentMenu -contains 'Mock Deep' -and
+      $r.agentModel -eq 'mock-fast' -and @($r.agentMenuPoint).Count -eq 2 }
+  # The bar is at the foot of the window, which Windows placed lower than the runner's screen holds:
+  # to its top, at the same size (SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE).
+  $process.Refresh()
+  [PolyvibeCreation.Native]::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, 100, 0, 0, 0, 0x15) | Out-Null
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $null = Expect 'its button is on the screen' {
+    param($r) @($r.agentMenuPoint).Count -eq 2 -and $r.agentMenuPoint[1] -lt $screen.Bottom - 10 }
+  Invoke-PanelClick 'agentMenuPoint'
+  $null = Expect 'a click opens it' { param($r) $r.agentMenuOpen }
+  Start-Sleep -Seconds 1
+  Save-Screen 'agent-menu'
+  # "Switch To", its only entry to press, then "Mock Fast" and "Mock Deep".
+  Send '{DOWN}'
+  Send '{RIGHT}'
+  Start-Sleep -Seconds 1
+  Save-Screen 'agent-models'
+  Send '{DOWN}'
+  Send '{ENTER}'
+  $null = Expect 'the switch opens on the model chosen' {
+    param($r) $r.stage -eq 'switching' -and $r.switch.model -eq 'mock-deep' -and $r.switch.ready }
+  Start-Sleep -Seconds 1
+  Save-Screen 'agent-switch'
+  Send '^{ENTER}'
+  $null = Expect 'Ctrl+Enter starts the agent again with that model' {
+    param($r) $r.stage -eq 'none' -and $r.selected -eq 'Front' -and $r.running -contains 'Front' -and
+      $r.agentModel -eq 'mock-deep' }
+  # The mark is left out: PowerShell 5 reads this file in the system's code page.
+  $null = Expect 'the menu says so' {
+    param($r) @($r.agentMenu -like '? Mock Deep').Count -eq 1 -and -not $r.agentMenuOpen }
 
   # Off by default, as on the Mac.
   Ask 'panel on'

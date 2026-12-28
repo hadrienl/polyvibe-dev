@@ -22,6 +22,7 @@ public final class SessionInspector {
   @ObservationIgnored private var watched: SessionID?
   @ObservationIgnored private var quotaWatch: UUID?
   @ObservationIgnored private var effortKey: EffortKey?
+  @ObservationIgnored private var choicesKey: ChoicesKey?
   @ObservationIgnored private var folderSessions: [WorkSession] = []
   @ObservationIgnored private var isFollowing = false
   private let now: @MainActor () -> Date
@@ -30,6 +31,13 @@ public final class SessionInspector {
     let id: SessionID
     let agent: SessionAgentConfiguration?
     let isRunning: Bool
+  }
+
+  /// When the agents to switch to are read again. As the menu opens too, as on the
+  /// Mac, but for the next time: an agent writes its list of models once it runs, or during a turn.
+  private struct ChoicesKey: Equatable {
+    let effort: EffortKey
+    let isWorking: Bool
   }
 
   public init(model: AppModel, now: @escaping @MainActor () -> Date = { Date() }) {
@@ -53,12 +61,14 @@ public final class SessionInspector {
   }
 
   private func track() {
-    let (shown, folder, sessions) = withObservationTracking {
+    let (choices, folder, sessions) = withObservationTracking {
       (
         session.map { session in
-          EffortKey(
-            id: session.id, agent: session.agent,
-            isRunning: model.launcher?.isRunning(session.id) ?? false)
+          ChoicesKey(
+            effort: EffortKey(
+              id: session.id, agent: session.agent,
+              isRunning: model.launcher?.isRunning(session.id) ?? false),
+            isWorking: isWorking(session.id))
         },
         model.usage?.presentedFolder, model.usage?.presentedFolder == nil ? [] : model.sessions
       )
@@ -66,6 +76,7 @@ public final class SessionInspector {
       // Called as the change begins: read again once it is made.
       Task { @MainActor in self?.track() }
     }
+    let shown = choices?.effort
     if shown?.id != watched {
       if let watched { model.usage?.stopWatching(watched) }
       watched = shown?.id
@@ -74,6 +85,10 @@ public final class SessionInspector {
     if shown != effortKey {
       effortKey = shown
       if let shown { Task { [model] in await model.refreshEffort(of: shown.id) } }
+    }
+    if choices != choicesKey {
+      choicesKey = choices
+      if choices != nil { Task { [model] in await model.refreshAgentChoices() } }
     }
     // A folder's usage follows its sessions while its popover is open.
     if folder != nil, !folderSessions.isEmpty, folderSessions != sessions {
@@ -119,8 +134,9 @@ public final class SessionInspector {
     }
   }
 
-  /// The agent, its state, then every agent the session had. The Mac's "Switch To" is not
-  /// here: the switch opens from the sidebar and the menus (#497).
+  /// The agent, its state, every agent the session had, then the agents and models to switch to
+  /// (#901), as the Mac's `AgentMenu`: one of them opens the switch set on it, which says what it
+  /// will do — stop the agent that runs, go on with its conversation — before it is done.
   private func agentMenu(of session: WorkSession) -> InspectorStatusBar.Menu {
     let names = model.agentLabels
     guard let agent = session.agent else {
@@ -145,6 +161,8 @@ public final class SessionInspector {
           (entry.failed ? "⚠︎ " : "") + entry.title + " — " + entry.detail, .text)
       }
     }
+    items.append(.separator)
+    items += switchItems(of: session, state: state)
     return InspectorStatusBar.Menu(
       title: label, shortTitle: names.model(of: agent) ?? names.name(of: agent.providerID),
       help: String(
@@ -153,27 +171,107 @@ public final class SessionInspector {
       items: items, isEnabled: true)
   }
 
-  private func effortMenu(of session: WorkSession) -> InspectorStatusBar.Menu? {
-    guard let menu = model.effortMenu(for: session.id) else { return nil }
+  /// “Switch To”, or why nothing can be switched to now.
+  private func switchItems(of session: WorkSession, state: String) -> [InspectorMenuItem] {
+    guard model.canSwitchAgent(session) else {
+      let reason =
+        session.status == .archived
+        ? String(
+          localized: "An archived session's agent cannot be switched.", bundle: .module,
+          comment:
+            "A line of the status bar's menu of the agent, in place of the agents to switch to.")
+        : String(
+          localized:
+            "It can be switched once the session is done restarting, closing or being restored.",
+          bundle: .module,
+          comment:
+            "A line of the status bar's menu of the agent, in place of the agents to switch to: it is the agent."
+        )
+      return [InspectorMenuItem(reason, .text)]
+    }
+    let content = AgentMenuContent(
+      session: session, names: model.agentLabels, choices: model.agentChoices, state: state,
+      canSwitch: true)
     var items: [InspectorMenuItem] = []
-    if menu.offersDefault {
+    for section in content.sections {
+      if !items.isEmpty { items.append(.separator) }
+      items.append(InspectorMenuItem(section.name, .text))
+      items += section.choices.map { choice in
+        // The one it runs is no switch.
+        choice.isCurrent
+          ? InspectorMenuItem("✓ " + choice.title, .text)
+          : InspectorMenuItem(choice.title, .switchAgent(choice.target))
+      }
+    }
+    // Its default model alone is on offer: said, rather than left to be guessed.
+    if let agent = session.agent.flatMap({ model.agentChoices?.agent($0.providerID) }),
+      agent.availability.isUsable, agent.models.isEmpty
+    {
+      items.append(.separator)
       items.append(
         InspectorMenuItem(
-          EffortWording.name(of: nil), .effort(nil, isOn: menu.current == nil)))
+          String(
+            localized: "\(agent.name) has not listed its models yet.", bundle: .module,
+            comment:
+              "A line of the status bar's menu of the agent: the agent's name. Its list of models could not be read."
+          ), .text))
     }
-    items += menu.levels.map {
-      InspectorMenuItem(EffortWording.name(of: $0), .effort($0, isOn: menu.current == $0))
+    if !items.isEmpty { items.append(.separator) }
+    items.append(
+      InspectorMenuItem(
+        String(
+          localized: "Other Settings…", bundle: .module,
+          comment: "Opens the Switch Agent sheet with nothing chosen yet."), .switchAgent(nil)))
+    return [
+      InspectorMenuItem(
+        String(
+          localized: "Switch To", bundle: .module,
+          comment: "Opens the agents and models to switch to."), .submenu(items))
+    ]
+  }
+
+  /// An entry of the bar's menus was chosen. An agent and model open the switch set on them, to be
+  /// confirmed.
+  public func choose(_ entry: InspectorMenuItem.Kind, for id: SessionID) {
+    switch entry {
+    case .switchAgent(let target): model.beginAgentSwitch(id, preselected: target)
+    case .effort(let level, _): setEffort(level, for: id)
+    case .text, .separator, .submenu: break
     }
-    let isWorking =
-      switch model.activity(for: session.id)?.promptActivity {
-      case .working, .awaitingUser: true
-      case .idle, nil: false
-      }
+  }
+
+  private func isWorking(_ id: SessionID) -> Bool {
+    switch model.activity(for: id)?.promptActivity {
+    case .working, .awaitingUser: true
+    case .idle, nil: false
+    }
+  }
+
+  /// Its levels; while none can be chosen, why, over the levels to read (#901): a menu greyed out
+  /// would not open to say it, and Windows shows no tooltip on it.
+  private func effortMenu(of session: WorkSession) -> InspectorStatusBar.Menu? {
+    guard let menu = model.effortMenu(for: session.id) else { return nil }
+    let isWorking = isWorking(session.id)
+    let reason: String? =
+      model.launcher?.isRunning(session.id) != true
+      ? EffortWording.stoppedHelp : isWorking ? EffortWording.workingHelp : nil
+    var levels: [String?] = menu.offersDefault ? [nil] : []
+    levels += menu.levels.map(Optional.some)
+    var items: [InspectorMenuItem] = []
+    if let reason { items += [InspectorMenuItem(reason, .text), .separator] }
+    items += levels.map { level in
+      let name = EffortWording.name(of: level)
+      let isOn = menu.current == level
+      return reason == nil
+        ? InspectorMenuItem(name, .effort(level, isOn: isOn))
+        : InspectorMenuItem((isOn ? "✓ " : "") + name, .text)
+    }
     return InspectorStatusBar.Menu(
       title: EffortWording.title(of: menu.current),
       shortTitle: EffortWording.name(of: menu.current),
-      help: isWorking ? EffortWording.workingHelp : EffortWording.help,
-      items: items, isEnabled: model.canChangeEffort(of: session.id))
+      help: reason ?? EffortWording.help, items: items,
+      // A level being given: the menu waits for it.
+      isEnabled: !menu.isApplying)
   }
 
   /// The level chosen in the menu, `nil` for the agent's own.

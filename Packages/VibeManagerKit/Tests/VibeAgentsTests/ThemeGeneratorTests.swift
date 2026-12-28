@@ -92,7 +92,7 @@ struct ClaudeCodeThemeCommandTests {
     let empty = CommandLineThemeGenerator(
       provider: MockAgentProvider(environment: [:]), command: ClaudeCodeThemeCommand(),
       runner: ThemeRunner(standardOutput: Data(#"{"is_error":false}"#.utf8)))
-    await #expect(throws: ThemeGenerationError.failed("no structured output")) {
+    await #expect(throws: ThemeGenerationError.failed(.unstructured)) {
       try await empty.generate(request)
     }
   }
@@ -129,7 +129,7 @@ struct CodexThemeCommandTests {
     let none = CommandLineThemeGenerator(
       provider: MockAgentProvider(environment: [:]), command: CodexThemeCommand(),
       runner: ThemeRunner())
-    await #expect(throws: ThemeGenerationError.failed("no answer")) {
+    await #expect(throws: ThemeGenerationError.failed(.noAnswer)) {
       try await none.generate(request)
     }
     let huge = Data(repeating: 0x20, count: ConversationThemeFile.maximumSize * 3)
@@ -138,6 +138,16 @@ struct CodexThemeCommandTests {
       runner: ThemeRunner(answerFile: huge))
     let answer = try await large.generate(request)
     #expect(answer.count == ConversationThemeFile.maximumSize + 1)
+  }
+
+  @Test("An error of Codex keeps its exit code, for the diagnostics (#900)")
+  func exitCode() async {
+    let failing = CommandLineThemeGenerator(
+      provider: MockAgentProvider(environment: [:]), command: CodexThemeCommand(),
+      runner: ThemeRunner(termination: .exited(7), standardError: "stream disconnected"))
+    await #expect(throws: ThemeGenerationError.failed(.exit(7))) {
+      try await failing.generate(request)
+    }
   }
 
   @Test("An agent that is not installed cannot draw")

@@ -55,6 +55,10 @@ struct StandInAgent {
       exit(0)
     case "app-server":
       serve()
+    case "exec":
+      generate()
+    case "-p" where arguments.contains("--json-schema"):
+      generate()
     case "-p":
       // Asked for the account's quota, outside any session: it has nothing to say.
       exit(0)
@@ -73,6 +77,49 @@ struct StandInAgent {
       take(arguments[separator + 1])
     }
     listen()
+  }
+
+  // MARK: - One answer, outside any session
+
+  /// `codex exec` and `claude -p` held to a schema (#900): what it was asked goes to
+  /// `generations.jsonl`, and `answer.json` of its folder is its answer, given as each CLI gives it.
+  private func generate() -> Never {
+    var input = Data()
+    var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+    while true {
+      let count = buffer.withUnsafeMutableBytes { StandardStreams.read(into: $0) }
+      guard count > 0 else { break }
+      input.append(contentsOf: buffer[0..<count])
+    }
+    func value(of option: String) -> String? {
+      arguments.firstIndex(of: option).flatMap { index in
+        index + 1 < arguments.endIndex ? arguments[index + 1] : nil
+      }
+    }
+    func contents(of option: String) -> String? {
+      value(of: option).flatMap { FileManager.default.contents(atPath: $0) }
+        .map { String(decoding: $0, as: UTF8.self) }
+    }
+    var asked: [String: Any] = ["input": String(decoding: input, as: UTF8.self)]
+    asked["systemPrompt"] = value(of: "--system-prompt") ?? contents(of: "--system-prompt-file")
+    asked["schema"] = value(of: "--json-schema") ?? contents(of: "--output-schema")
+    note(asked, in: "generations")
+    guard let answer = FileManager.default.contents(atPath: named("answer.json").path) else {
+      exit(1)
+    }
+    if isCodex {
+      // The picture it is told to draw, in the folder it runs in, when no answer is asked for.
+      let file = URL(fileURLWithPath: value(of: "-o") ?? "sheet.png")
+      do { try answer.write(to: file) } catch { exit(2) }
+    } else {
+      guard let object = try? JSONSerialization.jsonObject(with: answer),
+        let output = try? JSONSerialization.data(withJSONObject: [
+          "is_error": false, "structured_output": object,
+        ])
+      else { exit(2) }
+      say(String(decoding: output, as: UTF8.self) + "\n")
+    }
+    exit(0)
   }
 
   // MARK: - The conversation

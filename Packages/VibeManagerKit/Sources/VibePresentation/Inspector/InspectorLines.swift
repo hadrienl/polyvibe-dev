@@ -1,4 +1,5 @@
 import Foundation
+import VibeApplication
 import VibeDomain
 
 /// What a line of a popover asks for when it is pressed.
@@ -93,6 +94,9 @@ public struct InspectorMenuItem: Equatable, Sendable {
     case separator
     /// A level of reasoning effort; `nil` for the agent's own.
     case effort(String?, isOn: Bool)
+    /// An agent and its model to switch to; `nil` opens the switch with nothing chosen yet.
+    case switchAgent(AgentTarget?)
+    case submenu([InspectorMenuItem])
   }
 
   public let title: String

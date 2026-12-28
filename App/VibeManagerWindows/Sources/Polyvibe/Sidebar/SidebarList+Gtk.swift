@@ -118,6 +118,27 @@
     }
 
     func showMenu(_ entries: [SidebarMenuEntry], at place: SidebarMenuPlace) {
+      let (x, y, row): (Double, Double, String?) =
+        switch place {
+        case .point(let x, let y): (x, y, nil)
+        case .row(let token): (0, 0, token)
+        }
+      Self.withNative(entries) { entries in
+        if let row {
+          row.withCString { row in
+            polyvibe_sidebar_show_menu(handle, entries.baseAddress, entries.count, x, y, row)
+          }
+        } else {
+          polyvibe_sidebar_show_menu(handle, entries.baseAddress, entries.count, x, y, nil)
+        }
+      }
+    }
+
+    /// The entries as GTK's part reads them, for the time of a call.
+    static func withNative(
+      _ entries: [SidebarMenuEntry],
+      _ body: (UnsafeBufferPointer<PolyvibeMenuEntry>) -> Void
+    ) {
       let titles = entries.map { strdup($0.title) }
       defer { titles.forEach { free($0) } }
       let native = zip(entries, titles).map { entry, title in
@@ -136,20 +157,7 @@
           title: UnsafePointer(title), kind: kind, enabled: entry.isEnabled ? 1 : 0, on: isOn,
           identifier: Int32(entry.identifier))
       }
-      let (x, y, row): (Double, Double, String?) =
-        switch place {
-        case .point(let x, let y): (x, y, nil)
-        case .row(let token): (0, 0, token)
-        }
-      native.withUnsafeBufferPointer { entries in
-        if let row {
-          row.withCString { row in
-            polyvibe_sidebar_show_menu(handle, entries.baseAddress, entries.count, x, y, row)
-          }
-        } else {
-          polyvibe_sidebar_show_menu(handle, entries.baseAddress, entries.count, x, y, nil)
-        }
-      }
+      native.withUnsafeBufferPointer(body)
     }
 
     /// C strings for the time of a call.

@@ -22,6 +22,7 @@ struct DesktopAgentsTests {
     private(set) var environment: DesktopEnvironment
     private let configuration: DesktopEnvironment.Configuration
     var model: AppModel { environment.appModel }
+    var variables: [String: String] { configuration.environment }
 
     init() throws {
       let manager = FileManager.default
@@ -114,6 +115,29 @@ struct DesktopAgentsTests {
       return (text ?? "").split(separator: "\n").compactMap {
         try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
       }
+    }
+
+    /// Writes the list of models where the CLI of `agent` keeps its own.
+    func listModels(of agent: String) throws {
+      let file: URL
+      let content: String
+      if agent == "codex" {
+        file = root.appendingPathComponent("codex-home/models_cache.json")
+        content = """
+          {"models":[{"slug":"model-fast","display_name":"Model Fast"},
+          {"slug":"model-deep","display_name":"Model Deep"}]}
+          """
+      } else {
+        file = root.appendingPathComponent("claude-home/cache/model-catalog/org-cc.json")
+        content = """
+          {"version":2,"fetchedAt":10,"staleAt":0,"catalog":{"surface":"cc","config":{"id":"cc",
+          "models":[{"id":"model-fast","name":"Model Fast","section":"main"},
+          {"id":"model-deep","name":"Model Deep","section":"main"}]}}}
+          """
+      }
+      try FileManager.default.createDirectory(
+        at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(content.utf8).write(to: file)
     }
 
     func messages(of agent: String) -> [String] {
@@ -307,6 +331,90 @@ struct DesktopAgentsTests {
       #expect(arguments.contains(identifier), "\(agent)")
       #expect(arguments.contains(agent == "codex" ? "resume" : "--resume"))
       #expect(workspace.messages(of: agent).count == 1)
+      await workspace.tearDown()
+    }
+  }
+
+  @Test("A model chosen in the menu under the conversation reaches the agent that runs (#901)")
+  func modelOfTheMenu() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      let model = workspace.model
+      await model.load()
+      let inspector = SessionInspector(model: model)
+      inspector.follow()
+      let id = try await start(agent, "Model", prompt: "remember this", in: workspace)
+      #expect(await eventually { model.creationRow == nil && model.selectedSessionID == id })
+      #expect(
+        await eventually {
+          model.sessions.first { $0.id == id }?.agent?.resumeIdentifier != nil
+            && model.activity(for: id)?.activity == .idle
+        }, "\(agent)")
+      let entries = { () -> [InspectorMenuItem] in
+        guard case .submenu(let entries)? = inspector.statusBar?.agent.items.last?.kind else {
+          return []
+        }
+        return entries
+      }
+      // No list yet: said.
+      #expect(
+        await eventually {
+          entries().contains { $0.title.hasSuffix("has not listed its models yet.") }
+        },
+        "\(agent): \(entries())")
+
+      // The CLI writes its list as it runs: the next turn finds it.
+      try workspace.listModels(of: agent)
+      let pane = try #require(model.pane(for: id))
+      await pane.write(Array("again\r".utf8))
+      let chosen = InspectorMenuItem(
+        "Model Deep", .switchAgent(AgentTarget(providerID: agent, modelID: "model-deep")))
+      #expect(await eventually { entries().contains(chosen) }, "\(agent): \(entries())")
+      #expect(!entries().contains { $0.title.hasSuffix("has not listed its models yet.") })
+      #expect(await eventually { model.activity(for: id)?.activity == .idle }, "\(agent)")
+
+      #expect(workspace.environment.launcher.isRunning(id))
+      inspector.choose(chosen.kind, for: id)
+      let pending = try #require(model.pendingSwitch)
+      #expect(pending.stopsRunningAgent)
+      #expect(await eventually { pending.canSwitch }, "\(agent)")
+      #expect(pending.handover == .resumesConversation, "\(agent)")
+      let identifier = try #require(
+        model.sessions.first { $0.id == id }?.agent?.resumeIdentifier)
+      await model.confirmAgentSwitch()
+      #expect(
+        await eventually { workspace.notes("starts", of: agent).count == 2 },
+        "\(agent): \(String(describing: model.switchFailure))")
+      let arguments = workspace.notes("starts", of: agent).last?["arguments"] as? [String] ?? []
+      #expect(arguments.contains("model-deep"), "\(agent): \(arguments)")
+      #expect(arguments.contains(identifier), "\(agent): \(arguments)")
+      #expect(
+        await eventually { entries().contains(InspectorMenuItem("✓ Model Deep", .text)) },
+        "\(agent): \(entries())")
+      await workspace.tearDown()
+    }
+  }
+
+  @Test("The menu of the effort says why no level can be chosen (#901)")
+  func effortMenuReason() async throws {
+    for agent in Self.agents {
+      let workspace = try Workspace()
+      let model = workspace.model
+      await model.load()
+      let inspector = SessionInspector(model: model)
+      inspector.follow()
+      let id = try await start(agent, "Effort", prompt: "ask touch made.txt", in: workspace)
+      #expect(await eventually { model.creationRow == nil && model.selectedSessionID == id })
+      let items = { inspector.statusBar?.effort?.items ?? [] }
+      #expect(
+        await eventually { items().first?.title.hasPrefix("The agent is working") == true },
+        "\(agent): \(items())")
+      #expect(inspector.statusBar?.effort?.isEnabled == true)
+      #expect(items().allSatisfy { $0.kind == .text || $0.kind == .separator })
+      await model.close(id)
+      #expect(
+        await eventually { items().first?.title.hasPrefix("Start the agent") == true },
+        "\(agent): \(items())")
       await workspace.tearDown()
     }
   }
@@ -526,6 +634,95 @@ struct DesktopAgentsTests {
       #expect(list.contains(child.id.rawValue.uuidString), "\(agent): \(list)")
       await workspace.tearDown()
     }
+  }
+
+  private static let description =
+    "Un hiver \"tropical\" & des fougères,\ndes « volcans » à 100% : %PATH% | <braises> ^ !\n\nété"
+
+  /// What the stand-ins answer: `data` with the line ends of Windows.
+  private func answer(_ data: Data, in workspace: Workspace) throws {
+    let text = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\n", with: "\r\n")
+    for name in ["claude", "codex"] {
+      try Data(text.utf8).write(to: workspace.root.appendingPathComponent("\(name)/answer.json"))
+    }
+  }
+
+  @Test("A theme is asked of each agent whole, and its answer is on trial (#900)")
+  func theme() async throws {
+    let workspace = try Workspace()
+    try answer(ConversationThemeFile.encode(.night), in: workspace)
+    await workspace.model.load()
+    let themes = workspace.model.conversations.themes
+    for agent in Self.agents {
+      themes.open(systemIsDark: true)
+      #expect(await eventually { themes.optionsLoaded }, "\(agent)")
+      let option = try #require(themes.options.first { $0.id.rawValue == agent }, "\(agent)")
+      themes.prompt = Self.description
+      themes.generate(with: option)
+      #expect(await eventually { !themes.isGenerating }, "\(agent)")
+      #expect(themes.problem == nil, "\(agent)")
+      #expect(themes.versions.last?.theme.colors == ConversationTheme.night.colors, "\(agent)")
+
+      let asked = workspace.notes("generations", of: agent)
+      #expect(asked.count == 1, "\(agent)")
+      let input = asked.first?["input"] as? String ?? ""
+      #expect(input.contains("<description>\n\(Self.description)\n</description>"), "\(agent)")
+      let instructions = asked.first?["systemPrompt"] as? String ?? input
+      #expect(instructions.hasPrefix("You design themes"), "\(agent)")
+      #expect(instructions.contains("- keyword on codeBackground: at least 4.5:1"), "\(agent)")
+      #expect(instructions.contains("Answer with the JSON object of the schema only."), "\(agent)")
+      try expectSchema(asked.first, naming: "colors")
+      themes.close()
+    }
+    await workspace.tearDown()
+  }
+
+  @Test("Sounds, archive rules, reports and pictures reach each agent whole (#900)")
+  func otherGenerations() async throws {
+    let workspace = try Workspace()
+    try answer(Data("{\n\"summary\": \"été\"\n}".utf8), in: workspace)
+    let claude = ClaudeCodeAgentProvider.make(environment: workspace.variables)
+    let codex = CodexAgentProvider.make(environment: workspace.variables)
+    let sound = AlertSoundGenerationRequest(description: Self.description, language: "fr")
+    let rules = ArchiveRuleGenerationRequest(sentence: Self.description, context: .sample)
+    let report = ArchiveSynthesisRequest(
+      report: ArchiveReport(
+        batches: [], interval: DateInterval(start: Date(timeIntervalSince1970: 0), duration: 1)),
+      language: "fr")
+    let answers = [
+      try await claude.alertSoundGenerator().generate(sound),
+      try await claude.archiveRuleGenerator().generate(rules),
+      try await claude.archiveSynthesizer().synthesize(report),
+      try await codex.alertSoundGenerator().generate(sound),
+      try await codex.archiveRuleGenerator().generate(rules),
+      try await codex.archiveSynthesizer().synthesize(report),
+      try await codex.avatarGenerator().generate(AvatarGenerationRequest(prompt: Self.description)),
+    ]
+    for answer in answers {
+      let object = try JSONSerialization.jsonObject(with: answer) as? [String: Any]
+      #expect(object?["summary"] as? String == "été")
+    }
+    for agent in Self.agents {
+      let asked = workspace.notes("generations", of: agent)
+      #expect(asked.count == (agent == "codex" ? 4 : 3))
+      for (request, key) in zip(asked, ["voices", "rules", "summary"]) {
+        try expectSchema(request, naming: key)
+        let prompt = (request["systemPrompt"] ?? request["input"]) as? String ?? ""
+        #expect(prompt.contains("\n"), "\(key)")
+      }
+      for request in asked.prefix(2) {
+        #expect((request["input"] as? String)?.contains(Self.description) == true, "\(agent)")
+      }
+    }
+    let picture = workspace.notes("generations", of: "codex").last
+    #expect(picture?["input"] as? String == Self.description)
+    await workspace.tearDown()
+  }
+
+  private func expectSchema(_ asked: [String: Any]?, naming key: String) throws {
+    let text = try #require(asked?["schema"] as? String)
+    let schema = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+    #expect((schema?["properties"] as? [String: Any])?[key] != nil, "\(key)")
   }
 
   @Test("Codex's hooks are asked about once; declined, the session starts without them")
