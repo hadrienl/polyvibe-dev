@@ -1114,7 +1114,11 @@ public final class AppModel {
   /// What the user is typing in the search field. Held here rather than in the stored layout:
   /// every keystroke would otherwise restart that save's delay and starve the write waiting it
   /// out, so a scope change followed by a burst of typing and a quit would never be persisted.
-  public private(set) var searchText: String = ""
+  public private(set) var searchText: String = "" {
+    didSet { unobservedSearchText = searchText }
+  }
+  /// `searchText`, for who must not be told when it changes.
+  @ObservationIgnored public private(set) var unobservedSearchText = ""
 
   public var filter: SessionFilter {
     var filter = layout.filter

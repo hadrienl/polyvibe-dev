@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 import VibeApplication
 import VibeDomain
@@ -375,5 +376,40 @@ struct SidebarPresentationTests {
     sidebar.perform(.toggleGrouping, on: [])
     #expect(sidebar.lines.count == 503)
     await environment.shutdown(keepingAgentsRunning: false)
+  }
+
+  /// SwiftCrossUI lays out again whatever holds a view that read what changed: for the search's
+  /// field or the fold of the sidebar, read by the window, that is all of it (#924).
+  @Test("What the window reads is not told of another selection", .timeLimit(.minutes(2)))
+  func windowIsNotTold() async throws {
+    let (environment, sidebar, cleanUp) = try await Self.environment(count: 3)
+    defer { cleanUp() }
+    let model = environment.appModel
+    model.layout.keepsSidebar = true
+    let sessions = model.sessions.map(\.id)
+    model.select(sessions[0])
+
+    #expect(!Self.tells({ _ = sidebar.searchText }) { model.select(sessions[1]) })
+    #expect(!Self.tells({ _ = model.layout.columns }) { model.select(sessions[2]) })
+    #expect(model.selectedSessionID == sessions[2])
+
+    // The field is written from what is typed, or cleared by a command, without being told of it.
+    #expect(!Self.tells({ _ = sidebar.typedSearchText }) { sidebar.setSearchText("Session 2") })
+    #expect(sidebar.typedSearchText == "Session 2")
+    #expect(Self.tells({ _ = sidebar.searchText }) { sidebar.perform(.clearFilter, on: []) })
+    #expect(sidebar.typedSearchText == "")
+
+    #expect(Self.tells({ _ = model.layout.columns }) { model.layout.setSidebarVisible(false) })
+    #expect(!Self.tells({ _ = model.layout.columns }) { model.layout.setSidebarVisible(false) })
+    await environment.shutdown(keepingAgentsRunning: false)
+  }
+
+  /// Whether a change is told to who read `read`, as a view would be.
+  private static func tells(_ read: () -> Void, when change: () -> Void) -> Bool {
+    final class Flag: @unchecked Sendable { var isRaised = false }
+    let flag = Flag()
+    withObservationTracking(read) { flag.isRaised = true }
+    change()
+    return flag.isRaised
   }
 }
