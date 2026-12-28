@@ -113,6 +113,8 @@
       slider.maximum = 100
       slider.opacity = 0
       slider.isHitTestVisible = false
+      // Its value beside it, as the keyboard moves it: over the messages, and nothing is seen of it.
+      slider.isThumbToolTipEnabled = false
       NativeAccessibility.setLabel(ConversationOverviewDriver.accessibleName, of: slider)
       surface.background = clear
       for child in [line, picture, frameMark, ring, slider] as [WinUI.UIElement] {
