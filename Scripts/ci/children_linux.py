@@ -19,16 +19,17 @@ def run(proof):
     def coordinator(report):
         return report["sidebar"][0]
 
-    def elements(role):
-        """What is in sight with this role, each with its node."""
+    def elements(*roles):
+        """What is in sight with one of these roles, each with its role."""
         found, stack = [], [proof.application()]
         while stack:
             node = stack.pop()
             try:
                 node.clear_cache_single()
                 states = node.get_state_set()
-                if node.get_role_name() == role and states.contains(Atspi.StateType.SHOWING):
-                    found.append(node)
+                role = node.get_role_name()
+                if role in roles and states.contains(Atspi.StateType.SHOWING):
+                    found.append((role, node.get_name() or "", node))
                 stack += [c for c in (
                     node.get_child_at_index(i) for i in range(node.get_child_count())) if c]
             except Exception:  # noqa: BLE001 - gone while it was read
@@ -38,12 +39,16 @@ def run(proof):
     def told(action, state, count, below=0):
         """What Orca is given: the row's label, the button's, and the rows left in the list, of which
         `below` can be under its edge."""
-        said = rows = None
+        said, rows, reads = [], [], 0
         deadline = time.time() + 60
-        while time.time() < deadline:
-            rows = [n.get_name() or "" for n in elements("list item")]
-            rows = [name for name in rows if name.startswith(("Session ", "Added ", "Asker"))]
-            said = [n.get_name() for n in elements("push button") + elements("button")]
+        # Read in one go, and more than once: the first read after many folds can be a long one,
+        # of which what changed meanwhile is missing.
+        while time.time() < deadline or reads < 4:
+            reads += 1
+            read = elements("list item", "push button", "button")
+            rows = [name for role, name, _ in read
+                    if role == "list item" and name.startswith(("Session ", "Added ", "Asker"))]
+            said = [name for role, name, _ in read if role != "list item"]
             first = next((name for name in rows if name.startswith("Session 1,")), "")
             if action in said and first.endswith(", " + state) \
                     and count - below <= len(rows) <= count and len(set(rows)) == len(rows):
@@ -51,7 +56,7 @@ def run(proof):
                 return
             time.sleep(0.3)
         proof.shot("failed")
-        sys.exit(f"FAILED: no “{action}” or “{state}” for {count} rows: {rows} {said}")
+        sys.exit(f"FAILED: no “{action}” or “{state}” for {count} rows, {reads} reads: {rows} {said}")
 
     def click(times=1, right=0, down=0):
         """On the count, or beside it, once the list has its layout: the same place twice."""
@@ -123,8 +128,8 @@ def run(proof):
     proof.expect("folded again by a click", lambda r: names(r) == folded)
 
     # As Orca presses it.
-    button = next(n for n in elements("push button") + elements("button")
-                  if n.get_name() == "Show Children")
+    button = next(node for _, name, node in elements("push button", "button")
+                  if name == "Show Children")
     Atspi.Action.do_action(button, 0)
     proof.expect("a screen reader's press shows them", lambda r: names(r) == shown)
 
