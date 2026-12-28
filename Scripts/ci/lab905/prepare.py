@@ -43,10 +43,10 @@ data.mkdir(parents=True, exist_ok=True)
 if os.environ.get("LAB_WEB") == "1":
     # The web view was open at both of the tester's stops: one page in each session but the last.
     (data / "Browser").mkdir(exist_ok=True)
-    for index, made in enumerate(sessions[:3]):
+    for index, made in enumerate(sessions):
         tab = str(uuid.uuid4()).upper()
         (data / "Browser" / f"{made['id']}.json").write_text(json.dumps({
-            "tabs": [{"id": tab, "url": f"http://127.0.0.1:8506/{('one', 'two', 'agent')[index]}", "title": "Page", "openedBy": "user", "isAgentDriven": False, "isPinned": False}],
+            "tabs": [{"id": tab, "url": f"http://127.0.0.1:8506/{('one', 'two', 'agent', 'one')[index]}", "title": "Page", "openedBy": "user", "isAgentDriven": False, "isPinned": False}],
             "activeTabID": tab, "isVisible": True, "groups": [], "nextGroupNumber": 1}), "utf-8")
 (binaries / "config.json").write_text(json.dumps({"coordinator": coordinator, "asks": os.environ.get("LAB_ASKS") == "1", "mode": mode, "resets": resets, "steps": 6, "pause": 1.0 if os.environ.get("LAB_ASKS") == "1" else 0.25, "rest": 2.0, "work": str(work)}), "utf-8")
 (binaries / "python.txt").write_text(sys.executable, "utf-8")
