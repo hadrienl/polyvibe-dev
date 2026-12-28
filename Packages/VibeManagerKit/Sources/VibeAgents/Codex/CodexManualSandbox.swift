@@ -10,7 +10,7 @@ import VibeApplication
 enum CodexManualSandbox: Equatable {
   case workspace
   case readOnly
-  /// A permission profile the user wrote, under its name.
+  /// A permission profile the user wrote, under its name, that writes no further.
   case profile(String)
 
   static let workspaceOption = #"sandbox_mode="workspace-write""#
@@ -41,14 +41,14 @@ enum CodexManualSandbox: Equatable {
     _ files: CodexConfigurationFiles, saved: CodexSavedPermissions? = nil
   ) -> CodexManualSandbox {
     if saved?.isReadOnly == true { return .readOnly }
-    let known = files.user.flatMap(\.settings)
-    let own = files.user.map { sandbox($0, profiles: known) }
-    let others = files.project.map { sandbox($0, profiles: known) }
-    if (own + others).contains(.readOnly) { return .readOnly }
-    // Its profile may not be known to Codex there: named, it would refuse to start.
-    if others.contains(where: { if case .profile = $0 { true } else { false } }) {
-      return .readOnly
+    let own = files.user.map { sandbox($0, profiles: files.user.flatMap(\.settings)) }
+    // A project's file may complete the user's profiles, and its own may not be known to Codex:
+    // named, it would refuse to start.
+    let others = files.project.map { file -> CodexManualSandbox? in
+      file.settings.contains { $0.path.hasPrefix("permissions") }
+        ? .readOnly : sandbox(file, profiles: [])
     }
+    if (own + others).contains(.readOnly) { return .readOnly }
     return own.compactMap { $0 }.first { $0 != .workspace } ?? .workspace
   }
 
@@ -67,38 +67,31 @@ enum CodexManualSandbox: Equatable {
     guard let own = profiles.last(where: { ![":workspace", ":danger-full-access"].contains($0) })
     else { return .workspace }
     guard !own.isEmpty,
-      own.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_-".contains($0)) })
+      own.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_-".contains($0)) }),
+      staysInWorkspace(own, known)
     else { return .readOnly }
-    return writesEverywhere(own, known, seen: []) ? .workspace : .profile(own)
+    return .profile(own)
   }
 
-  /// Whether a permission profile is full access under another name: it may write from the root or
-  /// from the home folder, or stands on one that may, or that is not known.
-  private static func writesEverywhere(
-    _ name: String, _ settings: [CodexConfiguration.Setting], seen: Set<String>
+  /// Whether every setting of a permission profile is known to write no further than the
+  /// workspace and the temporary folders. Anything else — another folder, the network, a profile
+  /// it stands on, a table on one line — is not looked into: the profile is not handed on.
+  private static func staysInWorkspace(
+    _ name: String, _ settings: [CodexConfiguration.Setting]
   ) -> Bool {
-    let prefix = "permissions.\(name)."
-    let own = settings.filter { $0.path.hasPrefix(prefix) }
-    guard !own.isEmpty, !seen.contains(name) else { return true }
-    for setting in own {
-      let path = String(setting.path.dropFirst(prefix.count))
-      if path == "extends" {
-        let parent = CodexConfiguration.string(setting.value)
-        if [":workspace", ":read-only"].contains(parent) { continue }
-        if writesEverywhere(parent, settings, seen: seen.union([name])) { return true }
-      } else if setting.value.contains("write") {
-        let roots = #"(:root|/|~[/\\]*|[A-Za-z]:[/\\]*)"#
-        // The whole of it, `"."` in a table of its own: not a folder in it.
-        let isRoot = "^filesystem\\." + roots + #"(\.\.)?$"#
-        // A table written on one line has its paths in the value.
-        let holdsRoot = "[\"']" + roots + "[\"']"
-        if path.range(of: isRoot, options: .regularExpression) != nil
-          || setting.value.range(of: holdsRoot, options: .regularExpression) != nil
-        {
-          return true
-        }
+    let prefix = "permissions.\(name)"
+    let own = settings.filter { $0.path == prefix || $0.path.hasPrefix(prefix + ".") }
+    return !own.isEmpty
+      && own.allSatisfy { setting in
+        let path = setting.path.dropFirst(prefix.count + 1)
+        let value = CodexConfiguration.string(setting.value)
+        if path == "description" { return true }
+        if path == "extends" { return [":workspace", ":read-only"].contains(value) }
+        guard path.hasPrefix("filesystem.") else { return false }
+        if ["read", "none", "deny"].contains(value) { return true }
+        // `"."`, in a table of its own, ends the path with two dots.
+        let written = [":workspace_roots", ":tmpdir", ":slash_tmp"].flatMap { [$0, $0 + ".."] }
+        return value == "write" && written.contains(String(path.dropFirst("filesystem.".count)))
       }
-    }
-    return false
   }
 }

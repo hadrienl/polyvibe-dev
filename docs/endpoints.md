@@ -115,7 +115,8 @@ Codex account has its own choice on its agent settings page. For an endpoint dri
 (including Automatic with the Responses protocol), the same choice is in its **Agent** section.
 
 Manual leaves permission requests to you, and keeps Codex to your workspace, or to your own
-read-only sandbox or permission profile: never full access. Automatic uses Codex’s **Approve for
+read-only sandbox: never full access. A permission profile of yours is kept when it writes no
+further than the workspace; any other is read-only. Automatic uses Codex’s **Approve for
 me** mode to review requests while keeping the workspace sandbox. It may refuse an action or still
 require your input. As Set in the CLI, the default, passes nothing: the `approval_policy` and
 `approvals_reviewer` of `~/.codex/config.toml` (or Antigravity's `agentMode`) apply as the user set

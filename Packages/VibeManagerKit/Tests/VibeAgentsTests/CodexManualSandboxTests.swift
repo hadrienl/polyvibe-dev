@@ -54,28 +54,34 @@ struct CodexManualSandboxTests {
     }
   }
 
-  @Test("A profile that is full access under another name is held to the workspace")
+  @Test("A profile not known to stay in the workspace is read-only")
   func wideProfiles() {
     let select = "default_permissions = \"dev\"\n"
     for text in [
       "[permissions.dev.filesystem]\n\":root\" = \"write\"",
       "[permissions.dev.filesystem.\":root\"]\n\".\" = \"write\"",
       "[permissions.dev]\nfilesystem = { \"/\" = \"write\" }",
-      "[permissions.dev.filesystem]\n'C:\\' = \"write\"",
+      "[permissions.dev.filesystem]\n\"~/.cache\" = \"write\"",
+      "[permissions.dev.filesystem]\n\":workspace_roots\" = \"write\"\n\"/\" = \"write\"",
       "[permissions.dev]\nextends = \":danger-full-access\"",
-      "[permissions.dev]\nextends = \"base\"\n[permissions.base.filesystem]\n\"~\" = \"write\"",
-      "[permissions.dev]\nextends = \"dev\"",
+      "[permissions.dev]\nextends = \"base\"",
+      "[permissions]\ndev = { extends = \":read-only\" }",
+      "[permissions.dev]\nextends = \":workspace\"\n[permissions.dev.workspace_roots]\n\"/\" = true",
+      "[permissions.dev.filesystem.\":workspace_roots\"]\n\"../..\" = \"write\"",
       "",
     ] {
-      #expect(sandbox(user: [select + text]) == .workspace, "\(text)")
+      #expect(sandbox(user: [select + text]) == .readOnly, "\(text)")
     }
     for text in [
-      "[permissions.dev.filesystem]\n\":root\" = \"read\"\n\"~/.cache\" = \"write\"",
+      "[permissions.dev.filesystem]\n\":root\" = \"read\"\n\":tmpdir\" = \"write\"",
       "[permissions.dev]\nextends = \":workspace\"",
-      "[permissions.dev.filesystem.\":workspace_roots\"]\n\".\" = \"write\"",
+      "[permissions.dev.filesystem.\":workspace_roots\"]\n\".\" = \"write\"\n\"docs\" = \"read\"",
     ] {
       #expect(sandbox(user: [select + text]) == .profile("dev"), "\(text)")
     }
+    let own = select + "[permissions.dev]\nextends = \":workspace\""
+    let project = "[permissions.dev.filesystem]\n\":root\" = \"write\""
+    #expect(sandbox(user: [own], project: [project]) == .readOnly)
   }
 
   @Test("A conversation left read-only is resumed so")
@@ -108,6 +114,7 @@ struct CodexManualSandboxTests {
       "[profiles.safe]\nsandbox_mode = \"read-only\"",
       "developer_instructions = \"\"\"\nsandbox_mode = \"read-only\"\n\"\"\"",
       "# sandbox_mode = \"read-only\"",
+      "prompt = \"use ''' here\" # and \"\"\" there",
     ] {
       #expect(sandbox(user: [text]) == .workspace, "\(text)")
     }

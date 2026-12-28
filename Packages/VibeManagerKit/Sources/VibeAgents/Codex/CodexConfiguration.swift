@@ -27,12 +27,6 @@ struct CodexConfiguration: Equatable {
         continue
       }
       if trimmed.hasPrefix("#") { continue }
-      if let mark = ["\"\"\"", "'''"].first(where: {
-        trimmed.components(separatedBy: $0).count.isMultiple(of: 2)
-      }) {
-        openString = mark
-        continue
-      }
       if let begun = open {
         let value = begun.value + " " + Self.uncommented(trimmed)
         open = Self.isOpen(value) ? (begun.path, value) : nil
@@ -46,7 +40,14 @@ struct CodexConfiguration: Equatable {
       guard let equals = trimmed.firstIndex(of: "=") else { continue }
       let key = Self.plain(trimmed[..<equals])
       let path = table.isEmpty ? key : table + "." + key
-      let value = Self.uncommented(String(trimmed[trimmed.index(after: equals)...]))
+      let written = trimmed[trimmed.index(after: equals)...].trimmingCharacters(in: .whitespaces)
+      if let mark = ["\"\"\"", "'''"].first(where: { written.hasPrefix($0) }),
+        !written.dropFirst(mark.count).contains(mark)
+      {
+        openString = mark
+        continue
+      }
+      let value = Self.uncommented(written)
       if Self.isOpen(value) {
         open = (path, value)
       } else {
