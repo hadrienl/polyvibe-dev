@@ -13,6 +13,9 @@
   /// which a script reads between two real clicks and keys.
   @MainActor
   enum OverviewProof {
+    /// What "styles" counted, on Linux.
+    private static var misstyled = -1
+
     static func state(of screen: ConversationScreen, in window: NativeWindow?) -> [String: Any] {
       guard let window, let band = screen.native.band else { return [:] }
       let driver = screen.overview
@@ -38,6 +41,7 @@
         "lit": screen.native.showsLight,
         "blocks": screen.reader.model?.blocks.count ?? 0,
         "focused": band.isFocused,
+        "misstyled": misstyled,
         "scrollBar": screen.native.hasScrollBar,
       ]
     }
@@ -47,6 +51,10 @@
       case "on": model.conversations.appearance.showsOverview = true
       case "off": model.conversations.appearance.showsOverview = false
       case "focus": screen.native.band?.takeKeyboard()
+      #if os(Linux)
+        case "styles": misstyled = screen.native.misstyledOnceRewritten()
+        case "unread": misstyled = -1
+      #endif
       default: break
       }
     }

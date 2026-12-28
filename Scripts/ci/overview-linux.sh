@@ -88,6 +88,15 @@ ask() {
 }
 # framed <y>: whether the frame is centred there, a part of the overview's height.
 framed() { echo "abs(o['frame'][0] + o['frame'][1] / 2 - $1 * o['height']) < 8"; }
+# The page's messages written again, as a setting that changes them all does: each keeps its style.
+styles() {
+  ask "overview unread"
+  expect "the styles are to be read" "o['misstyled'] == -1"
+  ask "overview styles"
+  expect "the styles are read" "o['misstyled'] >= 0"
+  echo "Spans in another style than theirs: $(value "o['misstyled']")"
+  expect "written again, the text keeps its styles" "o['misstyled'] == 0"
+}
 # point <x> <y>: over the overview, from its left and as a part of its height.
 point() {
   local x y
@@ -152,9 +161,12 @@ top=$(value "o['top']")
 xdotool key alt+shift+j
 expect "Alt+Shift+J brings the next moment up, lights it, and says it" \
   "o['top'] != '$top' and o['lit'] and '·' in r['announced']"
-shot bookmark
 xdotool key alt+shift+k
 expect "Alt+Shift+K comes back" "o['top'] == '$top'"
+# Off the overview: the moments under the pointer would hide the message.
+point -300 0.5
+expect "no moments away from the overview" "o['previews'] == 0"
+shot bookmark
 point 9 "$(value "o['icons'][len(o['icons']) // 2] / o['height']")"
 expect "the pointer on an icon shows its moments" "o['previews'] > 0"
 shot preview
@@ -166,11 +178,14 @@ expect "the menu over it has the kinds of moments" "o['kinds'] >= 4"
 shot kinds
 xdotool key Escape
 
+top=$(value "o['top']")
 ask "overview off"
 expect "hidden by its setting, the scroll bar is back" "not o['shown'] and o['scrollBar']"
 shot hidden
 ask "overview on"
 expect "shown again, the bookmark kept" "o['shown'] and not o['scrollBar'] and o['bookmarks'] == 1"
+expect "the reader's place kept too" "o['top'] == '$top'"
+styles
 xdotool windowsize "$window" 860 600
 sleep 2
 expect "in a narrow window it is still there" "o['shown'] and o['area'][2] - o['area'][0] >= 50"

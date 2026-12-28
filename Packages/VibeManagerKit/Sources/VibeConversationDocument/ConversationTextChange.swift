@@ -34,6 +34,14 @@ public struct ConversationTextChange: Equatable, Sendable {
     self.kind = kind
   }
 
+  /// Whether the text of `old`, the page it applies to, stays as it is written: only bookmarks
+  /// change, beside it. All of them do at once as the overview is shown or hidden (#903).
+  public func keepsText(of old: [ConversationTextBlock]) -> Bool {
+    guard !blocks.isEmpty, blocks.count == range.count, old.indices.contains(range.upperBound - 1)
+    else { return false }
+    return zip(old[range], blocks).allSatisfy { $0.id == $1.id && $0.paragraphs == $1.paragraphs }
+  }
+
   /// The replacement that turns `old` into `new`; `nil` when they are the same.
   public static func between(_ old: [ConversationTextBlock], _ new: [ConversationTextBlock])
     -> ConversationTextChange?

@@ -25,7 +25,8 @@
   ///   settings <number> opens the settings' window on a page (#500)
   ///   cut <number>    looks for titles of the settings drawn cut, and gives the number back (#500)
   ///   overview <what> the overview beside the conversation (#903): "on" and "off" as its setting,
-  ///                   "focus" gives it the keyboard
+  ///                   "focus" gives it the keyboard; on Linux, "styles" writes the page again and
+  ///                   counts the spans that lost their style, "unread" forgets that count
   ///   sample <count>  shows a made-up conversation of that many entries (#500)
   ///   find <text>     types in Open Quickly, and measures until the frame with its rows is painted
   ///   allow first     answers the first request of the palette

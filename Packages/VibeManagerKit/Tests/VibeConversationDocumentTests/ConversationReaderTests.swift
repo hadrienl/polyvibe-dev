@@ -315,9 +315,12 @@ struct ConversationReaderTests {
     #expect(view.changes.last?.range == 1..<2)
     #expect(view.blocks.map(\.mark) == [.offered, .set, .offered, .offered])
 
+    let shown = view.blocks
     model.appearance.showsOverview = false
     await settle { view.blocks[1].mark == nil }
     #expect(view.blocks.allSatisfy { $0.mark == nil })
+    // Their text is as it was: a view has no reason to write it again.
+    #expect(view.changes.last?.keepsText(of: shown) == true)
     // Kept, and not changed while they are hidden.
     reader.perform(.toggleBookmark("m1"))
     #expect(!model.bookmarks.isEmpty)
@@ -342,5 +345,14 @@ struct ConversationReaderTests {
       ConversationTextChange.between(page, [block("a"), block("b", "y"), block("c")])
         == ConversationTextChange(range: 1..<2, blocks: [block("b", "y")], kind: .middle))
     #expect(ConversationTextChange.between([], page)?.range == 0..<0)
+
+    var marked = page
+    marked[1].mark = .set
+    #expect(ConversationTextChange.between(page, marked)?.keepsText(of: page) == true)
+    marked[1].paragraphs = block("b", "y").paragraphs
+    #expect(ConversationTextChange.between(page, marked)?.keepsText(of: page) == false)
+    #expect(
+      ConversationTextChange.between(page, page + [block("d")])?.keepsText(of: page) == false)
+    #expect(ConversationTextChange.between(page, [page[0]])?.keepsText(of: page) == false)
   }
 }

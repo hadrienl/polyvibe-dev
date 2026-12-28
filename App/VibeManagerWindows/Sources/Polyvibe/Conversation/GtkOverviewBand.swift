@@ -320,7 +320,14 @@
         self.driver.go(toProgress: gtk_range_get_value(self.scale.cast(GtkRange.self)) / 100)
       }
       GtkSignals.onVoid(UnsafeMutableRawPointer(kinds), "map") { [weak self] in
-        self?.fillKinds()
+        guard let self else { return }
+        self.fillKinds()
+        // The menu is in the button: the button's tooltip would open over it.
+        gtk_widget_set_has_tooltip(self.filterButton, 0)
+      }
+      GtkSignals.onVoid(UnsafeMutableRawPointer(kinds), "unmap") { [weak self] in
+        guard let self else { return }
+        gtk_widget_set_has_tooltip(self.filterButton, 1)
       }
       Signal.onNotify(UnsafeMutableRawPointer(drawing), "scale-factor") { [weak self] in
         self?.driver.scaleChanged()

@@ -114,6 +114,12 @@
     // MARK: - Changes
 
     func apply(_ change: ConversationTextChange) {
+      if change.kind == .middle || change.kind == .end, change.keepsText(of: blocks) {
+        // Drawn beside the text: written again, it would lose the reader's place.
+        blocks.replaceSubrange(change.range, with: change.blocks)
+        showBands()
+        return
+      }
       // Not the end of a page that stops before the conversation's: nobody follows that one.
       // Nor while the overview's place is still being reached, by the first heights GTK gives.
       // The whole page: what stood for a conversation being read, or an earlier part of it.
@@ -198,6 +204,9 @@
       var to = GtkTextIter()
       gtk_text_buffer_get_iter_at_offset(buffer, &from, Int32(start))
       gtk_text_buffer_get_iter_at_offset(buffer, &to, Int32(start + removed))
+      // Its tags first: their ends, left where the text was, would mix with those of the text
+      // written there.
+      gtk_text_buffer_remove_all_tags(buffer, &from, &to)
       gtk_text_buffer_delete(buffer, &from, &to)
       var offset = start
       var written: [Int] = []
@@ -268,6 +277,41 @@
     }
 
     // MARK: - Tags
+
+    /// Writes the page's messages again, as a setting that changes them all does, and counts the
+    /// spans that do not have their own style, or have another's too: for the interface's proof.
+    func misstyledOnceRewritten() -> Int {
+      let messages = blocks.indices.filter { !blocks[$0].isPageLine }
+      if let first = messages.first, let last = messages.last {
+        let anchor = topAnchor()
+        replace(first..<last + 1, with: Array(blocks[first...last]))
+        showBands()
+        scroll(to: anchor)
+        tellRows()
+      }
+      var count = 0
+      var start = 0
+      for (block, length) in zip(blocks, lengths) {
+        var position = start
+        start += length
+        for paragraph in block.paragraphs {
+          for (index, span) in paragraph.spans.enumerated() {
+            let written = Self.writable(span.text).unicodeScalars.count
+            defer { position += written }
+            guard written > 0, Self.sign(index, of: paragraph) == 0 else { continue }
+            let own = tag(for: span.style)
+            var iter = GtkTextIter()
+            for offset in Set([position, position + written - 1]) {
+              gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(offset))
+              let worn = tags.values.filter { gtk_text_iter_has_tag(&iter, $0) != 0 }
+              if worn != [own] { count += 1 }
+            }
+          }
+          position += 1
+        }
+      }
+      return count
+    }
 
     private func tag(for style: ConversationSpanStyle) -> UnsafeMutablePointer<GtkTextTag> {
       let name =
