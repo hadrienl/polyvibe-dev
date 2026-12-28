@@ -1000,6 +1000,9 @@ public final class ConversationModel {
   /// The block to bring into view, and a counter: the same one twice in a row still moves.
   public package(set) var revealedBlockID: String?
   public internal(set) var revealRequest = 0
+  /// The moment the last block was brought up for; `nil` when it was for something else — a reply,
+  /// a sub-agent.
+  @ObservationIgnored package internal(set) var revealedMoment: ConversationMoment?
 
   /// - Parameter lingers: whether sub-agents that left the running stay a moment, dimmed.
   private func updateTray(lingers: Bool = true) {
@@ -1076,6 +1079,7 @@ public final class ConversationModel {
     }
     setExpanded(true, for: Self.rowToggleID(callID))
     jumpAway()
+    revealedMoment = nil
     revealedBlockID = block.id
     revealRequest += 1
   }
@@ -1136,6 +1140,8 @@ public final class ConversationModel {
   @ObservationIgnored private var lastRevealedUnit = 0
   @ObservationIgnored private var lastRevealedWasBookmark = false
   @ObservationIgnored package var selectedBlockID: () -> String? = { nil }
+  /// The user set a bookmark or took it away, by any means: what Windows and Linux say (#903).
+  @ObservationIgnored package var bookmarkToggled: ((ConversationBlock, Bool) -> Void)?
   /// Where the rows are as they are built: what the overview and the commands start from.
   @ObservationIgnored public let overview = ConversationOverviewTracker()
   /// The icon of the margin the pointer is on, which the preview over the messages shows (#608).
@@ -1196,6 +1202,7 @@ public final class ConversationModel {
     bookmarks = ConversationBookmarks.toggled(bookmarks, on: block, unit: unit)
     updateMoments(from: blocks.count, bookmarksChanged: true)
     saveBookmarks?(bookmarks)
+    bookmarkToggled?(block, isBookmarked(block))
   }
 
   /// The marked blocks and the moments of the blocks laid out again from `start`, those before
@@ -1324,7 +1331,8 @@ public final class ConversationModel {
       })
     else { return false }
     revealMoment(
-      blocks[next.blockIndex].id, unit: next.moment.unit, bookmark: next.moment.kind == .bookmark)
+      blocks[next.blockIndex].id, unit: next.moment.unit,
+      bookmark: next.moment.kind == .bookmark, moment: next.moment)
     return true
   }
 
@@ -1344,7 +1352,7 @@ public final class ConversationModel {
     else { return false }
     revealMoment(
       blocks[previous.blockIndex].id, unit: previous.moment.unit,
-      bookmark: previous.moment.kind == .bookmark)
+      bookmark: previous.moment.kind == .bookmark, moment: previous.moment)
     return true
   }
 
@@ -1370,7 +1378,20 @@ public final class ConversationModel {
 
   /// Brings the block of a moment to the top of what is read, and lights it a moment, as a reply
   /// lights the message it answers (#565).
-  public func revealMoment(_ blockID: String, unit: Int = 0, bookmark: Bool = false) {
+  ///
+  /// - Parameter moment: the one asked for, when it is known: a block may hold several.
+  public func revealMoment(
+    _ blockID: String, unit: Int = 0, bookmark: Bool = false, moment: ConversationMoment? = nil
+  ) {
+    // Kept once the block is brought up, which forgets the one before.
+    defer {
+      revealedMoment =
+        moment
+        ?? shownMoments.first {
+          blocks[$0.blockIndex].id == blockID && $0.moment.unit == unit
+            && ($0.moment.kind == .bookmark) == bookmark
+        }?.moment
+    }
     lastRevealedMoment = blockID
     lastRevealedUnit = unit
     lastRevealedWasBookmark = bookmark

@@ -340,8 +340,8 @@ extension AppModel {
     if let typed = pane(for: id)?.lastKeyboardInputAt, ContinuousClock.now - typed < .seconds(2) {
       return .recentKeyboard
     }
-    if let screens = await launcher?.screens(of: id) {
-      if AgentPanelRecognition.showsPanel(screen: screens.shown) { return .panel }
+    if let launcher, let screens = await launcher.screens(of: id) {
+      if await launcher.showsDialog(screens.shown, of: id) { return .panel }
       // Text the user left in the prompt would be sent with the message: it waits for them. What
       // the agent shows greyed there — a hint, a suggested answer — is no text (#464).
       if let input = PromptInputRecognition.input(screen: screens.undimmed),
@@ -375,7 +375,10 @@ extension AppModel {
     guard coordination.typing.insert(id).inserted else { return .notTyped }
     defer { coordination.typing.remove(id) }
     guard let launcher, await submitLeftCoordinationMessage(in: id, launcher: launcher) else {
-      noteTypingBlock(nil, for: id)
+      // Behind one left in the prompt, the next waits for what that one does.
+      let block = await typingBlock(of: id, overQuotaNotice: overQuotaNotice)
+      // The text in the prompt is that message, not the user's.
+      noteTypingBlock(block == .promptText ? nil : block, for: id)
       return .notTyped
     }
     let block = await typingBlock(of: id, overQuotaNotice: overQuotaNotice)
@@ -394,6 +397,7 @@ extension AppModel {
         text: text, since: .now, overQuotaNotice: overQuotaNotice)
       diagnostics.record(
         .session, .notice, "coordination.messageNotTaken", ["session": diagnostics.pseudonym(id)])
+      startCoordinationTicker()
     case .notTyped, .submitted, .queued: break
     }
     return outcome
@@ -446,6 +450,8 @@ extension AppModel {
       return false
     case .gone:
       coordination.leftInInput[id] = nil
+      diagnostics.record(
+        .session, .notice, "coordination.leftMessageGone", ["session": diagnostics.pseudonym(id)])
       return true
     case .notYet:
       return false
@@ -1061,9 +1067,9 @@ extension AppModel {
       switch await typeCoordinationMessageReporting(message, into: child.id) {
       case .submitted, .queued: return "Sent to “\(child.name)”."
       case .notTaken:
-        startCoordinationTicker()
         return
-          "Typed into “\(child.name)”'s prompt, but not sent yet: it will be sent once it is at rest."
+          "Typed into “\(child.name)”, but not sent yet: it will be once it is at rest, if its prompt "
+          + "still shows it. Read the child later to check."
       case .leftInInput:
         return "Typed into “\(child.name)”'s prompt, but not sent: it waits for the user there."
       case .notTyped: break
@@ -1071,8 +1077,10 @@ extension AppModel {
     }
     coordination.outbox[child.id, default: []].append(message)
     if coordination.outboxWaits[child.id] == nil {
+      let block = coordination.deferralLogged[child.id]?.0
+      let isBehindOne = block == .promptText && coordination.leftInInput[child.id] != nil
       coordination.outboxWaits[child.id] = OutboxWait(
-        since: coordination.now(), block: coordination.deferralLogged[child.id]?.0)
+        since: coordination.now(), block: isBehindOne ? nil : block)
     }
     startCoordinationTicker()
     let waiting = coordination.outbox[child.id]?.count ?? 1

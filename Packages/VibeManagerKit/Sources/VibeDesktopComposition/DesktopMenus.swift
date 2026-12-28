@@ -84,7 +84,10 @@ public struct DesktopSurfaces: OptionSet, Sendable {
   /// The export of diagnostics, asked and answered in the window's questions (#905).
   public static let diagnostics = DesktopSurfaces(rawValue: 1 << 16)
 
-  public static let all = DesktopSurfaces(rawValue: (1 << 17) - 1)
+  /// The overview beside the conversation, with its bookmarks and moments (#903).
+  public static let moments = DesktopSurfaces(rawValue: 1 << 17)
+
+  public static let all = DesktopSurfaces(rawValue: (1 << 18) - 1)
 }
 
 /// The Mac's menu bar (`VibeManagerApp`'s commands) on Windows and Linux (#493): the same commands,
@@ -331,15 +334,15 @@ public final class DesktopMenus {
       ) { [model] in model.selectPrevious() },
       button(
         "toggle-bookmark", String(localized: "Toggle Bookmark", bundle: .module), .command("b"),
-        needs: .session, enabled: model.canUseBookmarks
+        needs: .moments, enabled: model.canUseBookmarks
       ) { [model] in model.toggleBookmark() },
       button(
         "next-moment", String(localized: "Next Moment", bundle: .module), .option("j"),
-        needs: .session, enabled: model.canUseBookmarks
+        needs: .moments, enabled: model.canUseBookmarks
       ) { [model] in model.revealNextMoment() },
       button(
         "previous-moment", String(localized: "Previous Moment", bundle: .module), .option("k"),
-        needs: .session, enabled: model.canUseBookmarks
+        needs: .moments, enabled: model.canUseBookmarks
       ) { [model] in model.revealPreviousMoment() },
       button(
         "move-up", String(localized: "Move Up", bundle: .module),

@@ -169,7 +169,7 @@
           model: model,
           surfaces: CreationShell.surfaces.union([
             .sessionList, .notes, .sideTerminals, .agentTerminal, .webView, .sessionCommands,
-            .sidebarFold, .diagnostics,
+            .sidebarFold, .diagnostics, .moments,
           ]),
           openURL: hooks.openURL, quit: { Shell.shared.quit() },
           openSettings: { Shell.shared.openSettings?() }, diagnostics: environment.diagnostics))

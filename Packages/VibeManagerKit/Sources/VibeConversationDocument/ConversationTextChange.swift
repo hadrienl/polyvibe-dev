@@ -15,6 +15,11 @@ public struct ConversationTextChange: Equatable, Sendable {
     /// Another conversation shown, or the first: whatever the view showed and wherever its reader
     /// was, it opens on the end of the new one.
     case replaced
+    /// Blocks were added under those read, of a page that stops before the end of the
+    /// conversation: the reader stays where they are.
+    case later
+    /// Another part of the same conversation (#903): the view is told where to go next.
+    case jumped
   }
 
   /// The blocks of the old page replaced, by index.
@@ -27,6 +32,14 @@ public struct ConversationTextChange: Equatable, Sendable {
     self.range = range
     self.blocks = blocks
     self.kind = kind
+  }
+
+  /// Whether the text of `old`, the page it applies to, stays as it is written: only bookmarks
+  /// change, beside it. All of them do at once as the overview is shown or hidden (#903).
+  public func keepsText(of old: [ConversationTextBlock]) -> Bool {
+    guard !blocks.isEmpty, blocks.count == range.count, old.indices.contains(range.upperBound - 1)
+    else { return false }
+    return zip(old[range], blocks).allSatisfy { $0.id == $1.id && $0.paragraphs == $1.paragraphs }
   }
 
   /// The replacement that turns `old` into `new`; `nil` when they are the same.

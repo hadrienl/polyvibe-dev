@@ -37,9 +37,13 @@ public struct PromptReturn: Sendable {
     }
   }
 
+  /// Whether the prompt showed the text.
+  @discardableResult
   @MainActor public func waitForInput(holding text: String, _ readScreen: () async -> String?) async
+    -> Bool
   {
-    _ = await Self.readInput(readScreen, for: inputWaitLimit) { Self.held(text, $0) }
+    let input = await Self.readInput(readScreen, for: inputWaitLimit) { Self.held(text, $0) }
+    return input.map { Self.held(text, $0) } ?? false
   }
 
   /// Return written, reads whether the prompt still shows the text: the input then, once a line

@@ -43,6 +43,27 @@ struct FirstMessageFilesTests {
     }
   }
 
+  @Test("A message typed already is told from one still to be typed")
+  func typed() async throws {
+    try await Self.withStore { store, _ in
+      let files = FirstMessageFiles(diagnostics: .disabled)
+      let id = SessionID()
+      files.keep("Lis le ticket é", for: id, in: store)
+      await files.settled(id)
+      #expect(!store.isTyped(for: id))
+      files.keep("Lis le ticket é", for: id, typed: true, in: store)
+      await files.settled(id)
+      #expect(store.isTyped(for: id))
+      #expect(store.message(for: id) == "Lis le ticket é")
+      try await store.saveAgain("two", for: id, typed: true)
+      #expect(store.isTyped(for: id))
+      #expect(store.message(for: id) == "two")
+      files.forget(id, in: store)
+      await files.settled(id)
+      #expect(!store.isTyped(for: id))
+    }
+  }
+
   @Test("A message that cannot be kept is in the log")
   func notKept() async throws {
     try await Self.withStore { _, folder in

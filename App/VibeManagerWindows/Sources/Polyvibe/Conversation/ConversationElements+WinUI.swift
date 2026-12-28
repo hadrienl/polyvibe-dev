@@ -41,9 +41,40 @@
 
     // MARK: - Blocks
 
+    /// How far left of a message its bookmark is.
+    static let markWidth = 26.0
+
     func element(of block: ConversationTextBlock) -> WinUI.FrameworkElement {
+      let element = content(of: block)
+      guard block.mark == .set else { return element }
+      // Beside the message, out of the column: nothing in it moves.
+      let glyph = NativeLook.glyph(.bookmark, size: 14)
+      glyph.foreground = brush(theme.accent)
+      let button = subtleButton(name: MomentLook.removeBookmark)
+      button.content = glyph
+      button.padding = WinUI.Thickness(left: 4, top: 3, right: 4, bottom: 3)
+      button.margin = WinUI.Thickness(left: -Self.markWidth, top: 0, right: 0, bottom: 0)
+      button.horizontalAlignment = .left
+      button.verticalAlignment = .top
+      WinUI.ToolTipService.setToolTip(button, MomentLook.removeBookmark)
+      let id = block.id
+      button.click.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.perform(.toggleBookmark(id)) }
+      }
+      let grid = WinUI.Grid()
+      grid.children.append(element)
+      grid.children.append(button)
+      return grid
+    }
+
+    /// The block some text is selected in.
+    var selectedBlockID: String? {
+      drawn.first { $0.value.texts.contains { !$0.selectedText.isEmpty } }?.key
+    }
+
+    private func content(of block: ConversationTextBlock) -> WinUI.FrameworkElement {
       let pieces = ConversationPiece.pieces(of: block)
-      let isStatus = block.id == "earlier"
+      let isStatus = block.isPageLine
       let message = Drawn()
       // A tool's card has WinUI's own menu, which copies the text selected.
       if !isStatus, !pieces.contains(where: \.isSection) { addMenu(to: message, of: block) }
@@ -641,6 +672,16 @@
       }
       flyout.items.append(copy)
       flyout.items.append(whole)
+      if let mark = block.mark {
+        let bookmark = WinUI.MenuFlyoutItem()
+        bookmark.text = mark == .set ? MomentLook.removeBookmark : MomentLook.addBookmark
+        let id = block.id
+        bookmark.click.addHandler { [weak self] _, _ in
+          MainActor.assumeIsolated { self?.perform(.toggleBookmark(id)) }
+        }
+        flyout.items.append(WinUI.MenuFlyoutSeparator())
+        flyout.items.append(bookmark)
+      }
       flyout.opening.addHandler { [weak message, copy] _, _ in
         MainActor.assumeIsolated { copy.isEnabled = !selected(message).isEmpty }
       }

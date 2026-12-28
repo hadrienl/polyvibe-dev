@@ -277,6 +277,18 @@ struct AgentPanelRecognitionTests {
       """
     #expect(!AgentPanelRecognition.showsPanel(screen: offer))
     #expect(AgentPanelRecognition.waitsForUser(screen: offer))
+    // What Codex 0.159.2 offers as it starts.
+    let update = """
+        Update available · 0.159.2 → 0.162.1
+
+      › 1. Update now
+        2. Skip
+        3. Skip until next version
+
+        enter continue · esc skip
+      """
+    #expect(!AgentPanelRecognition.showsPanel(screen: update))
+    #expect(AgentPanelRecognition.waitsForUser(screen: update))
     let bare = """
       › 1. Yes, continue
         2. No, quit

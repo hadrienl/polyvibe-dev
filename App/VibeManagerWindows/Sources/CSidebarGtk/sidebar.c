@@ -837,6 +837,11 @@ static void on_widget_menu_closed(GtkPopover *popover, gpointer data) {
   if (menu->ending == 0) menu->ending = g_idle_add(widget_menu_end, menu);
 }
 
+// Its button hidden takes the menu off the screen without closing it.
+static void on_widget_menu_unmapped(GtkWidget *popover, gpointer data) {
+  on_widget_menu_closed(GTK_POPOVER(popover), data);
+}
+
 static void on_widget_menu_destroyed(GtkWidget *widget, gpointer data) {
   WidgetMenu *menu = data;
   if (menu->ending != 0) g_source_remove(menu->ending);
@@ -849,9 +854,9 @@ static void on_widget_menu_action(GSimpleAction *action, GVariant *parameter, gp
                GPOINTER_TO_INT(g_object_get_data(G_OBJECT(action), "polyvibe-id")));
 }
 
-void polyvibe_menu_show(void *widget, const PolyvibeMenuEntry *entries, size_t count,
-                        void (*chosen)(void *context, int identifier),
-                        void (*closed)(void *context), void *context) {
+void *polyvibe_menu_show(void *widget, const PolyvibeMenuEntry *entries, size_t count,
+                         void (*chosen)(void *context, int identifier),
+                         void (*closed)(void *context), void *context) {
   WidgetMenu *menu = g_new0(WidgetMenu, 1);
   menu->widget = widget;
   menu->chosen = chosen;
@@ -869,10 +874,14 @@ void polyvibe_menu_show(void *widget, const PolyvibeMenuEntry *entries, size_t c
   gtk_widget_set_halign(menu->popover, GTK_ALIGN_START);
   gtk_widget_set_parent(menu->popover, menu->widget);
   g_signal_connect(menu->popover, "closed", G_CALLBACK(on_widget_menu_closed), menu);
+  g_signal_connect(menu->popover, "unmap", G_CALLBACK(on_widget_menu_unmapped), menu);
   menu->destroyed =
       g_signal_connect(menu->widget, "destroy", G_CALLBACK(on_widget_menu_destroyed), menu);
   gtk_popover_popup(GTK_POPOVER(menu->popover));
+  return menu->popover;
 }
+
+void polyvibe_menu_close(void *menu) { gtk_popover_popdown(GTK_POPOVER(menu)); }
 
 void polyvibe_sidebar_show_menu(void *handle, const PolyvibeMenuEntry *entries, size_t count,
                                 double x, double y, const char *at_row) {

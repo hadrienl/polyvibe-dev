@@ -51,9 +51,9 @@ struct ConversationOverview: View {
   }
 
   /// Left of the drawing, where the moments' icons are.
-  static let tagMargin = 18.0
+  static let tagMargin = OverviewGeometry.tagMargin
   /// The height of a moment's icon.
-  static let iconSize = 11.0
+  static let iconSize = OverviewGeometry.iconSize
 
   private struct LayoutKey: Equatable {
     var blocksRevision: Int
@@ -166,91 +166,51 @@ struct ConversationOverview: View {
     .accessibilityHidden(true)
   }
 
-  /// The moments drawn as one icon, among `moments`, and where their icon is: the first one's
-  /// block, never above the overview's top.
+  // MARK: - Where things are (`OverviewGeometry`)
+
   static func clusters(
     of moments: [ConversationMoments.Placed], layout: ConversationOverviewLayout,
     scale: ConversationOverviewLayout.Scale
   ) -> [(moments: Range<Int>, y: Double)] {
-    // In order: those of blocks the layout does not have yet are the last.
-    let placed = moments.prefix { $0.blockIndex < layout.count }
-    let tops = placed.map { momentTop($0, layout: layout) }
-    return ConversationOverviewLayout.clusters(tops, scale: scale).map {
-      ($0, iconY(top: tops[$0.lowerBound], scale: scale))
-    }
+    OverviewGeometry.clusters(of: moments, layout: layout, scale: scale)
   }
 
-  /// The icon a moment was hovered in, as the overview is laid out now: the moments drawn with
-  /// it, and where. `nil` once the moment is gone. Laid out again, it may be drawn with others.
   static func cluster(
     starting moment: ConversationMoment, moments: [ConversationMoments.Placed],
     layout: ConversationOverviewLayout, scale: ConversationOverviewLayout.Scale
   ) -> (moments: Range<Int>, y: Double)? {
-    clusters(of: moments, layout: layout, scale: scale).first { cluster in
-      moments[cluster.moments].contains { $0.moment == moment }
-    }
+    OverviewGeometry.cluster(starting: moment, moments: moments, layout: layout, scale: scale)
   }
 
-  /// The moments under the pointer: an icon within a few points of it, or the line of a bookmark
-  /// across the overview. `touched` is the moment a click brings up: the one the icon shows, or
-  /// the bookmark whose line it is.
   static func cluster(
     near point: CGPoint, moments: [ConversationMoments.Placed],
     layout: ConversationOverviewLayout, scale: ConversationOverviewLayout.Scale
   ) -> (moments: Range<Int>, y: Double, touched: Int)? {
-    var nearest: (moments: Range<Int>, y: Double, touched: Int, distance: Double)?
-    for cluster in clusters(of: moments, layout: layout, scale: scale) {
-      let iconDistance = abs(cluster.y - point.y)
-      // The whole square of the icon, its hollows included, not only its strokes.
-      let onIcon = iconSquare(y: cluster.y).contains(point)
-      // Each bookmark's line is drawn at its own block, the first of its cluster or not.
-      func lineDistance(_ index: Int) -> Double {
-        abs(iconY(top: momentTop(moments[index], layout: layout), scale: scale) - point.y)
-      }
-      let line = cluster.moments
-        .filter { moments[$0].moment.kind == .bookmark }
-        .map { (index: $0, distance: lineDistance($0)) }
-        .min { $0.distance < $1.distance }
-      let onLine = line.map { $0.distance <= 5 } ?? false
-      let distance = onIcon ? iconDistance : line?.distance ?? iconDistance
-      if onIcon || onLine, nearest.map({ distance < $0.distance }) ?? true {
-        let icon = ConversationMoments.iconIndex(in: moments, group: cluster.moments)
-        let touched = onIcon ? icon : line?.index ?? icon
-        nearest = (cluster.moments, cluster.y, touched, distance)
-      }
-    }
-    return nearest.map { ($0.moments, $0.y, $0.touched) }
+    OverviewGeometry.cluster(near: point, moments: moments, layout: layout, scale: scale)
   }
 
-  /// The block a click at `point` brings up: that of the moment touched. Named by the model's
-  /// blocks, which the moments are of: the layout may not have caught up with them yet.
   static func blockID(
     clickedAt point: CGPoint, model: ConversationModel, layout: ConversationOverviewLayout,
     scale: ConversationOverviewLayout.Scale
   ) -> String? {
-    guard
-      let cluster = cluster(
-        near: point, moments: model.shownMoments, layout: layout, scale: scale)
-    else { return nil }
-    let index = model.shownMoments[cluster.touched].blockIndex
-    return model.blocks.indices.contains(index) ? model.blocks[index].id : nil
-  }
-
-  /// What answers the pointer for an icon centred at `y`: the margin's width, as tall.
-  static func iconSquare(y: Double) -> CGRect {
-    CGRect(x: 0, y: y - tagMargin / 2, width: tagMargin, height: tagMargin)
+    OverviewGeometry.blockID(clickedAt: point, model: model, layout: layout, scale: scale)
   }
 
   static func momentTop(_ placed: ConversationMoments.Placed, layout: ConversationOverviewLayout)
     -> Double
   {
-    layout.tops[placed.blockIndex] + placed.unitOffset + placed.unitFraction
-      * layout.heights[placed.blockIndex]
+    OverviewGeometry.momentTop(placed, layout: layout)
   }
 
-  /// Where a moment's icon is centred, and a bookmark's line: at the top of its block.
   static func iconY(top: Double, scale: ConversationOverviewLayout.Scale) -> Double {
-    max(scale.y(of: top) + 1.5, iconSize / 2)
+    OverviewGeometry.iconY(top: top, scale: scale)
+  }
+
+  static func grab(
+    at y: Double, thumb: (top: Double, height: Double)?, readableHeight: Double,
+    scale: ConversationOverviewLayout.Scale
+  ) -> Double {
+    OverviewGeometry.grab(at: y, thumb: thumb, readableHeight: readableHeight, scale: scale)
   }
 
   /// The drag let go or cancelled: the frame unlit, the heights it held laid out.
@@ -258,22 +218,6 @@ struct ConversationOverview: View {
     guard frameDrag.end() else { return }
     box = OverviewLayoutBox(
       layout.remeasured(model.overview.measured), blocksRevision: box.blocksRevision)
-  }
-
-  /// How far into what is read the frame is taken, in the conversation's points: where it was
-  /// taken; anywhere else, its middle, so that what is read is centred on the click. Not in the
-  /// overview's points: the frame is not as tall everywhere on a logarithmic scale, and the point
-  /// taken would leave the pointer as it is dragged.
-  static func grab(
-    at y: Double, thumb: (top: Double, height: Double)?, readableHeight: Double,
-    scale: ConversationOverviewLayout.Scale
-  ) -> Double {
-    guard let thumb, y >= thumb.top, y <= thumb.top + thumb.height else {
-      return readableHeight / 2
-    }
-    // A frame drawn taller than what is read, at its least height: never past its foot.
-    let taken = scale.documentY(at: y) - scale.documentY(at: thumb.top)
-    return min(max(taken, 0), readableHeight)
   }
 
   private func drag(scale: ConversationOverviewLayout.Scale) -> some Gesture {
@@ -295,7 +239,7 @@ struct ConversationOverview: View {
             }
             return
           }
-          let thumb = OverviewViewport.thumb(
+          let thumb = OverviewGeometry.thumb(
             tracker: model.overview, layout: layout, scale: scale)
           let y = value.startLocation.y
           frameDrag.grab = Self.grab(
@@ -540,18 +484,9 @@ private struct OverviewViewport: View {
   let colors: OverviewColors
   let isActive: Bool
 
-  static func thumb(
-    tracker: ConversationOverviewTracker, layout: ConversationOverviewLayout,
-    scale: ConversationOverviewLayout.Scale
-  ) -> (top: Double, height: Double)? {
-    guard let top = tracker.top, let index = layout.index(of: top.blockID) else { return nil }
-    let y = layout.y(of: .init(index: index, offset: top.offset))
-    return (scale.y(of: y), max(scale.length(tracker.readableHeight, at: y), 4))
-  }
-
   var body: some View {
     let layout = box.layout
-    let thumb = Self.thumb(tracker: tracker, layout: layout, scale: scale)
+    let thumb = OverviewGeometry.thumb(tracker: tracker, layout: layout, scale: scale)
     Canvas { context, size in
       if let thumb {
         context.fill(
