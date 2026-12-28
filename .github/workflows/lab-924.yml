@@ -1,0 +1,56 @@
+name: Lab 924 (temporary)
+on:
+  push:
+    branches: [lab/924-resize]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lab-924-resize
+  cancel-in-progress: true
+jobs:
+  handles:
+    name: Built and tested
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/swift-windows
+      - name: Resolve
+        working-directory: App/VibeManagerWindows
+        run: swift package resolve --force-resolved-versions
+      # Release, as a person would run it. The same known mismatch of Clang and the STL as in
+      # windows.yml (#484).
+      - name: Build Polyvibe.exe
+        working-directory: App/VibeManagerWindows
+        run: swift build -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product Polyvibe
+      # What runs on a Windows machine without Swift: the executable, its resources, the Swift
+      # runtime and the Visual C++ runtime. The Windows App Runtime 1.5 that WinUI 3 needs is not in it
+      # (#514).
+      - name: Package
+        run: |
+          $binPath = swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --show-bin-path
+          python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$binPath"
+          $package = Join-Path $env:RUNNER_TEMP "Polyvibe-windows-x64"
+          Scripts/windows/package.ps1 -BinPath $binPath -Output $package
+          $check = Resolve-Path Scripts/ci/check-windows-libraries.py
+          Push-Location $package
+          python $check
+          if ($LASTEXITCODE -ne 0) { throw "A library is missing from the package" }
+          Pop-Location
+          "POLYVIBE_PACKAGE=$package" >> $env:GITHUB_ENV
+          "POLYVIBE_SYMBOLS=$(Join-Path $binPath 'Polyvibe.pdb')" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Polyvibe-windows-x64
+          path: ${{ env.POLYVIBE_PACKAGE }}
+      # The names a crash file is read with (#905), which the package does not hold.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Polyvibe-windows-symbols
+          path: ${{ env.POLYVIBE_SYMBOLS }}
+          if-no-files-found: error
+      # After the package is up: a failed test does not hold the measures back.
+      - name: Tests
+        working-directory: App/VibeManagerWindows
+        run: swift test -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --filter DesktopThemeTests
