@@ -12,7 +12,7 @@ jobs:
   names:
     name: Why the debugger gives no name for Polyvibe
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - name: The program and its symbols, already built
         env:
@@ -27,11 +27,15 @@ jobs:
           $t = $env:RUNNER_TEMP
           $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
           "cdb $((Get-Item $cdb).VersionInfo.FileVersion), dbghelp $((Get-Item (Join-Path (Split-Path $cdb) 'dbghelp.dll')).VersionInfo.FileVersion)"
-          # Stopped at Polyvibe's own entry, then written as each flag has it: r leaves out what is not
-          # a pointer, R the folders of the modules. rRt is what the application writes.
+          # Waiting on its page for the missing runtime: the first thread is in Polyvibe's own code.
+          # r leaves out what is not a pointer, R the folders of the modules.
           $kinds = 'm', 'mr', 'mR', 'mrRtu'
           $write = ($kinds | ForEach-Object { ".dump /$_ $t\$($_.Replace('R','P')).dmp" }) -join '; '
-          & $cdb -c "bp Polyvibe+0x558b40; g; kc; $write; q" "$t\package\Polyvibe.exe" | Select-Object -Last 45
+          $app = Start-Process "$t\package\Polyvibe.exe" -PassThru
+          Start-Sleep 12
+          "gone: $($app.HasExited)"
+          & $cdb -p $app.Id -c "$write; q" 2>&1 | Select-Object -Last 14
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
           Get-ChildItem $t -Filter *.dmp | ForEach-Object { "$($_.Name) $($_.Length)" }
           $server = "srv*$t\cache*https://msdl.microsoft.com/download/symbols"
           function Read-It($name, $dump, $images, $symbols, $ask) {
