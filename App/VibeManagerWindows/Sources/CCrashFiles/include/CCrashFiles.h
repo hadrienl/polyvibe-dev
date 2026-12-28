@@ -23,7 +23,8 @@ typedef struct {
 /// From now on, a crash leaves a file in `folder`. `module` is the full path of the helper. False
 /// when Windows refuses it.
 bool polyvibe_crash_files_start(const uint16_t *module, const uint16_t *folder);
-/// No file from now on, and nothing of `module` left in the registry, by an earlier launch either.
-void polyvibe_crash_files_stop(const uint16_t *module);
+/// No file from now on, and nothing left in the registry. Does nothing when nothing was started: the
+/// registry's entry may be that of another copy, on data of its own.
+void polyvibe_crash_files_stop(void);
 
 #endif

@@ -24,7 +24,7 @@
       }
     }
 
-    func stop() { module.withCString(encodedAs: UTF16.self) { polyvibe_crash_files_stop($0) } }
+    func stop() { polyvibe_crash_files_stop() }
 
     /// With Windows' separators, and none at the end.
     private static func native(_ url: URL) -> String? {

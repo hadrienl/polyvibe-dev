@@ -461,7 +461,8 @@ public final class DesktopEnvironment {
     self.detailedLog = detailedLog
     let shown = crashFiles.map { files in
       DetailedLogSetting.CrashFiles(
-        count: { files.files.count }, show: { hooks.reveal(files.folder) })
+        count: { files.files.count }, isRefused: { files.isRefused },
+        show: { hooks.reveal(files.folder) })
     }
     appModel.detailedLog = DetailedLogSetting(isOn: isDetailed, crashFiles: shown) { isOn in
       logDefaults.set(isOn, forKey: DiagnosticsVerbosity.defaultsKey)

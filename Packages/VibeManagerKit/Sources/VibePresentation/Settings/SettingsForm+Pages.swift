@@ -1374,7 +1374,7 @@ public enum SettingsForm {
   /// What a problem hard to reproduce leaves behind (#905), exported from the Help menu.
   private static func detailedLog(_ log: DetailedLogSetting) -> SettingsFormSection {
     let detail =
-      log.crashFiles == nil
+      log.crashFiles?.isRefused() ?? true
       ? LocalizedStringResource(
         """
         Records each command used and each change of state of the sessions and agents, on \
@@ -1386,8 +1386,8 @@ public enum SettingsForm {
         """
         Records each command used and each change of state of the sessions and agents, on \
         this computer only. The log never holds what you or the agents write, nor any name; \
-        export it from the Help menu. If Polyvibe stops unexpectedly, a crash file is kept as \
-        well, three at most: it may contain fragments of your sessions. It is never sent, and \
+        export it from the Help menu. If Polyvibe stops unexpectedly, a crash file may be kept \
+        as well, three at most: it may contain fragments of your sessions. It is never sent, and \
         the export leaves it out. Turning this off deletes these files.
         """,
         bundle: .module,

@@ -85,9 +85,10 @@ struct DetailedLogTests {
 
   private final class Keeper: CrashFileKeeper {
     var folder: URL?
+    var refuses = false
     func start(in folder: URL) -> Bool {
-      self.folder = folder
-      return true
+      self.folder = refuses ? nil : folder
+      return !refuses
     }
     func stop() { folder = nil }
   }
@@ -134,6 +135,11 @@ struct DetailedLogTests {
     try toggle(environment, false)
     #expect(keeper.folder == nil)
     #expect(!FileManager.default.fileExists(atPath: folder.path))
+
+    // Refused by the system: no file is spoken of.
+    keeper.refuses = true
+    try toggle(environment, true)
+    #expect(!(try row(environment).detail?.string ?? "").contains("crash file"))
     await environment.shutdown(keepingAgentsRunning: false)
   }
 

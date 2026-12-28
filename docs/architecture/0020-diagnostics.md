@@ -129,14 +129,15 @@ Added on 2026-12-27, after a crash on Windows that nothing had recorded.
 Added on 2026-12-28. The module and the offset Windows records did not tell the cause of that crash:
 the calls that led to it do.
 
-- While the detailed log is on, and then only, a crash leaves a minidump in `CrashDumps`, in the data
+- While the detailed log is on, and then only, a crash may leave a minidump in `CrashDumps`, in the data
   folder, which the user alone reads. Three at most, the last ones; turning the log off deletes them.
 - It is not written by the process that falls, whose memory cannot be trusted any more. The
   application registers `PolyvibeCrash.dll` with Windows Error Reporting
   (`WerRegisterRuntimeExceptionModule`, and the list `RuntimeExceptionHelperModules` of the user's
   own registry, without an administrator); Windows loads it in `WerFault.exe`, from where it reads
   the process. It never claims the crash: Windows' own report goes on. Microsoft does not document
-  that the user's list is enough, so the job “Interface proof” checks it on a real crash of WinUI.
+  that the user's list is enough, so the job “Interface proof” checks it on real crashes of WinUI.
+  Windows Error Reporting does not take every crash: no file does not mean no crash.
 - It holds the threads and their stacks, the registers, the modules and their versions. Not the heap,
   the environment or the command line, nor the folders of the modules. Windows blanks in the stacks
   what the calls do not need (`MiniDumpFilterMemory`), which is no promise: **the file may hold

@@ -14,15 +14,16 @@ static const wchar_t modules[] =
 static PolyvibeCrashContext context;
 static wchar_t registered[POLYVIBE_CRASH_FOLDER_LENGTH];
 
-void polyvibe_crash_files_stop(const uint16_t *module) {
+void polyvibe_crash_files_stop(void) {
   context.is_on = 0;
-  if (registered[0]) WerUnregisterRuntimeExceptionModule(registered, &context);
+  if (!registered[0]) return;
+  WerUnregisterRuntimeExceptionModule(registered, &context);
+  RegDeleteKeyValueW(HKEY_CURRENT_USER, modules, registered);
   registered[0] = 0;
-  RegDeleteKeyValueW(HKEY_CURRENT_USER, modules, (const wchar_t *)module);
 }
 
 bool polyvibe_crash_files_start(const uint16_t *module, const uint16_t *folder) {
-  polyvibe_crash_files_stop(module);
+  polyvibe_crash_files_stop();
   if (wcslen((const wchar_t *)module) >= POLYVIBE_CRASH_FOLDER_LENGTH ||
       wcslen((const wchar_t *)folder) >= POLYVIBE_CRASH_FOLDER_LENGTH) {
     return false;

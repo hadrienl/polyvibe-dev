@@ -16,10 +16,16 @@ public final class DetailedLogSetting {
 
   public struct CrashFiles {
     public let count: @MainActor () -> Int
+    /// The system refused to keep any.
+    public let isRefused: @MainActor () -> Bool
     public let show: @MainActor () -> Void
 
-    public init(count: @escaping @MainActor () -> Int, show: @escaping @MainActor () -> Void) {
+    public init(
+      count: @escaping @MainActor () -> Int, isRefused: @escaping @MainActor () -> Bool,
+      show: @escaping @MainActor () -> Void
+    ) {
       self.count = count
+      self.isRefused = isRefused
       self.show = show
     }
   }

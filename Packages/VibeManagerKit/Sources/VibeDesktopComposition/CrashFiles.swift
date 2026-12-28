@@ -21,6 +21,8 @@ final class CrashFiles {
   static let folderName = "CrashDumps"
 
   let folder: URL
+  /// The system refused: the setting does not speak of files then.
+  private(set) var isRefused = false
   private let keeper: any CrashFileKeeper
   private let diagnostics: Diagnostics
 
@@ -41,13 +43,19 @@ final class CrashFiles {
     guard isOn else {
       keeper.stop()
       // The whole folder, a file cut short included.
-      try? FileManager.default.removeItem(at: folder)
+      do {
+        try FileManager.default.removeItem(at: folder)
+      } catch {
+        // One is open in another program: deleted at the next launch.
+        if !files.isEmpty { diagnostics.record(.lifecycle, .error, "crashFiles.notDeleted") }
+      }
       return
     }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     // The user alone reads it, as the rest of the data (#488).
     DataDirectoryPermissions.repair([folder])
-    guard keeper.start(in: folder) else {
+    isRefused = !keeper.start(in: folder)
+    guard !isRefused else {
       diagnostics.record(.lifecycle, .error, "crashFiles.refused")
       return
     }
