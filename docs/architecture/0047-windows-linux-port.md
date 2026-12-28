@@ -2762,6 +2762,10 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   Codex reported and whose dialog is not told to be its own stays hidden, and does not hold this
   back. The diagnostics keep it (`dialog.unreported`, #915): where the dialog was left, a card or the
   terminal, and whether a request was hidden, never a word of it. The Mac does not run this watch.
+- **A question of the agent's start (#915)** was said only after the ten seconds of silence its hooks
+  are given. The same watch reads it: three readings in a row that end on numbered options over the
+  keys that take and leave them, no prompt at rest, bring that very request at once. It is one
+  request, one alert, taken away as it was: by the prompt at rest, a key, or the hooks' first word.
 - **The size a hidden terminal is read at.** An agent whose terminal was never shown was read at
   300 × 120, wider than its pseudoterminal. ConPTY ends a line by filling the last column: read
   wider, `1. Yes` and `2. No` ran into one line, no dialog of the real Codex 0.180 and Claude Code

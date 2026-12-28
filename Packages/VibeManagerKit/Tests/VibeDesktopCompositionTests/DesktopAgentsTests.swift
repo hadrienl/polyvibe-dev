@@ -565,6 +565,29 @@ struct DesktopAgentsTests {
     }
   }
 
+  @Test("A question of the agent's start is one request, answered in its terminal (#915)")
+  func startupQuestion() async throws {
+    let workspace = try Workspace()
+    let model = workspace.model
+    try Data().write(to: workspace.root.appendingPathComponent("codex/trust"))
+    await model.load()
+    let id = try await start("codex", "Trust", prompt: "hello", in: workspace)
+    #expect(await eventually { model.creationRow == nil && model.selectedSessionID == id })
+    let requests = RequestPalettePresentation(model: model)
+    #expect(await eventually { requests.conversationCard != nil })
+    let card = try #require(requests.conversationCard)
+    #expect(card.isTerminalOnly && card.answers.isEmpty)
+    #expect(isWaiting(id, in: model))
+    // The one its hooks' silence would have brought: read sooner, no second one follows.
+    #expect(model.allPendingRequests.map(\.id.key) == ["startup"])
+    #expect(model.waitingDialogs[id] == nil)
+    #expect(workspace.notes("keys", of: "codex").isEmpty)
+    await workspace.environment.launcher.pane(for: id)?.write([0x0D])
+    #expect(await eventually { requests.conversationCard == nil && !isWaiting(id, in: model) })
+    #expect(await eventually { workspace.messages(of: "codex") == ["hello"] })
+    await workspace.tearDown()
+  }
+
   @Test("A dialog that is not the one Codex reported is said, and leads to its terminal (#915)")
   func hiddenRequest() async throws {
     let workspace = try Workspace()

@@ -15,6 +15,15 @@ struct WaitingDialogRead {
   var isSeenInTerminal = false
   /// Where the diagnostics last said the dialog is: once in each place, not at every reading.
   var recordedPlace: WaitingDialogPlace?
+  /// Read as an agent starting, or under a panel the application opened: what was seen then says
+  /// nothing of what comes after.
+  var situation = WaitingDialogSituation.atWork
+}
+
+enum WaitingDialogSituation {
+  case atWork
+  case starting
+  case ownPanel
 }
 
 /// Where a dialog nothing reports is left to the user, by name only, for the diagnostics (#915).
@@ -23,6 +32,10 @@ enum WaitingDialogPlace: String, DiagnosticTokenConvertible {
   case card
   /// The user has it before them in the terminal: no card.
   case terminal
+  /// Asked as the agent starts: the card of its start, sooner than its hooks' silence brings it.
+  case startup
+  /// Drawn while the application holds a panel of its own open, and a request is hidden: no card.
+  case panel
 }
 
 /// The safety net of the requests (#886): a dialog the agent's hooks did not report, or one of a
@@ -65,10 +78,11 @@ extension AppModel {
     for id in gone { forgetWaitingDialog(of: id) }
     for id in watched {
       guard !Task.isCancelled else { return }
-      // An agent still starting has its own guess of a dialog, which says which one (#273); a
-      // request is known; or the application opened the panel itself and shows it.
-      guard let terminal = pane(for: id)?.session, !isStarting(id),
-        reportedActivity(for: id)?.requests.isEmpty ?? true, !handlesPanel(of: id)
+      // A request is known; or the application opened the panel itself and shows it: read then
+      // only for the diagnostics, when a request the agent reported is hidden meanwhile.
+      let isOwnPanel = handlesPanel(of: id)
+      guard let terminal = pane(for: id)?.session,
+        reportedActivity(for: id)?.requests.isEmpty ?? true, !isOwnPanel || hidesRequest(of: id)
       else {
         forgetWaitingDialog(of: id)
         continue
@@ -79,13 +93,29 @@ extension AppModel {
       var read =
         waitingDialogReads[id]
         ?? WaitingDialogRead(follower: launcher.makeScreenFollower(), terminal: terminal)
+      let situation: WaitingDialogSituation =
+        isOwnPanel ? .ownPanel : isStarting(id) ? .starting : .atWork
+      if read.situation != situation {
+        read.situation = situation
+        read.sightings = 0
+        read.recordedPlace = nil
+        // Read again even at rest: what it shows is judged otherwise.
+        read.output = nil
+        setWaitingDialog(nil, of: id)
+      }
       // A terminal at rest was read already, unless a dialog seen is still to be said.
       let output = await launcher.lastOutput(of: id)
       let isSettled = read.sightings == 0 || waitingDialogs[id] != nil
       if let output, output == read.output, isSettled { continue }
       guard let screen = await launcher.screen(of: id, following: read.follower) else { continue }
       read.output = output
-      if AgentPanelRecognition.waitsForUser(screen: screen) {
+      let showsDialog: Bool
+      if situation == .starting {
+        showsDialog = await activityTracker?.showsStartupDialog(screen, in: id) ?? false
+      } else {
+        showsDialog = AgentPanelRecognition.waitsForUser(screen: screen)
+      }
+      if showsDialog {
         if read.sightings == 0 { read.isSeenInTerminal = isTerminalInFront(of: id) }
         read.sightings += 1
       } else {
@@ -96,6 +126,12 @@ extension AppModel {
       guard pane(for: id)?.session === terminal else { continue }
       waitingDialogReads[id] = read
       guard reportedActivity(for: id)?.requests.isEmpty ?? true else { continue }
+      guard situation == .atWork else {
+        if read.sightings >= Self.waitingDialogSightings {
+          await dialogStands(on: screen, in: situation, of: id)
+        }
+        continue
+      }
       if read.sightings >= Self.waitingDialogSightings {
         // One already said stays so when the user goes to answer it in the terminal.
         let isLeftToTerminal = waitingDialogs[id] == nil && isTheirs(read, in: id)
@@ -113,6 +149,23 @@ extension AppModel {
             reference: AgentToolReference(tool: nil), isShown: true), of: id)
       }
     }
+  }
+
+  /// A dialog read long enough where the watch says nothing itself: an agent's start has a request
+  /// of its own for it, and a panel of the application's is on screen already.
+  private func dialogStands(
+    on screen: String, in situation: WaitingDialogSituation, of id: SessionID
+  ) async {
+    if situation == .ownPanel {
+      recordWaitingDialog(at: .panel, of: id)
+    } else if await activityTracker?.startupDialogDrawn(screen, in: id) == true {
+      recordWaitingDialog(at: .startup, of: id)
+    }
+  }
+
+  /// Whether the agent reported a request the user is not told of: its dialog is not known drawn.
+  private func hidesRequest(of id: SessionID) -> Bool {
+    activity(for: id)?.requests.contains(where: \.awaitsPermissionDialog) == true
   }
 
   /// A panel the application opened, drives or already speaks of: a command of the composer, the
@@ -149,12 +202,11 @@ extension AppModel {
   private func recordWaitingDialog(at place: WaitingDialogPlace, of id: SessionID) {
     guard waitingDialogReads[id]?.recordedPlace != place else { return }
     waitingDialogReads[id]?.recordedPlace = place
-    let hidesRequest = activity(for: id)?.requests.contains(where: \.awaitsPermissionDialog) == true
     diagnostics.record(
       .session, .notice, "dialog.unreported",
       [
         "session": diagnostics.pseudonym(id), "place": .token(DiagnosticToken(place)),
-        "hiddenRequest": .flag(hidesRequest),
+        "hiddenRequest": .flag(hidesRequest(of: id)),
       ])
   }
 
