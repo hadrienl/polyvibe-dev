@@ -154,9 +154,12 @@ function Test-Overview {
   Send '%+j'
   $null = Expect 'Alt+Shift+J brings the next moment up, lights it, and says it' {
     param($r, $o) $o.top -ne $set.top -and $o.lit -and $r.announced.Contains([string][char]0xB7) }
-  Save-Screen 'bookmark'
   Send '%+k'
   $o = Expect 'Alt+Shift+K comes back' { param($r, $o) $o.top -eq $set.top }
+  # Off the overview: the moments under the pointer would hide the message.
+  Move-Pointer -300 0.5
+  $null = Expect 'no moments away from the overview' { param($r, $o) $o.previews -eq 0 }
+  Save-Screen 'bookmark'
   $scale = ($o.area[3] - $o.area[1]) / $o.height
   Move-Pointer (9 * $scale) ($o.icons[[int][Math]::Floor($o.icons.Count / 2)] / $o.height)
   $null = Expect 'the pointer on an icon shows its moments' { param($r, $o) $o.previews -gt 0 }
@@ -169,11 +172,13 @@ function Test-Overview {
   Save-Screen 'kinds'
   Send '{ESC}'
 
+  $before = (Get-Report).overview
   Ask 'overview off'
   $null = Expect 'hidden by its setting, the scroll bar is back' { param($r, $o) -not $o.shown -and $o.scrollBar }
   Save-Screen 'hidden'
   Ask 'overview on'
   $null = Expect 'shown again, the bookmark kept' { param($r, $o) $o.shown -and -not $o.scrollBar -and $o.bookmarks -eq 1 }
+  $null = Expect "the reader's place kept too" { param($r, $o) $o.top -eq $before.top }
   Ask 'size 860x600'
   Start-Sleep -Seconds 1
   $null = Expect 'in a narrow window it is still there' { param($r, $o) $o.shown -and ($o.area[2] - $o.area[0]) -ge 50 }

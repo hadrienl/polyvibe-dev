@@ -171,6 +171,7 @@
         destination.map { $0 == .end } ?? (scrollViewer.verticalOffset >= end), stack.width
       )
       fitColumn()
+      if sent != nil { settle() }
       guard wasAtEnd, stack.width != width || heightLost > 0 else { return }
       NativeHooks.afterIdle { [weak self] in
         guard let self else { return }
@@ -222,23 +223,24 @@
       case block(String, offset: Double)
       case end
     }
-    /// Where the page was just sent, and until when it is brought there again. The scroll viewer
+    /// Where the page was just sent, brought there again until it has stayed. The scroll viewer
     /// forgets where it was asked to go when it is laid out before it went: as a conversation
-    /// opens, the overview takes its place beside the page then.
-    private var sent: (to: Destination, until: ContinuousClock.Instant)?
+    /// opens, the overview takes its place beside the page then. Counted in looks at the page, not
+    /// in time: a page not shown yet, or a window held by its first messages, would use it up.
+    private var sent: (to: Destination, looks: Int, inPlace: Int)?
     private var settles = false
+    /// Half a second in place, and a page that never gets there let go after a dozen.
+    private static let looksInPlace = 16
+    private static let looks = 400
 
-    private var destination: Destination? {
-      guard let sent, ContinuousClock.now < sent.until else { return nil }
-      return sent.to
-    }
+    private var destination: Destination? { sent?.to }
 
     /// Whether what is written, or laid out again, keeps the page at its end: it is there, or on
     /// its way.
     private var staysAtEnd: Bool { destination.map { $0 == .end } ?? isAtEnd }
 
     private func send(to destination: Destination) {
-      sent = (destination, ContinuousClock.now + .milliseconds(500))
+      sent = (destination, 0, 0)
       if let wanted = place(of: destination) { go(to: wanted) }
       settle()
     }
@@ -252,17 +254,24 @@
       }
     }
 
-    /// Asks again for the place the page was sent to, unless it is there; `false` once it is over.
+    /// Asks again for the place the page was sent to, unless it is there; `false` once it is over,
+    /// or until the page has a height (`sizeChanged`).
     private func bringsBack() -> Bool {
-      guard let destination, let wanted = place(of: destination) else {
-        sent = nil
+      guard let sent, sent.inPlace < Self.looksInPlace, sent.looks < Self.looks,
+        let wanted = place(of: sent.to)
+      else {
+        self.sent = nil
         pending = nil
         return false
       }
+      guard scrollViewer.viewportHeight > 0 else { return false }
+      self.sent?.looks += 1
       let reachable = min(max(wanted, 0), scrollViewer.scrollableHeight)
       if abs(reachable - scrollViewer.verticalOffset) > 0.5 {
         try? scrollViewer.updateLayout()
         go(to: wanted)
+      } else {
+        self.sent?.inPlace += 1
       }
       return true
     }

@@ -2239,7 +2239,12 @@ icons and the frame are (`OverviewGeometry`, taken out of the Mac's view) are th
   adds the next ones, and the end reached is followed again. A message sent goes back to it.
 - **Where the page is sent is held** for half a second: both systems lay the text out after they were
   asked to scroll, and forget the request when the band takes its place beside the page meanwhile. A
-  long conversation then opened on the top of its last page. The wheel or a key lets it go at once.
+  long conversation then opened on the top of its last page. The wheel or a key lets it go at once. On
+  Windows the half second only counts while the page is where it was sent: a page not shown yet, or a
+  window held by its first messages, used it up.
+- **Bookmarks change without the text:** hiding the overview takes the mark of every message away. On
+  Linux the page is then not written again: it lost the reader's place, and links underlined what
+  followed them. Tags are taken off a text before it is deleted, for the pages that are written again.
 - **`ConversationOverviewDriver`** (`VibeConversationDocument`, tested on the three platforms) follows the
   model, lays the overview out and turns clicks, drags and keys into places; each system only gives the
   heights of its blocks, scrolls, and shows what it is told. A drag is followed at the last place of the

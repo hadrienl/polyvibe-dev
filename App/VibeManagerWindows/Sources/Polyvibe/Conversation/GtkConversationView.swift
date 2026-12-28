@@ -278,9 +278,10 @@
 
     // MARK: - Tags
 
-    /// Writes the page's messages again, as a setting that changes them all does, and counts the
-    /// spans that do not have their own style, or have another's too: for the interface's proof.
+    /// The spans in another style than their own, as the page is, then once its messages are
+    /// written again, as a setting that changes them all does: for the interface's proof.
     func misstyledOnceRewritten() -> Int {
+      let before = misstyled
       let messages = blocks.indices.filter { !blocks[$0].isPageLine }
       if let first = messages.first, let last = messages.last {
         let anchor = topAnchor()
@@ -289,6 +290,10 @@
         scroll(to: anchor)
         tellRows()
       }
+      return before + misstyled
+    }
+
+    private var misstyled: Int {
       var count = 0
       var start = 0
       for (block, length) in zip(blocks, lengths) {

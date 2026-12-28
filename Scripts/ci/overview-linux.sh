@@ -145,6 +145,13 @@ sleep 0.5
 last=$(value "o['progress']")
 xdotool key Page_Up
 expect "Page Up goes back a page" "$last - 5 < o['progress'] < $last"
+# The older messages are written over a page read up to its top.
+xdotool key End
+expect "End again" "o['progress'] > 99 and o['page'] <= 62"
+xdotool click --repeat 250 --delay 12 4
+expect "read up to its top, the page takes the messages before it" "o['page'] > 62 and o['progress'] < 95"
+styles
+ask "overview focus"
 xdotool key Home
 expect "Home goes to the first message" "o['progress'] == 0"
 shot keyboard

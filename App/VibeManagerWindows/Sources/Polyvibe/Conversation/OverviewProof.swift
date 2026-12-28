@@ -42,6 +42,7 @@
         "blocks": screen.reader.model?.blocks.count ?? 0,
         "focused": band.isFocused,
         "misstyled": misstyled,
+        "page": screen.reader.shown.count,
         "scrollBar": screen.native.hasScrollBar,
       ]
     }
