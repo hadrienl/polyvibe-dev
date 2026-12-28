@@ -207,6 +207,8 @@ extension AppModel {
   @discardableResult
   public func answer(_ answer: AgentAnswer, to id: AgentRequestID) async -> Bool {
     guard let answerRequest, !answeringRequestIDs.contains(id) else { return false }
+    diagnostics.record(
+      .interface, .debug, "ui.requestAnswered", ["session": diagnostics.pseudonym(id.sessionID)])
     let name = sessions.first { $0.id == id.sessionID }?.name ?? ""
     // Read before: the request may be gone once the answer returns.
     let isAsynchronous =

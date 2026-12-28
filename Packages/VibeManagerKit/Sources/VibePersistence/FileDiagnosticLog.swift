@@ -114,10 +114,14 @@ public final class FileDiagnosticLog: DiagnosticLog, @unchecked Sendable {
   private let url: URL
   private let rotatedURL: URL
   private let origin: DiagnosticOrigin
-  private let minimumLevel: DiagnosticLevel
   private let maximumFileSize: Int
   private let now: @Sendable () -> Date
   private let queue = DispatchQueue(label: "com.hadrienl.VibeManager.diagnostics")
+
+  private let lock = NSLock()
+  // Under `lock`.
+  private var minimumLevel: DiagnosticLevel
+  private var isDetailed = false
 
   // Only touched on `queue`.
   private var file: AppendOnlyFile?
@@ -144,11 +148,26 @@ public final class FileDiagnosticLog: DiagnosticLog, @unchecked Sendable {
     file?.close()
   }
 
+  /// The detailed log (#905): debug events are kept as well, and each line is handed to the system
+  /// before `record` returns, so that the last step before a crash is in the file. Slower, hence
+  /// only for as long as the user asks.
+  public func setDetailed(_ detailed: Bool) {
+    lock.withLock {
+      minimumLevel = detailed ? .debug : .info
+      isDetailed = detailed
+    }
+  }
+
   public func record(_ event: DiagnosticEvent) {
+    let (minimumLevel, isDetailed) = lock.withLock { (self.minimumLevel, self.isDetailed) }
     guard event.level >= minimumLevel else { return }
     let line = DiagnosticLine.encode(event, origin: origin)
     let durable = event.level >= .error
-    queue.async { self.write(line, durable: durable) }
+    if isDetailed {
+      queue.sync { self.write(line, durable: durable) }
+    } else {
+      queue.async { self.write(line, durable: durable) }
+    }
   }
 
   /// Waits for every line recorded so far to be written. For tests and for the export.

@@ -45,6 +45,8 @@ public final class ConversationReader {
   public var reveal: (String) -> Void = { _ in }
   /// The session's folder, in which a relative file link is resolved.
   public private(set) var workingDirectory: String?
+  /// Runs around each change written into the view: the detailed log's steps (#905).
+  public var aroundApply: (@MainActor (() -> Void) -> Void)?
   /// Called once a change is written: the measures of the interface proof.
   public var onApply: ((ConversationTextChange, _ total: Int) -> Void)?
   /// Called once another conversation is shown, its page written.
@@ -215,7 +217,11 @@ public final class ConversationReader {
       change = ConversationTextChange(range: change.range, blocks: change.blocks, kind: .later)
     }
     shown = page
-    view?.apply(change)
+    if let aroundApply {
+      aroundApply { view?.apply(change) }
+    } else {
+      view?.apply(change)
+    }
     onApply?(change, model?.blocks.count ?? 0)
   }
 

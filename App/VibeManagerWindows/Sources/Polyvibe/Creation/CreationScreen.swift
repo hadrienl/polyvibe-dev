@@ -154,6 +154,8 @@
       } else if let refusedField {
         focus(refusedField)
       }
+      Shell.shared.environment.diagnostics.record(
+        .interface, .debug, "ui.sendNewSession", ["launching": .flag(launching)])
       model.sendNewSession(launching: launching)
     }
 

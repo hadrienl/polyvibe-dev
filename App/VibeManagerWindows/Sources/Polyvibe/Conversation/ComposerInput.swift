@@ -1,5 +1,6 @@
 #if os(Windows) || os(Linux)
   import Foundation
+  import VibeApplication
   import VibeDomain
   import VibePresentation
 
@@ -24,6 +25,7 @@
       switch key {
       case .enter:
         if !model.insertSelectedCommand(onReturn: true), model.canSend {
+          Shell.shared.environment.diagnostics.record(.interface, .debug, "ui.send")
           Task { await model.send() }
         }
         return true
