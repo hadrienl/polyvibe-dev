@@ -16,6 +16,7 @@ struct StatePublisherTests {
     let objects: [any SwiftCrossUI.ObservableObject] = [
       ModelMirror { 1 }, EditorRoom(), EditorGrowth(), BarFitting(), WebPanelEditing(),
       AvatarSlot(), ProofSessions(), ProofSelection(session: nil),
+      SettingsPresence.shared,
     ]
     for object in objects {
       let (first, second) = (object.didChange, object.didChange)

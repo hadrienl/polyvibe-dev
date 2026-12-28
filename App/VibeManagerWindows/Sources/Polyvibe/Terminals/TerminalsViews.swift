@@ -47,21 +47,23 @@
     var body: some View {
       let shown = snapshot.value
       let _ = screen.themes = themes
-      GeometryReader { proxy in
-        let total = proxy.size.height
-        let drawer = shown?.drawer.flatMap { $0.isShown ? $0 : nil }
-        let height = drawer?.height(in: total, reserved: reserved(shown)) ?? 0
-        let _ = screen.drawerRoom = (total, reserved(shown))
-        VStack(alignment: .leading, spacing: 0) {
-          if let web {
-            WebArrangementView(panel: web, height: total - height) {
+      Filling(isMeasured: false) {
+        GeometryReader { proxy in
+          let total = proxy.size.height
+          let drawer = shown?.drawer.flatMap { $0.isShown ? $0 : nil }
+          let height = drawer?.height(in: total, reserved: reserved(shown)) ?? 0
+          let _ = screen.drawerRoom = (total, reserved(shown))
+          VStack(alignment: .leading, spacing: 0) {
+            if let web {
+              WebArrangementView(panel: web, height: total - height) {
+                session(shown, height: total - height)
+              }
+            } else {
               session(shown, height: total - height)
             }
-          } else {
-            session(shown, height: total - height)
-          }
-          if let drawer {
-            TerminalDrawer(screen: screen, drawer: drawer, height: height)
+            if let drawer {
+              TerminalDrawer(screen: screen, drawer: drawer, height: height)
+            }
           }
         }
       }

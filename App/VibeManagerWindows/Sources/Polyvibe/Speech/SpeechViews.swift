@@ -70,7 +70,9 @@
       }
       // Reading an answer without a voice leads there too, from the conversation.
       .onAppear {
-        SpeechScreen.shared.presentation.showSettings = { openWindow(id: "settings") }
+        SpeechScreen.shared.presentation.showSettings = {
+          SettingsPresence.shared.open { openWindow(id: "settings") }
+        }
       }
     }
   }
