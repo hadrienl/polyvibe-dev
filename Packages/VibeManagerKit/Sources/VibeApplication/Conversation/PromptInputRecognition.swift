@@ -39,15 +39,41 @@ public enum PromptInputRecognition {
 
   /// Whether a prompt `input` does not read, Codex's, shows `text`, compared as `holds` does: from
   /// the last line opening on `›`, what is under the prompt not told from it. A short text opens
-  /// it: "enter" is also a word of a dialog's hint, under the option pointed at.
-  static func unframedPromptShows(_ text: String, on screen: String) -> Bool {
+  /// it: "enter" is also a word of a dialog's hint, under the option pointed at. Codex shows a long
+  /// text as `[Pasted Content 1234 chars]`.
+  package static func unframedPromptShows(_ text: String, on screen: String) -> Bool {
     let lines = screen.components(separatedBy: "\n")
     let expected = comparable(text)
     guard !expected.isEmpty, let start = lines.lastIndex(where: { $0.hasPrefix("›") })
     else { return false }
-    let shown = comparable(String(lines[start...].joined(separator: " ").dropFirst()))
+    let prompt = String(lines[start...].joined(separator: " ").dropFirst())
+    if prompt.contains("[Pasted Content") { return true }
+    let shown = comparable(prompt)
     guard expected.count > tailLength else { return shown.hasPrefix(expected) }
     return shown.contains(expected.suffix(tailLength))
+  }
+
+  /// Whether the conversation above the prompt shows `text` as a message sent, on a line opening on
+  /// the pointer both CLIs repeat before one. A short text is the whole of its lines.
+  package static func conversationShows(_ text: String, on screen: String) -> Bool {
+    let lines = screen.components(separatedBy: "\n")
+    let isPointed = { (line: String) in
+      line.hasPrefix("❯") || line.hasPrefix("›") || line.hasPrefix("> ")
+    }
+    let expected = comparable(text)
+    guard !expected.isEmpty, let prompt = lines.lastIndex(where: isPointed) else { return false }
+    return lines[..<prompt].indices.contains { index in
+      guard isPointed(lines[index]) else { return false }
+      guard expected.count > tailLength else {
+        var shown = ""
+        for line in lines[index..<prompt] where shown.count < expected.count {
+          shown += comparable(shown.isEmpty ? String(line.dropFirst()) : line)
+        }
+        return shown == expected
+      }
+      return comparable(String(lines[index..<prompt].joined(separator: " ").dropFirst()))
+        .hasPrefix(expected.prefix(tailLength))
+    }
   }
 
   /// Whether the prompt holds text: a hint shown in an empty one — `Try "fix lint errors"` — is

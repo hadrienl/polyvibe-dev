@@ -14,13 +14,15 @@ final class FirstMessageFiles {
   }
 
   /// Keeps a message on disk. When it cannot be, it is typed all the same, and lost only if the
-  /// application quits before: the log says so.
-  func keep(_ message: String, for id: SessionID, in store: FirstMessageStore?) {
+  /// application quits before: the log says so. `typed`, it is not to be typed again.
+  func keep(
+    _ message: String, for id: SessionID, typed: Bool = false, in store: FirstMessageStore?
+  ) {
     guard let store else { return }
     perform(
       for: id, failing: "session.firstMessageNotKept",
-      { try store.save(message, for: id) },
-      again: { try await store.saveAgain(message, for: id) })
+      { try store.save(message, for: id, typed: typed) },
+      again: { try await store.saveAgain(message, for: id, typed: typed) })
   }
 
   /// Takes the message off the disk: left there, it would be typed again.

@@ -377,10 +377,8 @@ extension AppModel {
     guard let launcher, await submitLeftCoordinationMessage(in: id, launcher: launcher) else {
       // Behind one left in the prompt, the next waits for what that one does.
       let block = await typingBlock(of: id, overQuotaNotice: overQuotaNotice)
-      let isDialog = block == .panel || block == .awaitingUser
-      noteTypingBlock(isDialog ? block : nil, for: id)
       // The text in the prompt is that message, not the user's.
-      if !isDialog { coordination.deferralLogged[id] = nil }
+      noteTypingBlock(block == .promptText ? nil : block, for: id)
       return .notTyped
     }
     let block = await typingBlock(of: id, overQuotaNotice: overQuotaNotice)
@@ -1079,8 +1077,10 @@ extension AppModel {
     }
     coordination.outbox[child.id, default: []].append(message)
     if coordination.outboxWaits[child.id] == nil {
+      let block = coordination.deferralLogged[child.id]?.0
+      let isBehindOne = block == .promptText && coordination.leftInInput[child.id] != nil
       coordination.outboxWaits[child.id] = OutboxWait(
-        since: coordination.now(), block: coordination.deferralLogged[child.id]?.0)
+        since: coordination.now(), block: isBehindOne ? nil : block)
     }
     startCoordinationTicker()
     let waiting = coordination.outbox[child.id]?.count ?? 1
