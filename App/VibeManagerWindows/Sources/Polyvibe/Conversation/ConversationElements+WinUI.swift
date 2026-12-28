@@ -46,6 +46,8 @@
       /// The bookmarks set, each beside its passage, and what holds them.
       var marks: [(passage: Int, button: WinUI.Button)] = []
       var root: WinUI.FrameworkElement?
+      /// The room of each image, filled once it is read.
+      var pictures: [(attachment: MessageAttachment, room: WinUI.Button)] = []
       /// The places of the passages, for the size the message had: read again once it has another.
       var places: (width: Double, height: Double, tops: [PassagePlace])?
     }
@@ -282,7 +284,7 @@
       case .quote(let pieces): quote(pieces, in: message, isInside: isInside)
       case .rule: rule()
       case .message(let author, let pieces): self.message(author, pieces, in: message)
-      case .attachment(let line): attachment(line)
+      case .attachment(let line): attachment(line, in: message)
       case .section(let line, let title, let pieces): section(line, title, pieces, in: message)
       case .control(let line): control(line)
       case .day(let line): day(line)
@@ -686,7 +688,68 @@
       return said.joined(separator: " ")
     }
 
-    private func attachment(_ line: ConversationParagraph) -> WinUI.FrameworkElement {
+    /// The images of the messages (#913); none in the settings' preview.
+    var pictures: ConversationPictures? {
+      didSet { pictures?.changed = { [weak self] in self?.pictureChanged($0) } }
+    }
+
+    /// For the interface's proof: the images drawn.
+    var drawnPictures: Int {
+      drawn.values.reduce(0) { $0 + $1.pictures.count { $0.room.content != nil } }
+    }
+
+    /// A file a message came with: an image over its name, the others by their name.
+    private func attachment(_ line: ConversationParagraph, in message: Drawn)
+      -> WinUI.FrameworkElement
+    {
+      let name = fileName(line)
+      guard let attachment = line.attachment, let pictures,
+        pictures.state(of: attachment) != .missing
+      else { return name }
+      let room = subtleButton(name: line.text.drop { !$0.isLetter && !$0.isNumber }.description)
+      room.padding = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 0)
+      room.horizontalAlignment = .right
+      room.background = brush(theme.surface)
+      room.cornerRadius = WinUI.CornerRadius(
+        topLeft: 8, topRight: 8, bottomRight: 8, bottomLeft: 8)
+      room.click.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.perform(.view(attachment)) }
+      }
+      message.pictures.append((attachment, room))
+      fill(room, with: attachment)
+      let stack = WinUI.StackPanel()
+      stack.spacing = 6
+      stack.children.append(room)
+      stack.children.append(name)
+      return stack
+    }
+
+    private func fill(_ room: WinUI.Button, with attachment: MessageAttachment) {
+      guard let state = pictures?.state(of: attachment) else { return }
+      if state == .missing {
+        room.visibility = .collapsed
+        return
+      }
+      let size = ConversationPictures.shownSize(of: state)
+      (room.width, room.height) = (size.width, size.height)
+      guard case .shown(let picture) = state, let file = picture.file else { return }
+      let image = WinUI.Image()
+      // Written by the application itself, whatever the image was.
+      image.source = WinUI.BitmapImage(WindowsFoundation.Uri(file.absoluteString))
+      image.stretch = .uniform
+      room.content = image
+    }
+
+    private func pictureChanged(_ key: String) {
+      for message in drawn.values {
+        for (attachment, room) in message.pictures
+        where ConversationPictures.key(of: attachment) == key {
+          fill(room, with: attachment)
+        }
+      }
+    }
+
+    private func fileName(_ line: ConversationParagraph) -> WinUI.FrameworkElement {
       let name = line.text.drop { !$0.isLetter && !$0.isNumber && $0 != "." && $0 != "_" }
       let button = subtleButton(name: String(name))
       button.content = label(.attach, String(name), theme.text)

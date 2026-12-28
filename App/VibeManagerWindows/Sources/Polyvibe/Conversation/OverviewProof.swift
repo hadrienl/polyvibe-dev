@@ -50,6 +50,7 @@
         "canRun": screen.reader.shown.contains { $0.canRun == true },
         "commands": commands.count,
         "unseen": native.unseen ?? -1,
+        "pictures": native.drawnPictures,
         "wayToEndPoint": middle(
           native.wayToEndButton.flatMap { NativeDrawerTab.point(of: $0, x: 0.5, y: 0.5) }),
         "pointer": pointer,

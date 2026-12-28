@@ -139,6 +139,9 @@ public final class ConversationReader {
     update(kind: .jumped)
   }
 
+  /// Opens an image in the system's viewer.
+  public var viewPicture: (MessageAttachment) -> Void = { _ in }
+
   public func perform(_ action: ConversationTextAction) {
     switch action {
     case .open(let url):
@@ -161,6 +164,7 @@ public final class ConversationReader {
       else { return }
       model.toggleBookmark(block, unit: passage)
     case .fold(let fold): self.fold(fold)
+    case .view(let attachment): viewPicture(attachment)
     case .readAloud(let id): toggleReading(id)
     case .runCommand(let command):
       // Checked again as it leaves: one command, shown whole. The model holds it back while the

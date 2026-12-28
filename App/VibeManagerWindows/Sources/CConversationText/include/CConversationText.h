@@ -71,6 +71,18 @@ typedef struct {
 /// Those drawn, in place of those before. `selection` is the ground of a row that is selected.
 void polyvibe_text_cells(void *view, const PolyvibeTextCell *cells, unsigned long count,
                          unsigned int color, unsigned int selection);
+/// An image over the words of a line (#913), in the room kept above them.
+typedef struct {
+  int at;
+  double x, y, width, height;
+  /// A `GdkTexture`; `NULL` while it is read: its ground alone.
+  void *texture;
+} PolyvibeTextPicture;
+void polyvibe_text_pictures(void *view, const PolyvibeTextPicture *pictures, unsigned long count,
+                            unsigned int ground);
+/// A PNG as a `GdkTexture`, owned by the caller; `NULL` when it is not one.
+void *polyvibe_texture_new(const void *png, unsigned long length);
+void polyvibe_texture_free(void *texture);
 /// The height of a cell's words, wrapped.
 int polyvibe_text_cell_height(void *view, const char *markup, int width);
 /// The cell whose words are under a point of the widget, and the byte of them; -1 for none.

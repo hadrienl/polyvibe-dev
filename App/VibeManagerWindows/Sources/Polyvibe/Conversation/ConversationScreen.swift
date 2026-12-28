@@ -35,6 +35,17 @@
     let composer = FieldText()
     let composerFocus = ComposerFocus()
     let composerRoom = EditorRoom()
+    /// The images of the messages (#913): WinUI reads them from files, GTK from memory.
+    private let pictures = {
+      let codec = DesktopImageCodec()
+      #if os(Windows)
+        let writesFiles = true
+      #else
+        let writesFiles = false
+      #endif
+      return ConversationPictures(
+        writesFiles: writesFiles, encode: { try codec.projectIcon($0, side: $1) })
+    }()
     private var shownID: SessionID?
     private var hasShown = false
     /// What the model puts in the composer itself: a message sent, a command chosen, a dictation.
@@ -44,6 +55,7 @@
     /// with what the reader already wrote.
     private(set) lazy var native: NativeConversationView = {
       let native = NativeConversationView()
+      native.pictures = pictures
       native.perform = { [weak reader] action in reader?.perform(action) }
       native.reachedTop = { [weak reader] in reader?.showEarlier() }
       native.reachedEnd = { [weak reader] in reader?.showLater() }
@@ -65,6 +77,12 @@
       }
       reader.openURL = { Self.open($0) }
       reader.reveal = { NativeHooks.reveal(path: $0) }
+      reader.viewPicture = { [pictures] attachment in
+        Task {
+          // Opens outside: a PNG the application has just written, never the file of a transcript.
+          if let copy = await pictures.copy(of: attachment) { Self.open(copy) }
+        }
+      }
     }
 
     /// The field's own text, never the model's: read while the window is laid out, `model.draft`

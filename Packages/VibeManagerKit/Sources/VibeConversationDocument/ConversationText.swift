@@ -81,6 +81,8 @@ public struct ConversationParagraph: Hashable, Sendable {
   /// On the first line of a block of code the agent wrote for the user to run: what its button
   /// types (`ShellCommandBlock`, #548).
   public var command: String?
+  /// The file an attachment's line names: an image is shown with it (`ConversationPictures`).
+  public var attachment: MessageAttachment?
   /// The passage of its message it is of, which a bookmark is set on (`ConversationPassages`).
   public var passage: Int?
 
@@ -214,6 +216,8 @@ public enum ConversationTextAction: Hashable, Sendable {
   case open(URL)
   /// A file a message names: shown in the file manager, never opened (ADR 0025).
   case reveal(String)
+  /// An image a message came with (#913): a copy of it is opened, never the file.
+  case view(MessageAttachment)
   /// A tool's block or a group of them, folded or unfolded (`ConversationModel.setExpanded`).
   case fold(ConversationFold)
   /// The earlier messages of the conversation, a page more.

@@ -463,6 +463,13 @@
     /// The buttons a script presses: for the interface's proof.
     var wayToEndButton: WinUI.FrameworkElement? { unseen == nil ? nil : wayToEnd }
     var runButton: WinUI.FrameworkElement? { elements.drawnRunButton }
+    var drawnPictures: Int { elements.drawnPictures }
+
+    /// The images of the messages (#913).
+    var pictures: ConversationPictures? {
+      get { elements.pictures }
+      set { elements.pictures = newValue }
+    }
 
     // MARK: - Bookmarks
 

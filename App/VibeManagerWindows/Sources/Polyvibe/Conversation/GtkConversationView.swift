@@ -70,6 +70,13 @@
     /// The buttons that copy a block of code: where each block starts, how far its right edge is from
     /// the view's, and what it says.
     private var copies: [CodeButton] = []
+    /// The images of the messages (#913); none in the settings' preview.
+    var pictures: ConversationPictures? {
+      didSet { pictures?.changed = { [weak self] in self?.pictureChanged($0) } }
+    }
+    /// Those drawn, by their key, and where: the line each is over.
+    private var textures: [String: UnsafeMutableRawPointer] = [:]
+    private var picturesShown: [(place: PolyvibeTextPicture, attachment: MessageAttachment)] = []
     /// The words of the cells drawn apart, in the order they were given to C.
     private var cells: [[ConversationSpan]] = []
 
@@ -254,6 +261,7 @@
       blocks.replaceSubrange(range, with: replacement)
       layouts.replaceSubrange(range, with: laidOut)
       dropUnusedTags()
+      forgetPictures()
     }
 
     /// Each width of a bubble has a tag of its own: a message that grows leaves one at each step.
@@ -511,6 +519,11 @@
         places[index].above = 6
         places[index].below = 12
       }
+      // Over its name.
+      for (index, paragraph) in block.paragraphs.enumerated() {
+        guard let room = pictureRoom(of: paragraph) else { continue }
+        places[index].above += Int(room.height.rounded(.up)) + Self.pictureGap
+      }
       let isStatus = block.id == "status"
       if isStatus {
         places[0].isCentered = true
@@ -676,6 +689,82 @@
         paragraphs: places, bands: bands, icons: icons, cells: cells, hasTable: !tables.isEmpty)
     }
 
+    private static let pictureGap = 6
+
+    /// The size of the image an attachment's line shows, or will: `nil` for its name alone.
+    private func pictureRoom(of paragraph: ConversationParagraph) -> (
+      width: Double, height: Double
+    )? {
+      guard let attachment = paragraph.attachment, let pictures,
+        case let state = pictures.state(of: attachment), state != .missing
+      else { return nil }
+      return ConversationPictures.shownSize(of: state)
+    }
+
+    /// An image was read, or is not there: the messages that show it are laid out again.
+    private func pictureChanged(_ key: String) {
+      let changed = blocks.indices.filter { index in
+        blocks[index].pictures.contains { ConversationPictures.key(of: $0) == key }
+      }
+      guard !changed.isEmpty else { return }
+      let wasAtEnd = staysAtEnd
+      let anchor = wasAtEnd || destination != nil ? nil : topAnchor()
+      let caret = caretAnchors()
+      for index in changed { replace(index..<index + 1, with: [blocks[index]]) }
+      select(caret.insert, caret.bound)
+      showBands()
+      if wasAtEnd {
+        send(to: .end)
+      } else if let anchor {
+        scroll(to: anchor)
+      }
+      tellRows()
+    }
+
+    private func texture(of attachment: MessageAttachment) -> UnsafeMutableRawPointer? {
+      let key = ConversationPictures.key(of: attachment)
+      if let texture = textures[key] { return texture }
+      guard case .shown(let picture)? = pictures?.state(of: attachment) else { return nil }
+      let texture = picture.png.withUnsafeBytes {
+        polyvibe_texture_new($0.baseAddress, UInt($0.count))
+      }
+      textures[key] = texture
+      return texture
+    }
+
+    /// The images of messages no longer on the page are let go.
+    private func forgetPictures() {
+      let shown = blocks.flatMap(\.pictures)
+      pictures?.keep(shown)
+      let keys = Set(shown.map(ConversationPictures.key(of:)))
+      for (key, texture) in textures where !keys.contains(key) {
+        polyvibe_texture_free(texture)
+        textures[key] = nil
+      }
+    }
+
+    /// The image under a point of the widget.
+    private func picture(atX x: Double, y: Double) -> MessageAttachment? {
+      guard !picturesShown.isEmpty else { return nil }
+      var (column, line): (Int32, Int32) = (0, 0)
+      gtk_text_view_window_to_buffer_coords(
+        view, GTK_TEXT_WINDOW_WIDGET, Int32(x), Int32(y), &column, &line)
+      return picturesShown.first { shown in
+        guard Double(column) >= shown.place.x, Double(column) <= shown.place.x + shown.place.width
+        else { return false }
+        var iter = GtkTextIter()
+        var (top, height): (Int32, Int32) = (0, 0)
+        gtk_text_buffer_get_iter_at_offset(buffer, &iter, shown.place.at)
+        gtk_text_view_get_line_yrange(view, &iter, &top, &height)
+        let inside = Double(line - top) - shown.place.y
+        return inside >= 0 && inside <= shown.place.height
+      }?.attachment
+    }
+
+    /// For the interface's proof: the images drawn, and the tables whose words wrap.
+    var drawnPictures: Int { picturesShown.count { $0.place.texture != nil } }
+    var wrappedCells: Int { cells.count }
+
     /// A span as Pango reads it, for the cells drawn apart from the text.
     private func markup(_ span: ConversationSpan) -> String {
       func escaped(_ text: String) -> String {
@@ -825,6 +914,7 @@
       var icons: [PolyvibeTextIcon] = []
       copies = []
       cells = []
+      picturesShown = []
       var cellsShown: [PolyvibeTextCell] = []
       /// The names given to C, until it has read them.
       var names: [UnsafeMutablePointer<CChar>?] = []
@@ -868,6 +958,19 @@
                 ? theme.border : theme.secondaryText.faded(0.2))
             shown.append(line)
           }
+        }
+        for (index, paragraph) in block.paragraphs.enumerated() {
+          guard let attachment = paragraph.attachment, let room = pictureRoom(of: paragraph) else {
+            continue
+          }
+          var place = PolyvibeTextPicture()
+          place.at = Int32(offset(ofParagraph: index, in: block, from: blockStart))
+          place.x = Double(width - rightSide) - room.width
+          place.y =
+            Double(layout.paragraphs[index].above - Self.pictureGap) - room.height.rounded(.up)
+          (place.width, place.height) = (room.width, room.height)
+          place.texture = texture(of: attachment)
+          picturesShown.append((place, attachment))
         }
         guard !layout.bands.isEmpty || !layout.icons.isEmpty else { continue }
         var starts = [blockStart]
@@ -976,6 +1079,10 @@
       }
       shown.withUnsafeBufferPointer {
         polyvibe_text_bands(UnsafeMutableRawPointer(view), $0.baseAddress, UInt(shown.count))
+      }
+      picturesShown.map(\.place).withUnsafeBufferPointer {
+        polyvibe_text_pictures(
+          UnsafeMutableRawPointer(view), $0.baseAddress, UInt($0.count), packed(theme.surface))
       }
       cellsShown.withUnsafeBufferPointer {
         polyvibe_text_cells(
@@ -1592,6 +1699,7 @@
 
     /// The action of the span under a point of the widget.
     private func action(atX x: Double, y: Double) -> ConversationTextAction? {
+      if let picture = picture(atX: x, y: y) { return .view(picture) }
       if let action = cellAction(atX: x, y: y) { return action }
       var bufferX: Int32 = 0
       var bufferY: Int32 = 0

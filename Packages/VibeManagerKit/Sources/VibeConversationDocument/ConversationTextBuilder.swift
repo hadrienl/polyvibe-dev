@@ -174,17 +174,23 @@ public struct ConversationTextBuilder {
       label(
         String(localized: "You", bundle: .module), indent: indent, background: .bubble,
         following: paragraphs.count), at: 0)
-    for attachment in attachments {
-      let name = attachment.name ?? attachment.file?.lastPathComponent ?? ""
+    for (rank, attachment) in attachments.enumerated() {
+      // An image pasted without a name has its rank, as on the Mac.
+      let name =
+        attachment.name ?? attachment.file?.lastPathComponent
+        ?? (attachment.kind == .image
+          ? String(localized: "Image \(rank + 1)", bundle: .module) : "")
       guard !name.isEmpty else { continue }
-      paragraphs.append(
-        ConversationParagraph(
-          style: ConversationParagraphStyle(indent: indent, background: .bubble),
-          spans: [
-            ConversationSpan(
-              "📎 " + name, style: ConversationSpanStyle(color: .accent),
-              action: attachment.file.map { .reveal($0.path) })
-          ], kind: .attachment))
+      var line = ConversationParagraph(
+        style: ConversationParagraphStyle(
+          indent: indent, background: .bubble, isTrailing: true),
+        spans: [
+          ConversationSpan(
+            "📎 " + name, style: ConversationSpanStyle(color: .accent),
+            action: attachment.file.map { .reveal($0.path) })
+        ], kind: .attachment)
+      line.attachment = attachment
+      paragraphs.append(line)
     }
     return paragraphs + time(date, indent: indent, isTrailing: true)
   }
