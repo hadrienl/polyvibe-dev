@@ -870,6 +870,24 @@ struct DialogOnScreenTests {
     #expect(await fixture.written.bytes.count == 3)
   }
 
+  @Test(
+    "Three long commands, quoted in part: after the first, the next is read off the screen (#915)")
+  func longCommandsAtOnce() async {
+    let fixture = Fixture()
+    await fixture.start()
+    let first = await fixture.ask("touch alpha")
+    let second = await fixture.ask("touch alpine")
+    let third = await fixture.ask("touch alps")
+    for _ in 0..<3 { await fixture.tracker.terminalNotification(fixture.id, "start:touch alp") }
+    await fixture.screen.show("$ touch alpha")
+    #expect(await fixture.answer.nameDialog(in: fixture.id))
+    #expect(await fixture.answer(.allowOnce, to: first) == .sent)
+    #expect(await fixture.answering(second) == .inTerminalOnly(.uncertain))
+    await fixture.screen.show("$ touch alps")
+    #expect(await fixture.answer.nameDialog(in: fixture.id))
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [third, second])
+  }
+
   @Test("The dialog is named before anyone answers, never while an answer is typed (#915)")
   func namedAhead() async {
     let fixture = Fixture()

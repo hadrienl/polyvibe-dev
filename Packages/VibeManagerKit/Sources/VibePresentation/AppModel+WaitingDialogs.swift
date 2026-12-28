@@ -26,6 +26,7 @@ struct NamedDialogReading {
   let terminal: any TerminalSession
   var output: ContinuousClock.Instant?
   var requests: [AgentRequestID]?
+  var isInDoubt = false
 }
 
 enum WaitingDialogSituation {
@@ -227,12 +228,17 @@ extension AppModel {
       namedDialogReadings[id].flatMap { $0.terminal === terminal ? $0 : nil }
       ?? NamedDialogReading(follower: launcher.makeScreenFollower(), terminal: terminal)
     let output = await launcher.lastOutput(of: id)
-    let requests = activity(for: id)?.requests.map(\.id) ?? []
-    guard output == nil || output != reading.output || requests != reading.requests,
+    let state = await activityTracker.state(for: id)
+    let requests = state?.requests.map(\.id) ?? []
+    let isInDoubt = state?.isFirstRequestUncertain ?? false
+    guard
+      output == nil || output != reading.output || requests != reading.requests
+        || isInDoubt != reading.isInDoubt,
       let screen = await launcher.screen(of: id, following: reading.follower)
     else { return }
     reading.output = output
     reading.requests = requests
+    reading.isInDoubt = isInDoubt
     namedDialogReadings[id] = reading
     // Read by the follower, which replays only what is new; whole, only for a dialog to name.
     guard await activityTracker.asksNaming(screen, in: id) else { return }

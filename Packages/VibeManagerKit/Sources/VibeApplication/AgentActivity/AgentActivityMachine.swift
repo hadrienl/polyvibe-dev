@@ -39,7 +39,7 @@ public struct AgentActivityState: Hashable, Sendable {
   /// Those of them a key may just have answered: the dialog it left may still be on screen, and
   /// brings none of them back until the screen showed something else.
   var heldBack: Set<AgentRequestID> = []
-  /// The screen named one request of several announced as drawn: the next one is not known.
+  /// The screen named one request of several that wait: the next one drawn is not known.
   var isOutOfOrder = false
   /// A dialog the CLI said was drawn that no request reported yet is known to be (#273): its
   /// report, read from another file, may come after what the terminal wrote. It stands until
@@ -641,7 +641,8 @@ extension AgentActivityState {
     setAside.removeAll { $0.id == request.id }
     requests.removeAll { $0.id == request.id }
     // Announced as they came, not as they are drawn: the next one is known once it is read.
-    if requests.contains(where: { $0.isShown && !$0.isAsynchronous }) { isOutOfOrder = true }
+    // A long command, quoted in part, waits as well without being marked drawn.
+    if heldRequestCount > 0 { isOutOfOrder = true }
     requests.insert(drawn, at: 0)
     drawnCandidates = []
     isFirstRequestUncertain = false
