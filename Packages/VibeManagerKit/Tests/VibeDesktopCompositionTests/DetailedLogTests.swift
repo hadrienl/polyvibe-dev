@@ -121,6 +121,7 @@ struct DetailedLogTests {
 
     let questions = WindowQuestions(model: model, sidebar: sidebar)
     let menus = DesktopMenus(model: model, surfaces: .diagnostics, openURL: { _ in })
+    _ = menus.resolve()
     menus.perform("export-diagnostics")
     let deadline = ContinuousClock.now + .seconds(25)
     while questions.current == nil {
