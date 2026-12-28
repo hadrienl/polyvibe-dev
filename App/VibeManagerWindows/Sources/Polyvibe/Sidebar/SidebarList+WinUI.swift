@@ -141,6 +141,7 @@
       defer { applying = false }
       guard let items = list.items else { return }
       leaveFoldedChildren(tokens[prefix..<(prefix + removed)], under: prefix - 1, in: next)
+      let held = keyboardRow
       // A row taken out loses the focus with it: the one that had it, moved, gets it back.
       let focused = tokens[prefix..<(prefix + removed)].first { token in
         rows[token].map { $0.item.focusState != .unfocused } ?? false
@@ -155,6 +156,33 @@
       if let focused, next.contains(focused), let item = rows[focused]?.item {
         _ = try? item.focus(.keyboard)
       }
+      if let held, next.contains(held) {
+        keepKeyboard(on: held)
+        // The list may move it once it has laid the rows out; a key pressed since decides.
+        let spliced = Date()
+        NativeHooks.afterIdle { [weak self] in
+          guard let self, self.lastKey <= spliced else { return }
+          self.keepKeyboard(on: held)
+        }
+      }
+    }
+
+    /// The row that has the keyboard.
+    private var keyboardRow: String? {
+      tokens.first { token in rows[token].map { $0.item.focusState != .unfocused } ?? false }
+    }
+
+    /// Rows put in or taken out above the selected one change its place, and the list then gives it
+    /// the keyboard, which may be on another: a coordinator that Left and Right fold. Given back
+    /// only from the list: a field or a button that took it since keeps it.
+    private func keepKeyboard(on token: String) {
+      guard let item = rows[token]?.item, tokens.contains(token), item.focusState == .unfocused,
+        keyboardRow != nil || list.focusState != .unfocused
+      else { return }
+      let wasApplying = applying
+      applying = true
+      defer { applying = wasApplying }
+      _ = try? item.focus(.programmatic)
     }
 
     /// The keyboard on a child about to be folded away goes to its coordinator, before the row is

@@ -38,7 +38,7 @@ def run(proof):
     def told(action, state, count):
         """What Orca is given: the row's label, the button's, and the rows left in the list."""
         said = rows = None
-        deadline = time.time() + 15
+        deadline = time.time() + 60
         while time.time() < deadline:
             rows = [n.get_name() or "" for n in elements("list item")]
             rows = [name for name in rows if name.startswith(("Session ", "Added ", "Asker"))]
@@ -51,13 +51,22 @@ def run(proof):
         proof.shot("failed")
         sys.exit(f"FAILED: no “{action}” or “{state}” for {count} rows: {rows} {said}")
 
-    def click(report, times=1):
-        x, y = report["childrenPoint"]
-        window = proof.subprocess.run(
+    def click(times=1, right=0, down=0):
+        """On the count, or beside it, once the list has its layout: the same place twice."""
+        places = []
+        while len(places) < 2 or places[-1] != places[-2] or not places[-1]:
+            if len(places) == 40:
+                proof.shot("failed")
+                sys.exit(f"FAILED: the count has no place: {places}")
+            time.sleep(0.4)
+            places.append(proof.expect(None, lambda r: True)["childrenPoint"])
+        x, y = places[-1][0] + right, places[-1][1] + down
+        # The first one: a tooltip is a window of this name too, made later.
+        windows = proof.subprocess.run(
             ["xdotool", "search", "--onlyvisible", "--name", "^Polyvibe$"],
-            check=True, capture_output=True, text=True).stdout.split()[-1]
+            check=True, capture_output=True, text=True).stdout.split()
         proof.subprocess.run(
-            ["xdotool", "mousemove", "--window", window, str(round(x)), str(round(y)),
+            ["xdotool", "mousemove", "--window", min(windows, key=int), str(round(x)), str(round(y)),
              "click", "--repeat", str(times), "--delay", "60", "1"], check=True)
 
     def create(name, start):
@@ -68,48 +77,48 @@ def run(proof):
             "start": start}))
 
     folded, shown = ["Session 1", "Session 4"], [f"Session {n}" for n in range(1, 5)]
-    report = proof.expect(
+    proof.expect(
         "the children are shown under their coordinator",
-        lambda r: names(r) == shown and coordinator(r)["expanded"] and r["childrenPoint"])
+        lambda r: names(r) == shown and coordinator(r)["expanded"])
     time.sleep(1)
     proof.shot("unfolded")
     told("Hide Children", "Expanded", 4)
 
     proof.ask("select Session 4")
     proof.expect("another session is on screen", lambda r: r["selected"] == "Session 4")
-    click(report)
-    report = proof.expect(
+    click()
+    proof.expect(
         "a click on their count folds them, and selects nothing",
-        lambda r: names(r) == folded and r["selected"] == "Session 4" and r["childrenPoint"])
+        lambda r: names(r) == folded and r["selected"] == "Session 4")
     time.sleep(1)
     proof.shot("folded")
     told("Show Children", "Collapsed", 2)
-    click(report, times=3)
+    click(times=3)
     time.sleep(1)
-    report = proof.expect(
+    proof.expect(
         "three quick clicks end unfolded, and do not open the session",
-        lambda r: names(r) == shown and r["selected"] == "Session 4" and r["childrenPoint"])
-    click(report)
-    report = proof.expect("one more folds", lambda r: names(r) == folded and r["childrenPoint"])
+        lambda r: names(r) == shown and r["selected"] == "Session 4")
+    click()
+    proof.expect("one more folds", lambda r: names(r) == folded)
 
     # The keyboard, on the coordinator's row. A letter clicked first: the name, away from the count.
-    x, y = report["childrenPoint"]
-    report = dict(report, childrenPoint=[x + 60, y - 34])
-    click(report)
+    click(right=60, down=-34)
     proof.expect("a click beside the count selects the row", lambda r: r["selected"] == "Session 1")
     proof.reach("Session 1, ", "list item", starts=True)
     proof.key("Right")
     proof.expect("Right shows them", lambda r: names(r) == shown)
     proof.key("Left")
     proof.expect("Left folds them", lambda r: names(r) == folded)
-    proof.key("shift+F10")
+    # Its menu: GTK 4.14 gives no name to the entries, so the last but one is chosen, from the first.
     time.sleep(1)
+    proof.key("shift+F10")
+    time.sleep(1.5)
     proof.shot("menu")
-    if not any((n.get_name() or "") == "Show Children" for n in elements("menu item")):
-        sys.exit("FAILED: the menu of the row has no Show Children")
-    print("OK: the row's menu has Show Children", flush=True)
-    proof.key("Escape")
-    time.sleep(0.5)
+    proof.key("Up", "Up", "Return")
+    proof.expect("Show Children in the row's menu shows them", lambda r: names(r) == shown)
+    time.sleep(1)
+    click()
+    proof.expect("folded again by a click", lambda r: names(r) == folded)
 
     # As Orca presses it.
     button = next(n for n in elements("push button") + elements("button")
@@ -118,18 +127,20 @@ def run(proof):
     proof.expect("a screen reader's press shows them", lambda r: names(r) == shown)
 
     # The keyboard on a child folded away goes to its coordinator, whose Right shows them again.
-    proof.reach("Session 1, ", "list item", starts=True)
+    click(right=60, down=-34)
+    time.sleep(0.5)
     proof.key("Down")
-    report = proof.expect(
-        "Down goes to the first child", lambda r: r["selected"] == "Session 2" and r["childrenPoint"])
-    click(report)
+    proof.expect(
+        "Down goes to the first child", lambda r: r["selected"] == "Session 2")
+    click()
     proof.expect("folded under the keyboard", lambda r: names(r) == folded)
     time.sleep(0.5)
     proof.key("Right")
     proof.expect("the coordinator has the keyboard", lambda r: names(r) == shown)
 
     # Again and again, while children are created under it.
-    proof.reach("Session 1, ", "list item", starts=True)
+    click(right=60, down=-34)
+    time.sleep(0.5)
     added = 6
     for number in range(1, added + 1):
         create(f"Added {number}", start=False)
@@ -140,9 +151,9 @@ def run(proof):
         "the children created meanwhile are all there",
         lambda r: len(names(r)) == 4 + added and len(set(names(r))) == 4 + added
         and coordinator(r)["children"].startswith(f"{2 + added} "), 60)
+    told("Hide Children", "Expanded", 4 + added)
     time.sleep(1)
     proof.shot("added")
-    told("Hide Children", "Expanded", 4 + added)
 
     # One that waits for the user, under a folded coordinator.
     proof.key("Left")

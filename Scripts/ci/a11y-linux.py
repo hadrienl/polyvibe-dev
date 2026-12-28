@@ -145,7 +145,8 @@ def expect(what, condition, seconds=40):
         try:
             report = json.loads(REPORT.read_text())
             if condition(report):
-                print("OK: " + what, flush=True)
+                if what:
+                    print("OK: " + what, flush=True)
                 return report
         except (OSError, ValueError):
             pass

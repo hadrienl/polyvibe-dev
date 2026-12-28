@@ -72,6 +72,17 @@ function New-Child([string] $Name, [bool] $Start) {
         name = $Name; folder = $folder; mission = 'Wait.'; agent = 'mock'; start = $Start }))
 }
 
+# The keyboard is on the coordinator's row.
+function Assert-Keyboard([string] $When) {
+  Start-Sleep -Milliseconds 500
+  $focus = Get-Focus
+  if ($focus.name -cnotlike 'Session 1,*') {
+    Save-Screen 'failed'
+    throw "FAILED: ${When}, the keyboard is on $($focus.role) '$($focus.name)'"
+  }
+  Write-Host "OK: ${When}, the keyboard is on the coordinator"
+}
+
 function Test-Children {
   $folded = 'Session 1,Session 4'
   $shown = 'Session 1,Session 2,Session 3,Session 4'
@@ -100,14 +111,26 @@ function Test-Children {
   Start-Sleep -Milliseconds 300
   Send '{RIGHT}'
   Expect 'Right shows them' { param($r) (Get-Names $r) -ceq $shown }
+  # Another row is selected: the list would give it the keyboard.
+  Assert-Keyboard 'once they are shown'
   Send '{LEFT}'
   Expect 'Left folds them' { param($r) (Get-Names $r) -ceq $folded }
+  Assert-Keyboard 'once they are folded'
+  # Its menu is in a window of its own: followed by the keyboard.
   Send '+{F10}'
-  $null = Find-Named 'MenuItem' 'Show Children'
+  Start-Sleep -Seconds 1
   Save-Screen 'menu'
-  Write-Host "OK: the row's menu has Show Children"
-  Send '{ESC}'
-  Start-Sleep -Milliseconds 500
+  $met = @()
+  for ($turn = 0; $turn -lt 14 -and $met[-1] -cne 'Show Children'; $turn++) {
+    Send '{UP}'
+    Start-Sleep -Milliseconds 200
+    $met += (Get-Focus).name
+  }
+  if ($met[-1] -cne 'Show Children') { throw "FAILED: the row's menu has no Show Children: $($met -join ' | ')" }
+  Send '{ENTER}'
+  Expect 'Show Children in the row''s menu shows them' { param($r) (Get-Names $r) -ceq $shown }
+  Invoke-Click (Find-Named 'Button' 'Hide Children')
+  Expect 'folded again by a click' { param($r) (Get-Names $r) -ceq $folded }
 
   # As Narrator presses it; then the keyboard on a child folded away goes to its coordinator.
   $invoke = [System.Windows.Automation.InvokePattern]::Pattern
@@ -117,10 +140,7 @@ function Test-Children {
   Start-Sleep -Milliseconds 300
   (Find-Named 'Button' 'Hide Children').GetCurrentPattern($invoke).Invoke()
   Expect 'and folds them' { param($r) (Get-Names $r) -ceq $folded }
-  Start-Sleep -Milliseconds 500
-  $focus = Get-Focus
-  if ($focus.name -cnotlike 'Session 1,*') { throw "FAILED: the keyboard went to $($focus.role) '$($focus.name)'" }
-  Write-Host 'OK: the keyboard goes from a child folded away to its coordinator'
+  Assert-Keyboard 'from a child folded away'
   Send '{RIGHT}'
   Expect 'whose Right shows them again' { param($r) (Get-Names $r) -ceq $shown }
 

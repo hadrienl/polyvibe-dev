@@ -769,6 +769,18 @@ void polyvibe_sidebar_set_row(void *handle, const char *token, int kind, const c
   line->indent = indent;
   line->expanded = expanded;
   line->accessible = g_strdup(accessible);
+  // Kept until `set_children` says them again: hidden in between, their button would be out of the
+  // pointer's reach until the next frame, and a second click would select the row.
+  Row *before = g_hash_table_lookup(sidebar->rows, token);
+  if (before != NULL) {
+    line->children = g_steal_pointer(&before->children);
+    line->children_action = g_steal_pointer(&before->children_action);
+    line->children_tooltip = g_steal_pointer(&before->children_tooltip);
+    line->children_attention = before->children_attention;
+    line->children_expanded = before->children_expanded;
+    line->children_icon = g_steal_pointer(&before->children_icon);
+    line->children_arrow = g_steal_pointer(&before->children_arrow);
+  }
   g_hash_table_replace(sidebar->rows, g_strdup(token), line);
   GtkWidget *row = g_hash_table_lookup(sidebar->bound, token);
   if (row != NULL) apply(g_object_get_data(G_OBJECT(row), ITEM_KEY), row, line);
@@ -779,8 +791,7 @@ void polyvibe_sidebar_set_children(void *handle, const char *token, const char *
                                    int expanded, const char *icon, const char *arrow) {
   Sidebar *sidebar = handle;
   Row *line = g_hash_table_lookup(sidebar->rows, token);
-  // `set_row` has just made the line anew, without children.
-  if (line == NULL || words == NULL) return;
+  if (line == NULL || (words == NULL && line->children == NULL)) return;
   g_free(line->children);
   g_free(line->children_action);
   g_free(line->children_tooltip);

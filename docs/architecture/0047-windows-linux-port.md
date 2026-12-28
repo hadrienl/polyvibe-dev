@@ -2124,7 +2124,8 @@ The sidebar of Windows and Linux reads the model the Mac's does, and keeps nothi
   Right on the row do the same, as in the trees of both systems. The row's label ends with the count
   and with "Expanded" or "Collapsed". A fold takes the children's rows out of the list and keeps
   them: they are put back, not made again. The keyboard on a child folded away goes to its
-  coordinator. The interface proof folds with clicks, keys and the accessibility tree, again
+  coordinator. Rows put in or taken out leave the keyboard where it is: WinUI's list would give it to
+  the selected row. The interface proof folds with clicks, keys and the accessibility tree, again
   and again while children are created.
 - **Dragging a row:** SwiftCrossUI exposes no drag; the native lists do (`GtkDragSource` and
   `GtkDropTarget`; a `ListViewItem`'s own drag events, not `CanReorderItems`, which moves headers and
