@@ -170,32 +170,39 @@ function Save-Window([string] $Name, [string] $Title) {
 # The application in another language. Those of a runner cannot be changed: its English is replaced.
 function Copy-Translated([string] $Language) {
   $folder = Join-Path $work "Polyvibe-$Language"
+  $copy = Join-Path $folder (Split-Path -Leaf $Executable)
+  if (Test-Path $copy) { return $copy }
   Copy-Item -Recurse (Split-Path $Executable) $folder
   Get-ChildItem $folder -Filter "Vibe*.$Language.json" | ForEach-Object {
     Copy-Item -Force $_.FullName ($_.FullName -replace "\.$Language\.json$", '.en.json')
   }
-  Join-Path $folder (Split-Path -Leaf $Executable)
+  $copy
 }
-# The title bar in a narrow window, 760 points, in Ukrainian, whose menus are the widest: the web
+# The title bar in a language whose menus are long, at a width where they have little room: the web
 # view's button (#918) keeps its place before the settings' and the window's own buttons.
-function Save-LongLanguage {
-  $script:reportPath = Join-Path $work 'report-narrow-uk.json'
+function Save-LongLanguage([string] $Language, [int] $Width) {
+  $script:reportPath = Join-Path $work "report-narrow-$Language.json"
   $env:VIBE_DATA_DIRECTORY = Join-Path $work 'light-6'
   $env:POLYVIBE_CREATION_REPORT = $reportPath
-  $script:process = Start-Process (Copy-Translated 'uk') -PassThru -RedirectStandardOutput (Join-Path $Output 'app.log') -RedirectStandardError (Join-Path $Output 'app.err.log')
+  $script:process = Start-Process (Copy-Translated $Language) -PassThru -RedirectStandardOutput (Join-Path $Output 'app.log') -RedirectStandardError (Join-Path $Output 'app.err.log')
   $null = $process.Handle
-  Expect 'the sessions are shown in Ukrainian' { param($r) $r.sessions -eq 6 } 240
+  Expect "the sessions are shown, $Language" { param($r) $r.sessions -eq 6 } 240
   Ask 'select Session 5'
-  Expect 'the web view''s button, in Ukrainian' { param($r) $r.webButton -and $r.webButton -notlike '*Web View*' }
-  Ask 'size 760x640'
-  Expect 'the window is 760 wide' { param($r) $r.windowWidth -eq 760 }
-  Save-Window 'narrow-uk'
+  Expect "the web view's button, $Language" { param($r) $r.webButton -and $r.webButton -notlike '*Web View*' }
+  Ask "size ${Width}x640"
+  try { Expect "the window is $Width wide, $Language" { param($r) $r.windowWidth -eq $Width } 20 } catch {
+    if ($process.HasExited) { throw }
+    $script:problems += "$_"
+    $script:problems[-1]
+  }
+  Save-Window "narrow-$Language"
   $r = Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
-  $right = $r.webButtonPoint[0] - $r.windowPoint[0] + 20
-  # The settings' button, 40 points, and the window's three, 46 each.
-  $said = "the web view's button ends at $right of 760, in Ukrainian"
-  if ($right -gt 760 - 40 - 138 + 1) {
-    $script:problems += "FAILED: pushed under the window's buttons, $said"
+  $point = @($r.webButtonPoint)
+  $right = if ($point.Count -eq 2) { $point[0] - $r.windowPoint[0] + 20 } else { [double]::PositiveInfinity }
+  # The settings' button and its margins, 48 points, and the window's three, 46 each.
+  $said = "the web view's button ends at $right of $($r.windowWidth), $Language"
+  if ($right -gt $r.windowWidth - 48 - 138 + 1) {
+    $script:problems += "FAILED: pushed towards the window's buttons, $said"
     $script:problems[-1]
   } else { "OK: $said" }
   Stop-Process -Id $process.Id -Force
@@ -422,7 +429,11 @@ try {
       Stop-Process -Id $process.Id -Force
       $process.WaitForExit()
     }
-    if ($mode -eq 'light') { Save-LongLanguage }
+    if ($mode -eq 'light') {
+      Save-LongLanguage 'uk' 760
+      # The least width at which Open Quickly keeps its words (`ShellTitleBar.wideEnough`).
+      Save-LongLanguage 'fr' 944
+    }
     Save-SessionScreens $mode
     Assert-Stack $process "the screens of a session, $mode"
     Stop-Process -Id $process.Id -Force

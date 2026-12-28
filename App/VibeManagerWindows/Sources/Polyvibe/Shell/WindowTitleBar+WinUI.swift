@@ -179,7 +179,7 @@
     }
 
     /// Below it, Open Quickly is its icon alone.
-    private static let wideEnough = 900.0
+    private static let wideEnough = 944.0
     private static let searchWidth = 260.0
 
     let parts: TitleBarParts
