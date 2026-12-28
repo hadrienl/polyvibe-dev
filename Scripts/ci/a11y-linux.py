@@ -296,6 +296,13 @@ def main():
     expect("the request is in the palette", lambda r: r["cards"] == ["Reader"])
     time.sleep(1)
     take("palette", with_tabs=False)
+    key("alt+shift+0")
+    expect("a button says it, the sidebar folded",
+           lambda r: not r["sidebarShown"] and r["requestsButton"] == "Pending requests: 1")
+    reach("Pending requests: 1", "push button")
+    take("requests-button", with_tabs=False)
+    key("Return")
+    expect("it shows the palette", lambda r: r["sidebarShown"] and not r["requestsButton"])
 
     ask("announce Heard by Orca")
     expect("it is announced", lambda r: r["announced"] == "Heard by Orca")

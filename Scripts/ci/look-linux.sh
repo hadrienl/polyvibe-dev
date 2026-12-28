@@ -119,7 +119,7 @@ request_screens() {
   VIBE_MOCK_BEHAVIOUR=--hold VIBE_DATA_DIRECTORY="$work/requests-$mode" "$executable" >"$output/app-requests-$mode.log" 2>&1 &
   app=$!
   expect "r['active'] and r['sessions'] == 0"
-  for screen in palette request question panel panelQuestion menu dialog; do
+  for screen in palette paletteFolded request question panel panelQuestion menu dialog; do
     ask "screen $screen"
     expect "r['screen'] == '$screen' or r['screenProblem'] == '$screen'"
     sleep 2

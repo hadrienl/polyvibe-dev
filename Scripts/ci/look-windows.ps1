@@ -294,7 +294,7 @@ function Save-RequestScreens([string] $Mode) {
   Remove-Item Env:VIBE_MOCK_BEHAVIOUR
   $null = $process.Handle
   Expect 'the window without a session' { param($r) $r.sessions -eq 0 } 240
-  foreach ($screen in 'palette', 'request', 'question', 'panel', 'panelQuestion', 'menu', 'dialog') {
+  foreach ($screen in 'palette', 'paletteFolded', 'request', 'question', 'panel', 'panelQuestion', 'menu', 'dialog') {
     Ask "screen $screen"
     # Two agents start first, each a PowerShell.
     Expect "the screen $screen, or why not" { param($r) $r.screen -eq $screen -or $r.screenProblem -eq $screen } 150

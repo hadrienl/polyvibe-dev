@@ -8,6 +8,12 @@ public enum RequestWording {
       comment: "The title of the palette of requests.")
   }
 
+  public static func pending(_ count: Int) -> String {
+    String(
+      localized: "Pending requests: \(count)", bundle: .module,
+      comment: "The button of the requests, while the sidebar that holds them is folded.")
+  }
+
   public static func waiting(_ count: Int) -> String {
     String(
       localized: "\(count) waiting", bundle: .module, comment: "The folded palette of requests.")

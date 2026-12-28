@@ -202,6 +202,22 @@ xdotool key Tab space
 expect "Alt+Shift+P, Tab then Space answers it" "not r['cards'] and r['outcome']"
 expect "the session on screen is the same, the panel hidden" "r['selected'] == 'Front' and not r['panel']"
 
+# Folded again while a request waits, the header bar says so (#922): its button shows the palette,
+# the keyboard on its card.
+expect "no button of the requests while none waits" "r['requestsButton'] == ''"
+ask "ask Background"
+expect "another request comes" "r['cards'] == ['Background'] and r['requestsButton'] == ''"
+xdotool key alt+shift+0
+expect "the sidebar folded, a button says that a request waits" \
+  "not r['sidebarShown'] and r['requestsButton'] == 'Pending requests: 1' and r['requestsButtonPoint']"
+sleep 1
+shot requests-button
+click requestsButtonPoint
+expect "a click shows the palette, and the button goes" "r['sidebarShown'] and r['requestsButton'] == ''"
+sleep 1
+xdotool key Tab space
+expect "the card has the keyboard: Tab then Space answers it" "not r['cards']"
+
 # The request of the session on screen: in its conversation, answered there (#886).
 ask "ask Front"
 expect "the conversation shows its session's request, and the sidebar that it waits" \
