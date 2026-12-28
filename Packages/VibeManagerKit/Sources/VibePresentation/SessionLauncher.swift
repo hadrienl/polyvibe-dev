@@ -399,6 +399,9 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
         "kind": .token(run.kind.diagnosticToken),
         "hosted": .flag(terminal is any HostedTerminal),
         "duration": .duration(ContinuousClock.now - launchedAt),
+        "approval": .token(DiagnosticToken(AgentLaunchApproval(plan.arguments))),
+        "hooks": .token(
+          reported.decoder == nil ? "none" : reported.hooksApproved ? "approved" : "unconfirmed"),
       ])
     return .started
   }
@@ -1332,28 +1335,48 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
 
   /// Gives a session's terminal `rows` rows, its width unchanged, until `restoreTerminal(of:)`: a
   /// dialog too tall for it is then drawn whole, for its answer to be typed (#915). `false`, and
-  /// nothing to restore, when it is as tall already, or when no agent runs.
+  /// nothing to restore, when it is as tall already, or when no agent runs. Two answers may hold it
+  /// at once — the next request's, sent before the first is over —: the last one gives it back.
   package func enlargeTerminal(of id: SessionID, toRows rows: Int) async -> Bool {
-    guard enlargedTerminals[id] == nil, let pane = panes[id], pane.status == .running,
-      let terminal = pane.session
-    else { return false }
+    guard let pane = panes[id], pane.status == .running, let terminal = pane.session else {
+      return false
+    }
     let noted = await terminal.history().sizes.last?.size
-    guard enlargedTerminals[id] == nil, let size = pane.processSize ?? noted, size.rows < rows
-    else { return false }
-    enlargedTerminals[id] = EnlargedTerminal(rows: rows, previous: size)
-    await terminal.resize(to: TerminalSize(columns: size.columns, rows: rows))
+    guard panes[id] === pane, pane.session === terminal else { return false }
+    let size: TerminalSize
+    if var held = enlargedTerminals[id] {
+      held.answers += 1
+      held.rows = max(held.rows, rows)
+      enlargedTerminals[id] = held
+      size = held.previous
+    } else {
+      guard let current = pane.processSize ?? noted, current.rows < rows else { return false }
+      enlargedTerminals[id] = EnlargedTerminal(rows: rows, previous: current)
+      size = current
+    }
+    pane.heldRows = enlargedTerminals[id]?.rows
+    await terminal.resize(to: pane.sizeToGive(for: pane.processSize ?? size))
     return true
   }
 
   /// Gives a terminal made taller its size back: its view's, when one measured it meanwhile.
   package func restoreTerminal(of id: SessionID) async {
-    guard let held = enlargedTerminals.removeValue(forKey: id), let pane = panes[id] else { return }
+    guard var held = enlargedTerminals[id] else { return }
+    held.answers -= 1
+    guard held.answers == 0 else {
+      enlargedTerminals[id] = held
+      return
+    }
+    enlargedTerminals[id] = nil
+    guard let pane = panes[id] else { return }
+    pane.heldRows = nil
     await pane.session?.resize(to: pane.processSize ?? held.previous)
   }
 
   private struct EnlargedTerminal {
-    let rows: Int
+    var rows: Int
     let previous: TerminalSize
+    var answers = 1
   }
 
   /// The size to read the screen of an agent no view has shown yet at: room for a whole dialog,

@@ -564,6 +564,88 @@ struct DialogOnScreenTests {
     #expect(await fixture.tracker.dialogSeen(nil, insteadOf: first) == .noScreen)
   }
 
+  @Test("Tabs left out by the dialog of a command alone: it is answered (#915)")
+  func tabsAlone() async {
+    let fixture = Fixture()
+    await fixture.start()
+    let request = await fixture.ask("echo a\tb")
+    await fixture.tracker.terminalNotification(fixture.id, "start:echo a")
+    await fixture.screen.show("$ echo ab")
+    #expect(await fixture.answer(.allowOnce, to: request) == .sent)
+  }
+
+  @Test("Tabs left out, a command that reads the same settled earlier: nothing is typed (#915)")
+  func tabsOfOneSettled() async {
+    let fixture = Fixture()
+    await fixture.start()
+    let settled = await fixture.ask("echo ab")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(await eventually(fixture.tracker, fixture.id) { $0?.requests.isEmpty == true })
+    let request = await fixture.ask("echo a\tb")
+    #expect(request != settled)
+    await fixture.tracker.terminalNotification(fixture.id, "start:echo a")
+    await fixture.screen.show("$ echo ab")
+    #expect(await fixture.answer(.allowOnce, to: request) == .otherDialog)
+    #expect(await fixture.written.bytes.isEmpty)
+  }
+
+  @Test("Tabs left out, a request taken away on a guess: nothing is typed (#915)")
+  func tabsTrackLost() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("echo a\tb")
+    let request = await fixture.ask("echo a\tb")
+    await fixture.tracker.terminalNotification(fixture.id, "start:echo a")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(
+      await eventually(fixture.tracker, fixture.id) { $0?.requests.map(\.id) == [request] })
+    #expect(await fixture.tracker.state(for: fixture.id)?.isTrackLost == true)
+    await fixture.screen.show("$ echo ab")
+    #expect(await fixture.answer(.allowOnce, to: request) == .otherDialog)
+    #expect(await fixture.written.bytes.isEmpty)
+  }
+
+  @Test("The command left has no tab, the one taken away on a guess has: nothing is typed (#915)")
+  func tabsOfOneTakenAway() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("echo a\tb")
+    let request = await fixture.ask("echo ab")
+    await fixture.tracker.terminalNotification(fixture.id, "start:echo a")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(
+      await eventually(fixture.tracker, fixture.id) { $0?.requests.map(\.id) == [request] })
+    await fixture.screen.show("$ echo ab")
+    #expect(await fixture.answer(.allowOnce, to: request) == .otherDialog)
+    #expect(await fixture.written.bytes.isEmpty)
+  }
+
+  @Test("A command drawn otherwise, a space where the other has a tab, is no doubt (#915)")
+  func spaceIsNoTab() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("then echo a")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(await eventually(fixture.tracker, fixture.id) { $0?.requests.isEmpty == true })
+    let request = await fixture.ask("then\techo a")
+    await fixture.tracker.terminalNotification(fixture.id, "start:then")
+    await fixture.screen.show("$ thenecho a")
+    #expect(await fixture.answer(.allowOnce, to: request) == .sent)
+  }
+
+  @Test("A command settled earlier, only its line ends apart, is no doubt (#915)")
+  func laidOutOtherwise() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("echo a\n")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(await eventually(fixture.tracker, fixture.id) { $0?.requests.isEmpty == true })
+    let request = await fixture.ask("echo a")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:echo a")
+    await fixture.screen.show("$ echo a")
+    #expect(await fixture.answer(.allowOnce, to: request) == .sent)
+  }
+
   @Test("A request the dialog drawn cannot be stays answered in the session")
   func notACandidate() async {
     let fixture = Fixture()

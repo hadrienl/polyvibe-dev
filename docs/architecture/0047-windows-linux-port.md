@@ -2765,7 +2765,10 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   read, checked and answered as any other, and given its size back. Still cut, or past 200 lines, it
   is answered in the terminal. The Mac does not do this yet.
 - **Tabs.** Codex draws none: `then<tab>echo` reads `thenecho`. The command reported is compared
-  without its tabs too; should another one waiting read the same, nothing is typed.
+  without its tabs too; should another one read the same, waiting or not, nothing is typed.
+- **The approval mode of a launch** is in the diagnostics, by name: `approval`, `automatic`,
+  `manual` or `cli`, read off the arguments. Codex applies it to the conversation it starts or
+  resumes, and drops it at `/new`.
 - **Why an answer was not typed** is in the diagnostics: `dialog`, beside `outcome: otherDialog`,
   says what the screen showed (`cutShort`, `unread`, `unknownRequest`…), never its words.
 - **A report cut short** may only be refused, and the card says so.

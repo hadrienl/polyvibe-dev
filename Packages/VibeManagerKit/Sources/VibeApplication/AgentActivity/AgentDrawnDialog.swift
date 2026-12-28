@@ -137,6 +137,24 @@ public struct AgentDrawnDialog: Hashable, Sendable {
   /// no room in Codex's dialog: `then<tab>echo` is drawn `thenecho` (0.179, #915). A command that
   /// has none, waiting too, fits as well: neither is then the only one, and nothing is typed.
   static func fits(_ command: String, shownAs shown: String) -> Bool {
+    fitsAsReported(command, shownAs: shown)
+      || (command.contains("\t") && fitsAsReported(withoutTabs(command), shownAs: shown))
+  }
+
+  static func withoutTabs(_ command: String) -> String {
+    command.replacingOccurrences(of: "\t", with: "")
+  }
+
+  /// Whether `request` is the dialog's only once the tabs Codex does not draw are taken off its
+  /// command: the dialog may then be that of a command reported without them.
+  func matchesOnlyWithoutTabs(_ request: AgentRequest) -> Bool {
+    guard case .shownCommand(let shown) = subject, matches(request),
+      case .permission(let permission) = request.content, let command = permission.subject
+    else { return false }
+    return !Self.fitsAsReported(command, shownAs: shown)
+  }
+
+  private static func fitsAsReported(_ command: String, shownAs shown: String) -> Bool {
     let lines = shown.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
       .filter { !$0.isEmpty }
     guard !lines.isEmpty else { return false }
@@ -144,9 +162,8 @@ public struct AgentDrawnDialog: Hashable, Sendable {
       #"\A\s*"# + lines.map(NSRegularExpression.escapedPattern(for:)).joined(separator: #"\s*"#)
       + #"\s*\z"#
     guard let expression = try? NSRegularExpression(pattern: pattern) else { return false }
-    return [command, command.replacingOccurrences(of: "\t", with: "")].contains {
-      expression.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil
-    }
+    return expression.firstMatch(in: command, range: NSRange(command.startIndex..., in: command))
+      != nil
   }
 
   /// The files a patch writes to, made absolute against its working directory as Codex shows

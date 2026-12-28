@@ -619,23 +619,26 @@ public struct AnswerAgentRequest: Sendable {
     2 * lines + 30
   }
 
-  /// The screen once its dialog is drawn whole in a terminal made taller, the same twice in a row;
+  /// The screen once its dialog is drawn whole in a terminal made taller, the same twice in a row
+  /// whatever else moves on screen, the second reading taken even past the limit;
   /// `nil` when it is not in time.
   private func readWholeDialog(in id: SessionID) async -> String? {
-    var previous: String?
+    var previous: AgentDrawnDialog?
     let start = ContinuousClock.now
-    for _ in 0..<Self.dialogReadings where ContinuousClock.now - start < Self.dialogLimit {
+    for _ in 0..<Self.dialogReadings
+    where previous != nil || ContinuousClock.now - start < Self.dialogLimit {
       do {
         try await sleep(Self.dialogWait)
       } catch {
         return nil
       }
-      guard let text = await screen(id), await tracker.drawnDialog(text, in: id) != nil else {
+      guard let text = await screen(id), let dialog = await tracker.drawnDialog(text, in: id)
+      else {
         previous = nil
         continue
       }
-      if text == previous { return text }
-      previous = text
+      if dialog == previous { return text }
+      previous = dialog
     }
     return nil
   }
