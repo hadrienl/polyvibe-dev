@@ -23,7 +23,13 @@
         NativeDrawerTab.point(of: band.target, x: x, y: y)
           .map { NativeDrawerTab.pointer(at: $0, in: window) } ?? []
       }
+      #if os(Windows)
+        let pointer = band.pointerEvents
+      #else
+        let pointer: [Int] = []
+      #endif
       return [
+        "pointer": pointer,
         "shown": driver.isShown,
         // In the pixels a script puts the pointer at: its left, top, right and bottom.
         "area": driver.isShown ? corner(0, 0) + corner(1, 1) : [],

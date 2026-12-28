@@ -58,6 +58,8 @@
     private(set) var iconPlaces: [Double] = []
     private(set) var previewCount = 0
     private(set) var drawingCount = 0
+    /// Presses, moves and captures lost, for the interface's proof.
+    private(set) var pointerEvents = [0, 0, 0]
 
     init(driver: ConversationOverviewDriver) {
       self.driver = driver
@@ -376,6 +378,7 @@
             (try? args.getCurrentPoint(self.surface))?.properties?.isLeftButtonPressed == true
           else { return }
           self.isPressed = true
+          self.pointerEvents[0] += 1
           _ = try? self.surface.capturePointer(args.pointer)
           self.driver.pressed(at: point)
           args.handled = true
@@ -384,6 +387,7 @@
       surface.pointerMoved.addHandler { [weak self] _, args in
         MainActor.assumeIsolated {
           guard let self, let point = self.point(args) else { return }
+          self.pointerEvents[1] += 1
           if self.isPressed {
             self.driver.moved(to: point)
           } else {
@@ -401,7 +405,10 @@
         }
       }
       surface.pointerCaptureLost.addHandler { [weak self] _, _ in
-        MainActor.assumeIsolated { self?.released() }
+        MainActor.assumeIsolated {
+          self?.pointerEvents[2] += 1
+          self?.released()
+        }
       }
       surface.pointerExited.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated {

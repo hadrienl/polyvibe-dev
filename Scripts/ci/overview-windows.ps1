@@ -9,8 +9,6 @@ Add-Type -Namespace PolyvibeOverview -Name Native -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetForegroundWindow(System.IntPtr window);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
-public static extern bool SetCursorPos(int x, int y);
-[System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetProcessDPIAware();
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern void mouse_event(uint flags, uint x, uint y, int data, System.UIntPtr extra);
@@ -66,7 +64,12 @@ function Send([string] $Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys)
 function Move-Pointer([double] $X, [double] $Part) {
   $o = (Get-Report).overview
   $y = $o.area[1] + ($o.area[3] - $o.area[1]) * $Part
-  [PolyvibeOverview.Native]::SetCursorPos([int]($o.area[0] + $X), [int]$y) | Out-Null
+  # Injected as a mouse sends it: `SetCursorPos` moves the cursor, and the page is told nothing.
+  $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $across = [int][Math]::Ceiling(([int]($o.area[0] + $X) - $screen.X) * 65536 / $screen.Width)
+  $down = [int][Math]::Ceiling(([int]$y - $screen.Y) * 65536 / $screen.Height)
+  # Moved, absolute, over every screen.
+  [PolyvibeOverview.Native]::mouse_event(0xC001, $across, $down, 0, [UIntPtr]::Zero)
   Start-Sleep -Milliseconds 300
 }
 function Send-Mouse([uint32] $Flags, [int] $Data = 0) {
