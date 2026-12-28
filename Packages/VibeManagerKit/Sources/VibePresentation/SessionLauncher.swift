@@ -509,22 +509,27 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
         try? await Task.sleep(for: Self.commandSettleDelay)
         guard !Task.isCancelled else { return false }
         let release = await claimTyping?(id)
-        defer { release?() }
+        // As a message, whatever it starts with: alone, a `!` would open the agent's shell.
+        let text = message.hasPrefix("!") ? "\\" + message : message
+        var outcome = TypingOutcome.notTyped
         if isCurrent, await canTypeFirstMessage(into: id) {
-          // As a message, whatever it starts with: alone, a `!` would open the agent's shell.
-          let text = message.hasPrefix("!") ? "\\" + message : message
           let state = typingState
-          let outcome = await typeMessage(text, into: id) { state?(id) ?? .atRest }
-          if outcome == .submitted || outcome == .queued { return true }
-          if outcome != .notTyped {
-            // In the agent's prompt, for the user to send; or gone with the agent it was typed into.
-            diagnostics.record(
-              .session, .notice, "session.firstMessageLeftInInput",
-              ["session": diagnostics.pseudonym(id)])
-            return true
-          }
+          outcome = await typeMessage(text, into: id) { state?(id) ?? .atRest }
         }
-        readings = 0
+        release?()
+        switch outcome {
+        case .submitted, .queued: return true
+        case .notTaken:
+          // Typed: the next instance is not to type it again.
+          firstMessageFiles.forget(id, in: firstMessageStore)
+          return await sendLeftFirstMessage(
+            message, typedAs: text, into: id, once: terminal, until: deadline)
+        case .leftInInput:
+          // In the agent's prompt, for the user to send; or gone with the agent it was typed into.
+          noteFirstMessageLeft(id)
+          return true
+        case .notTyped: readings = 0
+        }
       }
       try? await Task.sleep(for: .milliseconds(500))
     }
@@ -535,11 +540,61 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     return true
   }
 
+  /// Gives Return again to a first message the agent did not take, or a dialog of its start kept
+  /// from being sent. One the dialog took the keys of is handed to `messageNotTyped`, the prompt
+  /// empty and the agent at rest: at work, it was sent by the user. Whether it is over, as
+  /// `typeFirstMessage` says.
+  private func sendLeftFirstMessage(
+    _ message: String, typedAs text: String, into id: SessionID,
+    once terminal: any TerminalSession, until deadline: ContinuousClock.Instant
+  ) async -> Bool {
+    let state = typingState
+    var wasGone = false
+    while ContinuousClock.now < deadline, !Task.isCancelled,
+      pane(for: id)?.session === terminal, pane(for: id)?.status == .running
+    {
+      if case .working = state?(id) ?? .atRest { return true }
+      if case .atRest = state?(id) ?? .atRest, !hasRecentKeyboardInput(id) {
+        let release = await claimTyping?(id)
+        let outcome = await submitLeftMessage(text, into: id) { state?(id) ?? .atRest }
+        release?()
+        switch outcome {
+        case .sent: return true
+        case .gone where wasGone:
+          // Seen twice, for an agent the user just sent it to to be known at work.
+          if await showsEmptyPrompt(of: id) {
+            diagnostics.record(
+              .session, .notice, "session.firstMessageNotTyped",
+              ["session": diagnostics.pseudonym(id)])
+            messageNotTyped?(id, message)
+          } else {
+            noteFirstMessageLeft(id)
+          }
+          return true
+        case .gone: wasGone = true
+        case .notYet: wasGone = false
+        }
+      }
+      try? await Task.sleep(for: .milliseconds(500))
+    }
+    guard !Task.isCancelled else { return false }
+    noteFirstMessageLeft(id)
+    return true
+  }
+
+  private func noteFirstMessageLeft(_ id: SessionID) {
+    diagnostics.record(
+      .session, .notice, "session.firstMessageLeftInInput",
+      ["session": diagnostics.pseudonym(id)])
+  }
+
+  private func hasRecentKeyboardInput(_ id: SessionID) -> Bool {
+    pane(for: id)?.lastKeyboardInputAt.map { ContinuousClock.now - $0 < .seconds(2) } ?? false
+  }
+
   /// Whether a first message typed now would land in an empty prompt, and nowhere else.
   private func canTypeFirstMessage(into id: SessionID) async -> Bool {
-    if let typed = pane(for: id)?.lastKeyboardInputAt, ContinuousClock.now - typed < .seconds(2) {
-      return false
-    }
+    guard !hasRecentKeyboardInput(id) else { return false }
     guard case .atRest = typingState?(id) ?? .atRest else { return false }
     return await showsEmptyPrompt(of: id)
   }
@@ -630,16 +685,26 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     _ text: String, into id: SessionID, state: @MainActor () -> TypingState
   ) async -> LeftMessageOutcome {
     let text = PromptEncoding.sanitized(text)
-    guard let agentInput = await agentInput(of: id), let screen = await screen(of: id),
-      !agentInput.format.showsDialog(on: screen),
-      let input = PromptInputRecognition.input(screen: screen)
+    guard let agentInput = await agentInput(of: id), let screen = await screen(of: id)
     else { return .notYet }
-    guard PromptInputRecognition.holds(text, in: input) else { return .gone }
+    if let outcome = Self.leftMessage(text, on: screen, format: agentInput.format) {
+      return outcome
+    }
     let outcome = await Self.submit(
       text, keys: agentInput.format.submitKey, format: agentInput.format,
       promptReturn: promptReturn, readScreen: { [weak self] in await self?.screen(of: id) },
       write: agentInput.write, state: state)
     return outcome == .submitted ? .sent : .notYet
+  }
+
+  /// What keeps Return from a message left in a prompt, nil when it can be given: the prompt shows
+  /// it. The message may name the keys of a dialog itself, which are then no dialog's.
+  package static func leftMessage(
+    _ text: String, on screen: String, format: AgentPromptFormat
+  ) -> LeftMessageOutcome? {
+    guard let input = PromptInputRecognition.input(screen: screen) else { return .notYet }
+    if PromptInputRecognition.holds(text, in: input) { return nil }
+    return format.showsDialog(on: screen) ? .notYet : .gone
   }
 
   /// Whether a session's agent runs, and shows its prompt if its screen is read for one: an agent
@@ -1557,7 +1622,7 @@ public enum TypingOutcome: Equatable, Sendable {
   case leftInInput
   /// Typed into an agent at rest, given Return twice, and still in its prompt (#435), or not
   /// given it, a dialog open: Return is written again once the agent is at rest, before anything
-  /// else is typed.
+  /// else is typed, if its prompt shows the message then.
   case notTaken
 
   /// Whether the message reached the agent, or at least its input, and is not to be typed again.
@@ -1567,7 +1632,7 @@ public enum TypingOutcome: Equatable, Sendable {
 /// What became of a message left in an agent's prompt, given Return again (#435).
 public enum LeftMessageOutcome: Equatable, Sendable {
   case sent
-  /// The prompt no longer shows it: sent or taken away by the user.
+  /// The prompt does not show it: sent or taken away by the user, or typed into a dialog.
   case gone
   /// Not now: the prompt cannot be read, a panel is open, or Return was not taken.
   case notYet

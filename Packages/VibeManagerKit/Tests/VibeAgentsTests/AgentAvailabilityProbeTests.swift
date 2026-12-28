@@ -734,7 +734,13 @@ struct AgentAvailabilityProbeTests {
 
     async let pending = subject.availability(forceRefresh: false)
     await locator.firstCall.wait()
+    // Should the refresh ever wait for the detection in flight, the test fails instead of hanging.
+    let release = Task {
+      try await Task.sleep(for: .seconds(30))
+      locator.firstAnswer.open()
+    }
     let refreshed = await subject.availability(forceRefresh: true)
+    release.cancel()
     locator.firstAnswer.open()
     _ = await pending
 

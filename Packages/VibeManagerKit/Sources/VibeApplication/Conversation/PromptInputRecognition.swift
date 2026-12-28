@@ -37,10 +37,17 @@ public enum PromptInputRecognition {
     return shown.hasSuffix(expected.suffix(tailLength))
   }
 
-  /// Whether the end of `text` is anywhere on the screen, compared as `holds` does.
-  static func shows(_ text: String, on screen: String) -> Bool {
-    let end = comparable(text).suffix(tailLength)
-    return !end.isEmpty && comparable(screen).contains(end)
+  /// Whether a prompt `input` does not read, Codex's, shows `text`, compared as `holds` does: from
+  /// the last line opening on `›`, what is under the prompt not told from it. A short text opens
+  /// it: "enter" is also a word of a dialog's hint, under the option pointed at.
+  static func unframedPromptShows(_ text: String, on screen: String) -> Bool {
+    let lines = screen.components(separatedBy: "\n")
+    let expected = comparable(text)
+    guard !expected.isEmpty, let start = lines.lastIndex(where: { $0.hasPrefix("›") })
+    else { return false }
+    let shown = comparable(String(lines[start...].joined(separator: " ").dropFirst()))
+    guard expected.count > tailLength else { return shown.hasPrefix(expected) }
+    return shown.contains(expected.suffix(tailLength))
   }
 
   /// Whether the prompt holds text: a hint shown in an empty one — `Try "fix lint errors"` — is

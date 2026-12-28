@@ -375,7 +375,9 @@ extension AppModel {
     guard coordination.typing.insert(id).inserted else { return .notTyped }
     defer { coordination.typing.remove(id) }
     guard let launcher, await submitLeftCoordinationMessage(in: id, launcher: launcher) else {
-      noteTypingBlock(nil, for: id)
+      // Behind one left in the prompt, the next waits for what that one does.
+      let block = await typingBlock(of: id, overQuotaNotice: overQuotaNotice)
+      noteTypingBlock(block == .panel || block == .awaitingUser ? block : nil, for: id)
       return .notTyped
     }
     let block = await typingBlock(of: id, overQuotaNotice: overQuotaNotice)
@@ -394,6 +396,7 @@ extension AppModel {
         text: text, since: .now, overQuotaNotice: overQuotaNotice)
       diagnostics.record(
         .session, .notice, "coordination.messageNotTaken", ["session": diagnostics.pseudonym(id)])
+      startCoordinationTicker()
     case .notTyped, .submitted, .queued: break
     }
     return outcome
@@ -446,6 +449,8 @@ extension AppModel {
       return false
     case .gone:
       coordination.leftInInput[id] = nil
+      diagnostics.record(
+        .session, .notice, "coordination.leftMessageGone", ["session": diagnostics.pseudonym(id)])
       return true
     case .notYet:
       return false
@@ -1061,9 +1066,9 @@ extension AppModel {
       switch await typeCoordinationMessageReporting(message, into: child.id) {
       case .submitted, .queued: return "Sent to “\(child.name)”."
       case .notTaken:
-        startCoordinationTicker()
         return
-          "Typed into “\(child.name)”'s prompt, but not sent yet: it will be sent once it is at rest."
+          "Typed into “\(child.name)”, but not sent yet: it will be once it is at rest, if its prompt "
+          + "still shows it. Read the child later to check."
       case .leftInInput:
         return "Typed into “\(child.name)”'s prompt, but not sent: it waits for the user there."
       case .notTyped: break

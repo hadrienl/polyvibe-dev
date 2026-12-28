@@ -128,6 +128,50 @@ struct CoordinationReturnTests {
     #expect(written == [[0x0D]])
   }
 
+  @Test("A short message is not taken for the hint of a dialog that has its words")
+  func shortMessageOverDialog() async {
+    let update = "  Update available\n\n› 1. Update now\n  2. Skip\n\n  enter continue · esc skip"
+    for message in ["enter", "esc", "continue · esc skip"] {
+      var written: [[UInt8]] = []
+      let outcome = await SessionLauncher.submit(
+        message, keys: [0x0D], format: AgentPromptFormat(readsDialogsOnScreen: true),
+        promptReturn: PromptReturn(), readScreen: { update },
+        write: {
+          written.append($0)
+          return true
+        }, state: { .atRest })
+      #expect(outcome == .leftInInput)
+      #expect(written.isEmpty)
+    }
+  }
+
+  @Test("A message that names the keys after an apostrophe is sent")
+  func keysAfterAnApostrophe() async {
+    let message = "Traduis le libellé d'Esc to cancel"
+    var written: [[UInt8]] = []
+    let outcome = await SessionLauncher.submit(
+      message, keys: [0x0D], format: AgentPromptFormat(readsDialogsOnScreen: true),
+      promptReturn: PromptReturn(), readScreen: { "• Done.\n\n› \(message)\n\n  GPT-6 · /tmp" },
+      write: {
+        written.append($0)
+        return true
+      }, state: { .atRest })
+    #expect(outcome == .submitted)
+    #expect(written == [[0x0D]])
+  }
+
+  @Test("A message left in the prompt is given Return once the dialog is gone, if shown there")
+  func leftMessage() {
+    let format = AgentPromptFormat(readsInputOnScreen: true, readsDialogsOnScreen: true)
+    let message = "Translate the label Esc to cancel"
+    let prompt = { (held: String) in "⏺ Done.\n────────\n❯ \(held)\n────────\n  ⏵⏵ auto" }
+    let dialog = "  Trust this folder?\n\n❯ 1. Yes\n  2. No\n\n  Enter to confirm · Esc to cancel"
+    #expect(SessionLauncher.leftMessage(message, on: dialog, format: format) == .notYet)
+    #expect(SessionLauncher.leftMessage(message, on: prompt(message), format: format) == nil)
+    #expect(SessionLauncher.leftMessage(message, on: prompt(""), format: format) == .gone)
+    #expect(SessionLauncher.leftMessage(message, on: prompt("a draft"), format: format) == .gone)
+  }
+
   @Test("A message the agent never takes is said not taken, not sent")
   func neverTakenIsLeftInInput() async {
     let agent = Agent()
