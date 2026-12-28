@@ -23,6 +23,8 @@ public static extern System.IntPtr GetWindowLongPtr(System.IntPtr window, int in
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetCursorPos(int x, int y);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool ClientToScreen(System.IntPtr window, int[] point);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetWindowPos(System.IntPtr window, System.IntPtr after, int x, int y, int width, int height, uint flags);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetProcessDPIAware();
@@ -66,8 +68,10 @@ function Save-Screen([string] $Name) {
 }
 function Stop-Proof([string] $What) {
   Save-Screen 'failed'
-  Get-Content $reportPath -Raw -ErrorAction SilentlyContinue
-  Get-Content (Join-Path $Output 'app.err.log') -Tail 40 -ErrorAction SilentlyContinue
+  # To the log itself: what `Expect` gives back is often left out. The pointer is not on the screenshot.
+  Write-Host "The pointer is at $([System.Windows.Forms.Cursor]::Position)"
+  Get-Content $reportPath -Raw -ErrorAction SilentlyContinue | Out-Host
+  Get-Content (Join-Path $Output 'app.err.log') -Tail 40 -ErrorAction SilentlyContinue | Out-Host
   throw "FAILED: $What"
 }
 # Waits for the report to meet `$Condition`, thirty seconds at most; gives the report back.
@@ -89,7 +93,7 @@ function Ask([string] $Line) {
 }
 function Send([string] $Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys) }
 function Invoke-PanelClick([string] $Place) {
-  $r = Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  $r = Expect "$Place is there to click" { param($r) @($r.$Place).Count -eq 2 }
   [PolyvibeCreation.Native]::SetCursorPos([int]$r.$Place[0], [int]$r.$Place[1]) | Out-Null
   Start-Sleep -Milliseconds 300
   [PolyvibeCreation.Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
@@ -246,8 +250,13 @@ try {
   $process.Refresh()
   [PolyvibeCreation.Native]::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, 100, 0, 0, 0, 0x15) | Out-Null
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $corner = [int[]] @(0, 0)
+  [PolyvibeCreation.Native]::ClientToScreen($process.MainWindowHandle, $corner) | Out-Null
+  # Of the window where it is now: the report written before the move may have it on the screen too, and
+  # the click would go where it was.
   $null = Expect 'its button is on the screen' {
-    param($r) @($r.agentMenuPoint).Count -eq 2 -and $r.agentMenuPoint[1] -lt $screen.Bottom - 10 }
+    param($r) @($r.agentMenuPoint).Count -eq 2 -and $r.windowPoint[0] -eq $corner[0] -and
+      $r.windowPoint[1] -eq $corner[1] -and $r.agentMenuPoint[1] -lt $screen.Bottom - 10 }
   Invoke-PanelClick 'agentMenuPoint'
   $null = Expect 'a click opens it' { param($r) $r.agentMenuOpen }
   Start-Sleep -Seconds 1
@@ -270,6 +279,32 @@ try {
   # The mark is left out: PowerShell 5 reads this file in the system's code page.
   $null = Expect 'the menu says so' {
     param($r) @($r.agentMenu -like '? Mock Deep').Count -eq 1 -and -not $r.agentMenuOpen }
+
+  # Every click opens it, and it stays while its agent writes and the window is drawn again; now and
+  # then after the terminal or another session was shown.
+  foreach ($turn in 1..40) {
+    if ($turn % 10 -eq 5) {
+      Ask 'present terminal'
+      $null = Expect 'the terminal is shown' { param($r) $r.showsTerminal }
+      Ask 'present conversation'
+      $null = Expect 'the conversation is back' { param($r) -not $r.showsTerminal }
+    } elseif ($turn % 10 -eq 0) {
+      Ask 'select Background'
+      $null = Expect 'the other session is shown' { param($r) $r.selected -eq 'Background' }
+      Ask 'select Front'
+      $null = Expect 'the session is back' { param($r) $r.selected -eq 'Front' }
+    }
+    Invoke-PanelClick 'agentMenuPoint'
+    $null = Expect "click $turn opens it" { param($r) $r.agentMenuOpen }
+    Ask "write turn $turn"
+    $report = Expect "the agent writes meanwhile ($turn)" {
+      param($r) $r.echoes -ccontains "turn $turn" }
+    if (-not $report.agentMenuOpen) { Stop-Proof "the menu closed by itself ($turn)" }
+    Send '{ESC}'
+    $null = Expect "Escape closes it ($turn)" { param($r) -not $r.agentMenuOpen }
+    # A click on the button of an open menu closes it: one that soon after is taken for it.
+    Start-Sleep -Milliseconds 400
+  }
 
   # Left open, it goes with its session.
   Start-Sleep -Seconds 1
