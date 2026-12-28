@@ -28,7 +28,7 @@
     /// A first window: Windows opens each one a little further from the corner than the last, and one
     /// nearly as large as the screen ended past its edges (#896). In the middle of the work area of
     /// its screen, once it has its size.
-    private static func centre(_ window: NativeWindow) {
+    static func centre(_ window: NativeWindow) {
       nonisolated(unsafe) let target = window
       let place = { @MainActor in
         guard let hwnd = target.getHWND() else { return }

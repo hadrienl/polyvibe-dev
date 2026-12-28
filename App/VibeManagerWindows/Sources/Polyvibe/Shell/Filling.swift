@@ -61,15 +61,17 @@
     ) {
       let state = Self.state(children)
       // Drawn at a size that was only asked about: laid out for good first.
-      if state.isAnswered, layout.size.width.isFinite, layout.size.height.isFinite {
+      let isDrawable = layout.size.width.isFinite && layout.size.height.isFinite
+      if state.isAnswered, isDrawable {
         _ = layOut(widget, state, ProposedViewSize(layout.size), environment, backend)
       }
-      _ = state.node?.commit()
+      state.leastSizes = [:]
+      guard isDrawable, let node = state.node else { return }
+      _ = node.commit()
       backend.setPosition(ofChildAt: 0, in: widget, to: .zero)
       backend.setSize(
         of: widget,
         to: SIMD2(Int(layout.size.width.rounded(.up)), Int(layout.size.height.rounded(.up))))
-      state.leastSizes = [:]
     }
 
     private static func state(_ children: any ViewGraphNodeChildren) -> FillingChildren<Inner> {

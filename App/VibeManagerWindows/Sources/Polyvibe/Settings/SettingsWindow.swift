@@ -79,6 +79,7 @@
           titleBar.attach(to: $0)
           titleBar.dress($0, isDark: isDark)
           presence.keep($0) { [shell] in Self.closed(shell) }
+          presence.drawn()
         #else
           _ = isDark
         #endif
