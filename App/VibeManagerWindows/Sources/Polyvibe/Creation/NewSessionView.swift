@@ -67,8 +67,7 @@
             showsCommands.toggle()
           }
           if showsCommands {
-            Text(request.commands.joined(separator: "\n\n"))
-              .font(.ui(.scaled(.caption, design: .monospaced)))
+            CodeText(request.commands.joined(separator: "\n\n"), size: 12)
           }
           Text(CreationWording.hooksLater).font(.ui(.caption)).foregroundColor(.secondaryText)
           HStack(spacing: 8) {

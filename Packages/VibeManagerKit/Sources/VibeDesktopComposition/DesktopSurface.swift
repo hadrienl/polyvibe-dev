@@ -62,6 +62,11 @@ enum GnomeStyle {
     // Surfaces and measures, in high contrast too: only the controls are left to its theme.
     let surfaces = """
       window.background { background-color: \(hex(.window)); color: \(text); }
+      window.csd:not(.maximized):not(.fullscreen):not(.tiled):not(.tiled-left):not(.tiled-right) {
+        border-radius: 12px;
+      }
+      window.csd:not(.maximized):not(.fullscreen):not(.tiled):not(.tiled-left):not(.tiled-right)
+        > .polyvibe-root { border-radius: 0 0 12px 12px; }
       .polyvibe-window { background-color: \(hex(.window)); }
       .polyvibe-content { background-color: \(hex(.content)); }
       .polyvibe-sidebar { background-color: \(hex(.sidebar)); }
@@ -99,6 +104,14 @@ enum GnomeStyle {
       button.polyvibe-tool { min-height: 34px; }
       button.polyvibe-row-tool { min-height: 26px; }
       .polyvibe-tab button { min-width: 72px; min-height: 22px; padding: 4px 10px; }
+      separator.polyvibe-grip { background: none; min-width: 6px; }
+      separator.polyvibe-grip:focus-visible { background: alpha(currentColor, 0.5); }
+      .polyvibe-code {
+        background-color: alpha(currentColor, 0.07); border-radius: 6px; padding: 8px 10px;
+      }
+      button.polyvibe-icon { padding: 0; min-width: 30px; min-height: 30px; }
+      button.polyvibe-option { padding: 6px 8px; font-weight: normal; }
+      button.polyvibe-leading { margin-left: -16px; }
       separator.polyvibe-edge {
         background: none; min-width: 6px; box-shadow: inset -1px 0 0 0 \(stroke);
       }

@@ -374,7 +374,7 @@
               VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: Look.small) {
                   Text(line.time).font(.ui(.caption)).foregroundColor(.secondaryText)
-                  Text(line.tool).font(.ui(.fixed(size: 13, design: .monospaced)))
+                  CodeText(line.tool)
                   Spacer()
                   Text(line.decision).font(.ui(.caption)).foregroundColor(Self.color(line.tone))
                 }
@@ -537,11 +537,11 @@
           SymbolView(notice.isProblem ? .warning : .web, size: 48, tone: .secondary)
         }
         VStack(spacing: 4) {
-          Text(notice.title).font(.ui(.title2)).multilineTextAlignment(.center)
-          Text(notice.message).foregroundColor(.secondaryText).multilineTextAlignment(.center)
+          Text(notice.title).centred().font(.ui(.title2))
+          Text(notice.message).centred().foregroundColor(.secondaryText)
         }
         if let command = notice.command {
-          Text(command).font(.ui(.fixed(size: 13, design: .monospaced)))
+          CodeText(command)
             .padding(.horizontal, Look.medium)
             .padding(.vertical, Look.small)
             .card()

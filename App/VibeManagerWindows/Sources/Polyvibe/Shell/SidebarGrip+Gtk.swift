@@ -3,8 +3,9 @@
   import Gtk
   import GtkBackend
   import SwiftCrossUI
+  import VibeDesktopComposition
 
-  /// The sidebar's edge, dragged to resize it (#881).
+  /// The sidebar's edge, dragged to resize it (#881), or moved by the arrows once Tab is on it.
   struct SidebarGrip: GtkWidgetRepresentable {
     static let width = 6.0
 
@@ -18,7 +19,7 @@
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeGtkWidget(context: Context) -> Gtk.Widget {
-      let grip: WidgetPointer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0)
+      let grip: WidgetPointer = gtk_separator_new(GTK_ORIENTATION_VERTICAL)
       gtk_widget_set_cursor_from_name(grip, "col-resize")
       NativeLook.add("polyvibe-grip", to: grip)
       let coordinator = context.coordinator
@@ -41,6 +42,23 @@
         column.resized()
       }
       gtk_widget_add_controller(grip, drag)
+      gtk_widget_set_focusable(grip, 1)
+      NativeAccessibility.setLabel(DesktopMenus.sidebarWidth, of: grip)
+      let keys: OpaquePointer = gtk_event_controller_key_new()
+      GtkSignals.onKey(UnsafeMutableRawPointer(keys), "key-pressed") { key, _, state in
+        // Left and Right, and the keypad's, alone.
+        guard state.rawValue & (GDK_CONTROL_MASK.rawValue | GDK_ALT_MASK.rawValue) == 0 else {
+          return false
+        }
+        switch key {
+        case 0xFF51, 0xFF96: column.resize(to: column.width - 16)
+        case 0xFF53, 0xFF98: column.resize(to: column.width + 16)
+        default: return false
+        }
+        column.resized()
+        return true
+      }
+      gtk_widget_add_controller(grip, keys)
       return Gtk.Widget(grip)
     }
 

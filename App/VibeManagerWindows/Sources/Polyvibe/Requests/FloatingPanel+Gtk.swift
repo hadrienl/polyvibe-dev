@@ -43,7 +43,7 @@
 
     init(title: String) {
       window = gtk_window_new()
-      content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6)
+      content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10)
       let scrolled: WidgetPointer = gtk_scrolled_window_new()
       avatar = gtk_button_new()
       picture = AvatarImageWidget.make(points: Self.avatarPoints)
@@ -53,7 +53,7 @@
         gtk_widget_set_margin_top, gtk_widget_set_margin_bottom, gtk_widget_set_margin_start,
         gtk_widget_set_margin_end,
       ] {
-        set(content, 12)
+        set(content, 16)
       }
       gtk_scrolled_window_set_policy(scroller, GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC)
       gtk_scrolled_window_set_child(scroller, content)
@@ -134,25 +134,27 @@
       shown = form
       firstAnswer = nil
       while let child = gtk_widget_get_first_child(content) { gtk_box_remove(box, child) }
-      if !form.header.isEmpty {
-        let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6)
-        let rowBox = UnsafeMutableRawPointer(row).assumingMemoryBound(to: GtkBox.self)
-        for button in form.header {
-          gtk_box_append(rowBox, make(button, for: form.request))
-        }
-        if let position = form.position { gtk_box_append(rowBox, gtk_label_new(position)) }
-        gtk_box_append(box, row)
-      }
-      for element in form.elements {
-        switch element {
+      if let header = header(of: form) { gtk_box_append(box, header) }
+      for row in form.rows {
+        switch row {
         case .line(let line): gtk_box_append(box, make(line))
-        case .button(let button): gtk_box_append(box, make(button, for: form.request))
+        case .buttons(let buttons):
+          let line: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8)
+          for (index, button) in buttons.enumerated() {
+            let widget = make(button, for: form.request)
+            // Its words under the others': it has no edge of its own to line up.
+            if index == 0, button.role == .quiet, button.mark == nil {
+              gtk_widget_add_css_class(widget, "polyvibe-leading")
+            }
+            gtk_box_append(line.cast(GtkBox.self), widget)
+          }
+          gtk_box_append(box, line)
         }
       }
       fit()
     }
 
-    /// As tall as what it says, and scrolled past 420: the window alone would open at the least
+    /// As tall as what it says, and scrolled past 520: the window alone would open at the least
     /// height a scrolled view accepts.
     private func fit() {
       let hasAvatar = gtk_widget_get_visible(avatar) != 0
@@ -161,18 +163,41 @@
       gtk_widget_set_visible(scrolled, isEmpty && hasAvatar ? 0 : 1)
       var natural: Int32 = 0
       gtk_widget_measure(content, GTK_ORIENTATION_VERTICAL, Self.width, nil, &natural, nil, nil)
-      gtk_scrolled_window_set_min_content_height(scroller, min(natural, 420))
+      gtk_scrolled_window_set_min_content_height(scroller, min(natural, 520))
       // Beside the avatar, its margin and the button's own; the avatar alone takes what it needs.
       let beside = hasAvatar ? Int32(Self.avatarPoints) + 28 : 0
       gtk_window_set_default_size(native, isEmpty && hasAvatar ? -1 : Self.width + beside, -1)
     }
 
+    /// Whose request it is on the left; its place among the others and the icons on the right.
+    private func header(of form: FloatingPanelForm) -> WidgetPointer? {
+      guard !form.header.isEmpty else { return nil }
+      let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2)
+      let rowBox = row.cast(GtkBox.self)
+      let title: WidgetPointer = gtk_label_new(form.headline ?? "")
+      gtk_label_set_xalign(OpaquePointer(title), 0)
+      gtk_label_set_ellipsize(OpaquePointer(title), PANGO_ELLIPSIZE_END)
+      gtk_widget_add_css_class(title, "title-4")
+      let words = form.header.filter { Symbol($0.action) == nil }
+      for button in words { gtk_box_append(rowBox, make(button, for: form.request)) }
+      gtk_widget_set_hexpand(title, 1)
+      gtk_box_append(rowBox, title)
+      if let position = form.position {
+        let label: WidgetPointer = gtk_label_new(position)
+        gtk_widget_add_css_class(label, "caption")
+        gtk_widget_add_css_class(label, "dim-label")
+        gtk_widget_set_margin_start(label, 8)
+        gtk_widget_set_margin_end(label, 6)
+        gtk_box_append(rowBox, label)
+      }
+      for button in form.header where Symbol(button.action) != nil {
+        gtk_box_append(rowBox, make(button, for: form.request))
+      }
+      return row
+    }
+
     private func make(_ line: FloatingPanelForm.Line) -> WidgetPointer {
-      let widget: WidgetPointer = gtk_label_new(line.text)
-      let label = OpaquePointer(widget)
-      gtk_label_set_wrap(label, 1)
-      gtk_label_set_wrap_mode(label, PANGO_WRAP_WORD_CHAR)
-      gtk_label_set_xalign(label, 0)
+      let widget = label(line.text)
       let style =
         switch line.style {
         case .title: "title-4"
@@ -182,18 +207,54 @@
         case .caption: "caption"
         }
       gtk_widget_add_css_class(widget, style)
+      if line.style == .code { gtk_widget_add_css_class(widget, "polyvibe-code") }
       if line.style == .caption { gtk_widget_add_css_class(widget, "dim-label") }
+      return widget
+    }
+
+    /// Wrapped: an option can be a sentence.
+    private func label(_ text: String) -> WidgetPointer {
+      let widget: WidgetPointer = gtk_label_new(text)
+      let label = OpaquePointer(widget)
+      gtk_label_set_wrap(label, 1)
+      gtk_label_set_wrap_mode(label, PANGO_WRAP_WORD_CHAR)
+      gtk_label_set_xalign(label, 0)
       return widget
     }
 
     private func make(
       _ button: FloatingPanelForm.Button, for request: AgentRequestID?
     ) -> WidgetPointer {
-      let widget: WidgetPointer = gtk_button_new_with_label(button.title)
+      let widget: WidgetPointer
+      if let symbol = Symbol(button.action) {
+        widget = gtk_button_new()
+        gtk_button_set_child(widget.cast(GtkButton.self), NativeLook.image(symbol))
+        gtk_widget_add_css_class(widget, "flat")
+        gtk_widget_add_css_class(widget, "polyvibe-icon")
+        gtk_widget_set_valign(widget, GTK_ALIGN_CENTER)
+      } else if let mark = button.mark {
+        widget = gtk_button_new()
+        gtk_button_set_child(widget.cast(GtkButton.self), option(button, mark: mark))
+        gtk_widget_add_css_class(widget, "flat")
+        gtk_widget_add_css_class(widget, "polyvibe-option")
+        gtk_widget_set_hexpand(widget, 1)
+      } else {
+        widget = gtk_button_new_with_label(button.title)
+        switch button.role {
+        case .main: gtk_widget_add_css_class(widget, "suggested-action")
+        case .plain: break
+        case .quiet: gtk_widget_add_css_class(widget, "flat")
+        }
+      }
       gtk_widget_set_sensitive(widget, button.isEnabled ? 1 : 0)
-      if let help = button.help {
+      if let mark = button.mark {
+        NativeAccessibility.setLabel(
+          SpokenState.selected(
+            [button.title, button.help].compactMap { $0 }.joined(separator: ", "), mark.isChosen),
+          of: widget)
+      } else if let help = button.help {
         gtk_widget_set_tooltip_text(widget, help)
-        if button.title.count == 1 { NativeAccessibility.setLabel(help, of: widget) }
+        if Symbol(button.action) != nil { NativeAccessibility.setLabel(help, of: widget) }
       }
       let action = button.action
       if case .answer = action, firstAnswer == nil { firstAnswer = widget }
@@ -201,6 +262,27 @@
         self?.onAction?(action, request)
       }
       return widget
+    }
+
+    /// An option of a question: its mark, its words, and what is said of it under them.
+    private func option(
+      _ button: FloatingPanelForm.Button, mark: FloatingPanelForm.Button.Mark
+    ) -> WidgetPointer {
+      let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10)
+      let sign = NativeLook.image(Symbol(mark: mark))
+      if mark.isChosen { gtk_widget_add_css_class(sign, "polyvibe-accent") }
+      gtk_box_append(row.cast(GtkBox.self), sign)
+      let words: WidgetPointer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2)
+      gtk_widget_set_valign(words, GTK_ALIGN_CENTER)
+      gtk_box_append(words.cast(GtkBox.self), label(button.title))
+      if let detail = button.help {
+        let line = label(detail)
+        gtk_widget_add_css_class(line, "caption")
+        gtk_widget_add_css_class(line, "dim-label")
+        gtk_box_append(words.cast(GtkBox.self), line)
+      }
+      gtk_box_append(row.cast(GtkBox.self), words)
+      return row
     }
   }
 #endif

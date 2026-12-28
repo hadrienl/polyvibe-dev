@@ -114,6 +114,55 @@ static void x11_keep_place(void *window) {
   g_object_set_data_full(G_OBJECT(window), PLACE, place, g_free);
 }
 
+// Asks the window manager to move it, in the root window's pixels.
+static void x11_move(GdkSurface *surface, Place place) {
+  Display *display = gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface));
+  XEvent event = {0};
+  event.xclient.type = ClientMessage;
+  event.xclient.window = gdk_x11_surface_get_xid(surface);
+  event.xclient.message_type = XInternAtom(display, "_NET_MOVERESIZE_WINDOW", False);
+  event.xclient.format = 32;
+  // The window's own corner, its frame left out; x and y given; from an application.
+  event.xclient.data.l[0] = StaticGravity | 1 << 8 | 1 << 9 | 1 << 12;
+  event.xclient.data.l[1] = place.x;
+  event.xclient.data.l[2] = place.y;
+  XSendEvent(display, DefaultRootWindow(display), False,
+             SubstructureRedirectMask | SubstructureNotifyMask, &event);
+}
+
+// A longer request makes it taller, downwards: too near the bottom of the screen, it goes up.
+static gboolean x11_keep_inside(gpointer window) {
+  GdkSurface *surface = x11_surface(window);
+  if (surface && gtk_widget_get_mapped(GTK_WIDGET(window))) {
+    GdkDisplay *gdk = gdk_surface_get_display(surface);
+    GdkMonitor *monitor = gdk_display_get_monitor_at_surface(gdk, surface);
+    if (monitor) {
+      Display *display = gdk_x11_display_get_xdisplay(gdk);
+      Place place;
+      Window child;
+      XTranslateCoordinates(display, gdk_x11_surface_get_xid(surface), DefaultRootWindow(display),
+                            0, 0, &place.x, &place.y, &child);
+      GdkRectangle area;
+      gdk_x11_monitor_get_workarea(monitor, &area);
+      int scale = gdk_surface_get_scale_factor(surface);
+      int lowest = (area.y + area.height - gdk_surface_get_height(surface)) * scale;
+      if (place.y > lowest - 24 * scale) {
+        place.y = MAX(lowest - 24 * scale, area.y * scale);
+        x11_move(surface, place);
+        XFlush(display);
+      }
+    }
+  }
+  g_object_unref(window);
+  return G_SOURCE_REMOVE;
+}
+
+static void x11_height_changed(GdkSurface *surface, GParamSpec *spec, gpointer window) {
+  (void)surface;
+  (void)spec;
+  g_idle_add(x11_keep_inside, g_object_ref(window));
+}
+
 // Where it was, or at first the bottom right of the main screen's work area.
 static void x11_place(void *window, GdkSurface *surface) {
   GdkDisplay *gdk = gdk_surface_get_display(surface);
@@ -130,18 +179,7 @@ static void x11_place(void *window, GdkSurface *surface) {
     place.x = (area.x + area.width - gdk_surface_get_width(surface) - 24) * scale;
     place.y = (area.y + area.height - gdk_surface_get_height(surface) - 24) * scale;
   }
-  Display *display = gdk_x11_display_get_xdisplay(gdk);
-  XEvent event = {0};
-  event.xclient.type = ClientMessage;
-  event.xclient.window = gdk_x11_surface_get_xid(surface);
-  event.xclient.message_type = XInternAtom(display, "_NET_MOVERESIZE_WINDOW", False);
-  event.xclient.format = 32;
-  // The window's own corner, its frame left out; x and y given; from an application.
-  event.xclient.data.l[0] = StaticGravity | 1 << 8 | 1 << 9 | 1 << 12;
-  event.xclient.data.l[1] = place.x;
-  event.xclient.data.l[2] = place.y;
-  XSendEvent(display, DefaultRootWindow(display), False,
-             SubstructureRedirectMask | SubstructureNotifyMask, &event);
+  x11_move(surface, place);
 }
 
 // Once it is mapped: GDK writes the state itself as it maps, so the window manager is asked.
@@ -151,6 +189,8 @@ static gboolean x11_after_map(gpointer window) {
     x11_add_state(surface, "_NET_WM_STATE_ABOVE", "_NET_WM_STATE_STICKY");
     x11_add_state(surface, "_NET_WM_STATE_SKIP_TASKBAR", "_NET_WM_STATE_SKIP_PAGER");
     x11_place(window, surface);
+    g_signal_handlers_disconnect_by_func(surface, x11_height_changed, window);
+    g_signal_connect_object(surface, "notify::height", G_CALLBACK(x11_height_changed), window, 0);
     XFlush(gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface)));
   }
   g_object_unref(window);

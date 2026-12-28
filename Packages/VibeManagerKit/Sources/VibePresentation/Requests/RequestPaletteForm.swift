@@ -51,6 +51,8 @@ public struct RequestCardForm: Equatable, Identifiable {
   public let received: String
   public let subagent: String?
   public let title: String
+  /// The Mac's symbol of what is asked.
+  public let symbolName: String
   /// What the tool works on, the plan's beginning, or the CLI's words.
   public let subject: String?
   /// A command, a path: in a fixed-width font.
@@ -169,6 +171,7 @@ public final class RequestPalettePresentation {
       received: Self.age(of: request.receivedAt, now: now),
       subagent: RequestPresentation.subagentLine(for: pending).map { String(localized: $0) },
       title: String(localized: RequestPresentation.title(of: request.content)),
+      symbolName: RequestPresentation.symbolName(of: request.content),
       subject: subject, isSubjectCode: isCode, notes: notes, details: details,
       detailsTitle: RequestWording.showAll, questions: questions, sendTitle: sendTitle,
       canSend: canSend, link: link, reason: reason, isTerminalOnly: isTerminalOnly,

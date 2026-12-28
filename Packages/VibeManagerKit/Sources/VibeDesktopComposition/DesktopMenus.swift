@@ -136,6 +136,13 @@ public final class DesktopMenus {
         comment: "Menu item, and button of the title bar, that unfolds the sidebar.")
   }
 
+  /// The edge of the sidebar, to a screen reader.
+  public static var sidebarWidth: String {
+    String(
+      localized: "Width of the sidebar", bundle: .module,
+      comment: "Screen reader: the edge of the sidebar, which the arrow keys move.")
+  }
+
   /// Runs the item `id` of the last reading, if it was enabled.
   public func perform(_ id: String) {
     actions[id]?()

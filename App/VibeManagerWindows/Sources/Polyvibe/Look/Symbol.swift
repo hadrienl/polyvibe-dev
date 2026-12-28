@@ -21,6 +21,10 @@
     case previous, next, lock, pin, spark
     /// `fold` puts a drawer away.
     case more, link, detach, reattach, fold
+    /// An option of a question: one of them, or several.
+    case radio, radioChosen, box, boxChosen
+    /// What an agent asks.
+    case keyboard, unlock, hand
 
     #if os(Windows)
       /// Segoe Fluent Icons', which Windows 11 has; Segoe MDL2 Assets, Windows 10's, has the same
@@ -91,6 +95,13 @@
         case .link: "\u{E71B}"
         case .detach: "\u{E8A7}"
         case .reattach: "\u{E73F}"
+        case .radio: "\u{ECCA}"
+        case .radioChosen: "\u{ECCB}"
+        case .box: "\u{E739}"
+        case .boxChosen: "\u{E73A}"
+        case .keyboard: "\u{E765}"
+        case .unlock: "\u{E785}"
+        case .hand: "\u{E7BA}"
         }
       }
 
@@ -183,6 +194,13 @@
           case .link: ["insert-link"]
           case .detach: ["window-new"]
           case .reattach: ["view-restore"]
+          case .radio: ["radio"]
+          case .radioChosen: ["radio-checked"]
+          case .box: ["checkbox"]
+          case .boxChosen: ["checkbox-checked"]
+          case .keyboard: ["input-keyboard"]
+          case .unlock: ["changes-allow"]
+          case .hand: ["dialog-warning"]
           }
         return names.map { $0 + "-symbolic" }
       }
@@ -245,6 +263,38 @@
         case "terminal": .terminal
         default: .tools
         }
+    }
+
+    /// What an agent asks, by the symbol the Mac shows (`RequestPresentation.symbolName`).
+    init(request name: String) {
+      self =
+        switch name {
+        case "doc.on.doc": .copy
+        case "hand.raised": .hand
+        case "keyboard": .keyboard
+        case "link": .link
+        case "list.bullet.rectangle": .list
+        case "lock.open": .unlock
+        case "network": .network
+        default: Symbol(tool: name)
+        }
+    }
+
+    /// An option of a question.
+    init(mark: FloatingPanelForm.Button.Mark) {
+      self =
+        mark.allowsMultipleChoices
+        ? (mark.isChosen ? .boxChosen : .box) : (mark.isChosen ? .radioChosen : .radio)
+    }
+
+    /// A button of the floating panel's header; the others have words.
+    init?(_ action: FloatingPanelForm.Action) {
+      switch action {
+      case .previous: self = .previous
+      case .next: self = .next
+      case .fold: self = .fold
+      default: return nil
+      }
     }
 
     /// A column of the sidebar.

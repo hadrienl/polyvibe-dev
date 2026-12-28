@@ -26,10 +26,32 @@ public struct FloatingPanelForm: Equatable {
   }
 
   public struct Button: Equatable {
+    /// How much it stands out.
+    public enum Role: Equatable {
+      /// The first answer, what is there to be pressed.
+      case main
+      case plain
+      /// Beside the answers.
+      case quiet
+    }
+
+    /// An option of a question: chosen or not, one of them or several.
+    public struct Mark: Equatable {
+      public let isChosen: Bool
+      public let allowsMultipleChoices: Bool
+
+      public init(isChosen: Bool, allowsMultipleChoices: Bool) {
+        self.isChosen = isChosen
+        self.allowsMultipleChoices = allowsMultipleChoices
+      }
+    }
+
     public let title: String
     public let help: String?
     public let action: Action
     public var isEnabled = true
+    public var role = Role.plain
+    public var mark: Mark?
   }
 
   /// A line or a button, in the order they are read.
@@ -38,12 +60,53 @@ public struct FloatingPanelForm: Equatable {
     case button(Button)
   }
 
+  /// A line, or the buttons that share one.
+  public enum Row: Equatable {
+    case line(Line)
+    case buttons([Button])
+  }
+
   /// The request the buttons answer; `nil` when none waits.
   public let request: AgentRequestID?
-  /// "2 / 3", the previous one and the next, and the fold.
+  /// The previous one, the next, and the fold: icons, by their action. Folded, the one that says
+  /// how many wait.
   public let header: [Button]
   public let position: String?
   public let elements: [Element]
+
+  /// Whose request it is, which shares the header's line.
+  public var headline: String? {
+    guard case .line(let line) = elements.first, line.style == .title else { return nil }
+    return line.text
+  }
+
+  /// What is under the header. The answers share a line while their titles are short.
+  public var rows: [Row] {
+    var rows: [Row] = []
+    var answers: [Button] = []
+    func flush() {
+      let letters = answers.reduce(0) { $0 + $1.title.count }
+      if answers.count <= 3, letters <= 30 {
+        if !answers.isEmpty { rows.append(.buttons(answers)) }
+      } else {
+        rows += answers.map { .buttons([$0]) }
+      }
+      answers = []
+    }
+    for element in headline == nil ? elements[...] : elements.dropFirst() {
+      if case .button(let button) = element, case .answer = button.action {
+        answers.append(button)
+        continue
+      }
+      flush()
+      switch element {
+      case .line(let line): rows.append(.line(line))
+      case .button(let button): rows.append(.buttons([button]))
+      }
+    }
+    flush()
+    return rows
+  }
 
   @MainActor
   public init(_ requests: RequestPalettePresentation, panel: FloatingRequestPanelModel) {
@@ -75,13 +138,15 @@ public struct FloatingPanelForm: Equatable {
     if count > 1, let place {
       header += [
         Button(
-          title: "‹", help: RequestWording.previous, action: .previous,
+          title: RequestWording.previous, help: RequestWording.previous, action: .previous,
           isEnabled: place.index > 1),
         Button(
-          title: "›", help: RequestWording.next, action: .next, isEnabled: place.index < count),
+          title: RequestWording.next, help: RequestWording.next, action: .next,
+          isEnabled: place.index < count),
       ]
     }
-    self.header = header + [Button(title: "–", help: RequestWording.fold, action: .fold)]
+    self.header =
+      header + [Button(title: RequestWording.fold, help: RequestWording.fold, action: .fold)]
     elements = Self.elements(of: card, outcome: requests.outcome?.text)
   }
 
@@ -98,19 +163,20 @@ public struct FloatingPanelForm: Equatable {
     for question in card.questions {
       elements += line(question.header, .caption) + line(question.text, .body)
       elements += question.options.map { option in
-        let mark =
-          question.allowsMultipleChoices
-          ? (option.isChosen ? "☑ " : "☐ ") : (option.isChosen ? "● " : "○ ")
-        return .button(
+        .button(
           Button(
-            title: mark + option.label, help: option.detail,
+            title: option.label, help: option.detail,
             action: .choose(option: option.id, question: question.id),
-            isEnabled: question.canChoose && !card.isSending))
+            isEnabled: question.canChoose && !card.isSending, role: .quiet,
+            mark: Button.Mark(
+              isChosen: option.isChosen, allowsMultipleChoices: question.allowsMultipleChoices)))
       }
     }
     if let title = card.sendTitle {
       elements.append(
-        .button(Button(title: title, help: nil, action: .sendAnswers, isEnabled: card.canSend)))
+        .button(
+          Button(
+            title: title, help: nil, action: .sendAnswers, isEnabled: card.canSend, role: .main)))
     }
     if let link = card.link {
       elements += line(link.host, .caption)
@@ -118,13 +184,14 @@ public struct FloatingPanelForm: Equatable {
         .button(Button(title: link.title, help: nil, action: .openLink(link.url))))
     }
     elements += line(card.reason, .caption)
-    elements += card.answers.map {
+    elements += card.answers.enumerated().map { index, answer in
       .button(
         Button(
-          title: $0.title, help: $0.help, action: .answer($0.answer), isEnabled: !card.isSending))
+          title: answer.title, help: answer.help, action: .answer(answer.answer),
+          isEnabled: !card.isSending, role: index == 0 ? .main : .plain))
     }
     elements.append(
-      .button(Button(title: card.openTitle, help: nil, action: .openSession)))
+      .button(Button(title: card.openTitle, help: nil, action: .openSession, role: .quiet)))
     return elements + line(outcome, .caption)
   }
 

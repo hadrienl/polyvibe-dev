@@ -63,7 +63,17 @@ void *polyvibe_question_show(void *window, const char *title, const char *messag
                    scroll);
   } else if (message && *message) {
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", message);
+    // Under a title in the middle, its lines are too.
+    GtkWidget *area = gtk_message_dialog_get_message_area(GTK_MESSAGE_DIALOG(dialog));
+    for (GtkWidget *line = gtk_widget_get_first_child(area); line;
+         line = gtk_widget_get_next_sibling(line)) {
+      if (!GTK_IS_LABEL(line)) continue;
+      gtk_label_set_justify(GTK_LABEL(line), GTK_JUSTIFY_CENTER);
+      gtk_label_set_xalign(GTK_LABEL(line), 0.5);
+    }
   }
+  // Its title is not to touch the bar over it.
+  gtk_widget_set_margin_top(gtk_dialog_get_content_area(GTK_DIALOG(dialog)), 12);
   if (check) {
     question->check = gtk_check_button_new_with_label(check);
     gtk_widget_set_halign(question->check, GTK_ALIGN_CENTER);
@@ -76,7 +86,33 @@ void *polyvibe_question_show(void *window, const char *title, const char *messag
   }
   gtk_dialog_set_default_response(GTK_DIALOG(dialog), default_answer);
   GtkWidget *focused = gtk_dialog_get_widget_for_response(GTK_DIALOG(dialog), default_answer);
-  if (focused) gtk_widget_grab_focus(focused);
+  if (focused) {
+    gtk_widget_grab_focus(focused);
+    // GNOME colours the answer it proposes, never the one that leaves.
+    if (default_answer != cancel_answer) gtk_widget_add_css_class(focused, "suggested-action");
+    // GTK's own theme lays the answers edge to edge, with lines between them which the
+    // application's sheet takes away: they touched each other and the window.
+    GtkWidget *area = gtk_widget_get_parent(focused);
+    if (GTK_IS_BOX(area)) {
+      gtk_box_set_spacing(GTK_BOX(area), 12);
+      gtk_widget_set_margin_top(area, 12);
+      gtk_widget_set_margin_bottom(area, 24);
+      gtk_widget_set_margin_start(area, 24);
+      gtk_widget_set_margin_end(area, 24);
+      // Too long for one line, they are one under the other, as GNOME's own dialogs lay them: the
+      // answer it proposes first, the one that leaves last.
+      int natural = 0;
+      gtk_widget_measure(area, GTK_ORIENTATION_HORIZONTAL, -1, NULL, &natural, NULL, NULL);
+      if (natural > 720) {
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(area), GTK_ORIENTATION_VERTICAL);
+        for (GtkWidget *last = NULL, *next = gtk_widget_get_last_child(area);
+             next && next != last; next = gtk_widget_get_last_child(area)) {
+          gtk_box_reorder_child_after(GTK_BOX(area), next, last);
+          last = next;
+        }
+      }
+    }
+  }
   g_object_set_data_full(G_OBJECT(dialog), "polyvibe-question", question, question_free);
   g_signal_connect(dialog, "response", G_CALLBACK(on_response), question);
   gtk_window_present(GTK_WINDOW(dialog));

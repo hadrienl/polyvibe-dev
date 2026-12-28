@@ -241,8 +241,7 @@
         SymbolView(.sessions, size: 48, tone: .secondary)
         if state == .firstSession {
           Text(CreationWording.noSessionTitle).font(.ui(.title2))
-          Text(CreationWording.noSessionMessage).foregroundColor(.secondaryText)
-            .multilineTextAlignment(.center)
+          Text(CreationWording.noSessionMessage).centred().foregroundColor(.secondaryText)
         }
         SymbolButton(CreationWording.newSession, symbol: .add, look: .accent) {
           model.beginNewSession()

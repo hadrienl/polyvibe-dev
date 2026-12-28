@@ -117,7 +117,9 @@
         [weak self] waiting in
         guard let self else { return }
         let hasNew = !waiting.isSubset(of: self.requestsSeen)
-        self.requestsSeen = waiting
+        // One seen in the palette, then in its conversation, is not new when it goes back there.
+        let all = self.model.floatingPanel.map { Set($0.requests.map(\.id)) } ?? waiting
+        self.requestsSeen = self.requestsSeen.union(waiting).intersection(all)
         if hasNew, !self.model.layout.columns.isSidebarVisible {
           self.model.layout.setSidebarVisible(true)
         }

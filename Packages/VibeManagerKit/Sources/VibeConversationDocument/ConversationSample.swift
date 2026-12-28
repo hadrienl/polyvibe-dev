@@ -6,7 +6,7 @@ import VibePresentation
 /// A long conversation made up for the interface proof and the tests (#495): every kind of block
 /// the view writes, in turn — questions, answers in Markdown with headings, lists, a table and
 /// code, a diff, commands with their output, reasoning, a sub-agent — so that a page of it shows
-/// what a real one shows. It is never shown to a user.
+/// what a real one shows. A user is only shown `preview`.
 public enum ConversationSample {
   /// `count` entries, the last one an answer.
   public static func entries(count: Int) -> [ConversationEntry] {
@@ -20,6 +20,27 @@ public enum ConversationSample {
   public static func model(count: Int, of session: SessionID = SessionID()) -> ConversationModel {
     let model = ConversationModel(sessionID: session, measureUnits: { _ in [] })
     var snapshot = ConversationSnapshot(entries: entries(count: count), availability: .available)
+    snapshot.revision = 1
+    model.apply(snapshot)
+    return model
+  }
+
+  /// What the settings show the themes on: the Mac's own preview, in the words given.
+  @MainActor
+  public static func preview(prompt: String, answer: String) -> ConversationModel {
+    let tests = ToolCall(
+      callID: "tests", kind: .shell, state: .failed(exitCode: 1),
+      parameters: [ToolParameter(.command, "swift test")],
+      facts: ToolFacts(exitCode: 1, tests: TestOutcome(total: 9, failed: 1)))
+    let entries = [
+      ConversationEntry(id: "prompt", content: .userPrompt(prompt, attachments: [])),
+      ConversationEntry(id: "tests", content: .tool(tests)),
+      ConversationEntry(id: "answer", content: .agentText(answer)),
+      ConversationEntry(
+        id: "code", content: .agentText("```swift\nlet id = identifier(of: file) // inode\n```")),
+    ]
+    let model = ConversationModel(sessionID: SessionID(), measureUnits: { _ in [] })
+    var snapshot = ConversationSnapshot(entries: entries, availability: .available)
     snapshot.revision = 1
     model.apply(snapshot)
     return model

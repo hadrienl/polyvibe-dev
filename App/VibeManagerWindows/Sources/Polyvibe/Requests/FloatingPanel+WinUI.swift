@@ -7,6 +7,7 @@
   import WinAppSDK
   import WinSDK
   import WinUI
+  import WinUIBackend
   import WindowsFoundation
 
   /// Whether a window of this process is the system's foreground one, the floating panel's left
@@ -72,19 +73,14 @@
     private static let avatarWidth = 96.0
     private static let width = 360.0 + avatarWidth
     private static let height = 340.0
+    private static let most = 520.0
     private static let foldedWidth = 300.0
     private static let foldedHeight = 150.0
 
     init(title: String) {
       window.title = title
-      if let resources = Application.current?.resources,
-        resources.hasKey("ApplicationPageBackgroundThemeBrush"),
-        let brush = resources.lookup("ApplicationPageBackgroundThemeBrush") as? WinUI.Brush
-      {
-        page.background = brush
-      }
-      content.spacing = 6
-      content.padding = WinUI.Thickness(left: 12, top: 12, right: 12, bottom: 12)
+      content.spacing = 10
+      content.padding = WinUI.Thickness(left: 16, top: 8, right: 16, bottom: 16)
       scroller.content = content
       page.children.append(scroller)
       avatar.content = picture
@@ -106,6 +102,11 @@
       }
       page.children.append(avatar)
       window.content = page
+      dress()
+      // Its text follows the scheme by itself: so do what is behind it, and its icons.
+      page.actualThemeChanged.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.redraw() }
+      }
       if let presenter = window.appWindow.presenter as? WinAppSDK.OverlappedPresenter {
         presenter.isMaximizable = false
         presenter.isMinimizable = false
@@ -124,6 +125,17 @@
           self?.onClosed?()
         }
       }
+    }
+
+    private func dress() {
+      NativeLook.dressSmall(window, isDark: page.actualTheme == .dark)
+    }
+
+    private func redraw() {
+      dress()
+      guard let form = shown else { return }
+      shown = nil
+      update(form)
     }
 
     var isOnScreen: Bool {
@@ -154,6 +166,7 @@
     func show() {
       guard let handle = window.getHWND(), !IsWindowVisible(handle) else { return }
       place(handle)
+      dress()
       try? window.appWindow.show(false)
       // HWND_TOPMOST, a cast in C that Swift does not import.
       SetWindowPos(
@@ -217,6 +230,26 @@
         size = unfolded
         self.unfolded = nil
       }
+      resize(handle, from: frame, to: size)
+    }
+
+    /// Taller when what it says does not fit, up to a height that leaves the screen to the others;
+    /// never smaller by itself: the user may have chosen its size.
+    private func grow() {
+      guard isPlaced, unfolded == nil, let handle = window.getHWND() else { return }
+      try? scroller.updateLayout()
+      let missing = scroller.extentHeight - scroller.viewportHeight
+      var frame = RECT()
+      guard missing > 1, scroller.viewportHeight > 0, GetWindowRect(handle, &frame) else { return }
+      let scale = max(Double(GetDpiForWindow(handle)) / Double(USER_DEFAULT_SCREEN_DPI), 1)
+      let height = frame.bottom - frame.top
+      let wanted = min(height + Int32((missing * scale).rounded(.up)), Int32(Self.most * scale))
+      guard wanted > height else { return }
+      resize(handle, from: frame, to: (frame.right - frame.left, wanted))
+    }
+
+    /// Its bottom right corner stays where it is.
+    private func resize(_ handle: HWND, from frame: RECT, to size: (width: Int32, height: Int32)) {
       var (left, top) = (frame.right - size.width, frame.bottom - size.height)
       // Whole on its screen, its title bar first: folded, it may have been moved to an edge.
       var monitor = MONITORINFO()
@@ -235,40 +268,96 @@
       fold(form.elements.isEmpty)
       firstAnswer = nil
       content.children.clear()
-      if !form.header.isEmpty {
-        let row = WinUI.StackPanel()
-        row.orientation = .horizontal
-        row.spacing = 6
-        for button in form.header { row.children.append(make(button, for: form.request)) }
-        if let position = form.position {
-          let label = WinUI.TextBlock()
-          label.text = position
-          label.verticalAlignment = .center
-          row.children.append(label)
-        }
-        content.children.append(row)
-      }
-      for element in form.elements {
-        switch element {
+      if let header = header(of: form) { content.children.append(header) }
+      for row in form.rows {
+        switch row {
         case .line(let line): content.children.append(make(line))
-        case .button(let button): content.children.append(make(button, for: form.request))
+        case .buttons(let buttons) where buttons.count == 1:
+          content.children.append(make(buttons[0], for: form.request))
+        case .buttons(let buttons):
+          let line = WinUI.StackPanel()
+          line.orientation = .horizontal
+          line.spacing = 8
+          for button in buttons { line.children.append(make(button, for: form.request)) }
+          content.children.append(line)
         }
       }
+      // Once its buttons are drawn: before, they are measured without their margins.
+      NativeHooks.afterIdle { [weak self] in self?.grow() }
     }
 
-    private func make(_ line: FloatingPanelForm.Line) -> WinUI.TextBlock {
+    /// Whose request it is on the left; its place among the others and the icons on the right.
+    private func header(of form: FloatingPanelForm) -> WinUI.Grid? {
+      guard !form.header.isEmpty else { return nil }
+      let grid = WinUI.Grid()
+      grid.minHeight = Double(Look.toolButton)
+      for isFlexible in [true, false] {
+        let column = WinUI.ColumnDefinition()
+        column.width = WinUI.GridLength(value: 1, gridUnitType: isFlexible ? .star : .auto)
+        grid.columnDefinitions.append(column)
+      }
+      let icons = WinUI.StackPanel()
+      icons.orientation = .horizontal
+      icons.spacing = 2
+      if let headline = form.headline {
+        let title = WinUI.TextBlock()
+        title.text = headline
+        title.fontSize = 16
+        title.fontWeight = UWP.FontWeight(weight: 600)
+        title.textTrimming = .characterEllipsis
+        title.verticalAlignment = .center
+        grid.children.append(title)
+      }
+      if let position = form.position {
+        let label = WinUI.TextBlock()
+        label.text = position
+        label.fontSize = 12
+        label.opacity = Self.captionOpacity
+        label.verticalAlignment = .center
+        label.margin = WinUI.Thickness(left: 8, top: 0, right: 6, bottom: 0)
+        icons.children.append(label)
+      }
+      for button in form.header {
+        let view = make(button, for: form.request)
+        if Symbol(button.action) == nil {
+          view.horizontalAlignment = .left
+          grid.children.append(view)
+        } else {
+          icons.children.append(view)
+        }
+      }
+      WinUI.Grid.setColumn(icons, 1)
+      grid.children.append(icons)
+      return grid
+    }
+
+    private static var captionOpacity: Double {
+      DesktopDisplay.shared.increasedContrast ? 1 : 0.7
+    }
+
+    private func make(_ line: FloatingPanelForm.Line) -> WinUI.FrameworkElement {
       let label = WinUI.TextBlock()
       label.text = line.text
       label.textWrapping = .wrap
       switch line.style {
-      case .title: label.fontSize = 16
-      case .heading, .body: label.fontSize = 14
+      case .title, .heading:
+        label.fontSize = 14
+        label.fontWeight = UWP.FontWeight(weight: 600)
+      case .body: label.fontSize = 14
       case .code:
         label.fontSize = 13
         label.fontFamily = WinUI.FontFamily("Consolas")
+        let box = WinUI.Border()
+        box.background = WinUI.SolidColorBrush(
+          NativeLook.ink(16, isDark: page.actualTheme == .dark))
+        box.cornerRadius = WinUI.CornerRadius(
+          topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4)
+        box.padding = WinUI.Thickness(left: 10, top: 8, right: 10, bottom: 8)
+        box.child = label
+        return box
       case .caption:
         label.fontSize = 12
-        label.opacity = DesktopDisplay.shared.increasedContrast ? 1 : 0.7
+        label.opacity = Self.captionOpacity
       }
       return label
     }
@@ -277,23 +366,84 @@
       _ button: FloatingPanelForm.Button, for request: AgentRequestID?
     ) -> WinUI.Button {
       let view = WinUI.Button()
-      // Wrapped: an option can be a sentence.
-      let title = WinUI.TextBlock()
-      title.text = button.title
-      title.textWrapping = .wrap
-      view.content = title
+      let isIcon = Symbol(button.action) != nil
+      if let symbol = Symbol(button.action) {
+        view.content = NativeLook.glyph(symbol, size: 12)
+        view.width = Double(Look.toolButton)
+        view.height = Double(Look.toolButton)
+        view.padding = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        NativeLook.makeBare(view)
+      } else {
+        // Wrapped: an option can be a sentence.
+        let title = WinUI.TextBlock()
+        title.text = button.title
+        title.textWrapping = .wrap
+        if let mark = button.mark {
+          view.content = option(title, mark: mark, detail: button.help)
+          view.horizontalAlignment = .stretch
+          view.horizontalContentAlignment = .stretch
+        } else {
+          view.content = title
+        }
+        switch button.role {
+        case .main:
+          // A contrast theme has its own colours for each button.
+          if !DesktopDisplay.shared.increasedContrast { NativeLook.apply(.accent, to: view) }
+        case .plain: break
+        case .quiet:
+          NativeLook.makeSubtle(view)
+          // Its words under the others', its face around them.
+          view.margin = WinUI.Thickness(
+            left: -Double(Look.buttonInset), top: 0, right: 0, bottom: 0)
+        }
+      }
       view.isEnabled = button.isEnabled
-      if let help = button.help {
+      if let help = button.help, button.mark == nil {
         WinUI.ToolTipService.setToolTip(view, help)
       }
       NativeAccessibility.setLabel(
-        button.title.count == 1 ? button.help ?? button.title : button.title, of: view)
+        button.mark.map { mark in
+          SpokenState.selected(
+            [button.title, button.help].compactMap { $0 }.joined(separator: ", "), mark.isChosen)
+        } ?? (isIcon ? button.help ?? button.title : button.title), of: view)
       let action = button.action
       if case .answer = action, firstAnswer == nil { firstAnswer = view }
       view.click.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.onAction?(action, request) }
       }
       return view
+    }
+
+    /// An option of a question: its mark, its words, and what is said of it under them.
+    private func option(
+      _ title: WinUI.TextBlock, mark: FloatingPanelForm.Button.Mark, detail: String?
+    ) -> WinUI.Grid {
+      let grid = WinUI.Grid()
+      grid.columnSpacing = 10
+      for isFlexible in [false, true] {
+        let column = WinUI.ColumnDefinition()
+        column.width = WinUI.GridLength(value: 1, gridUnitType: isFlexible ? .star : .auto)
+        grid.columnDefinitions.append(column)
+      }
+      let glyph = NativeLook.glyph(Symbol(mark: mark))
+      glyph.foreground = WinUI.SolidColorBrush(
+        NativeLook.color(
+          mark.isChosen ? .accent : .secondary, isDark: page.actualTheme == .dark))
+      grid.children.append(glyph)
+      let words = WinUI.StackPanel()
+      words.spacing = 2
+      words.children.append(title)
+      if let detail {
+        let label = WinUI.TextBlock()
+        label.text = detail
+        label.textWrapping = .wrap
+        label.fontSize = 12
+        label.opacity = Self.captionOpacity
+        words.children.append(label)
+      }
+      WinUI.Grid.setColumn(words, 1)
+      grid.children.append(words)
+      return grid
     }
   }
 #endif
