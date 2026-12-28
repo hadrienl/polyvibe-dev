@@ -35,8 +35,9 @@ def run(proof):
                 continue
         return found
 
-    def told(action, state, count):
-        """What Orca is given: the row's label, the button's, and the rows left in the list."""
+    def told(action, state, count, below=0):
+        """What Orca is given: the row's label, the button's, and the rows left in the list, of which
+        `below` can be under its edge."""
         said = rows = None
         deadline = time.time() + 60
         while time.time() < deadline:
@@ -44,7 +45,8 @@ def run(proof):
             rows = [name for name in rows if name.startswith(("Session ", "Added ", "Asker"))]
             said = [n.get_name() for n in elements("push button") + elements("button")]
             first = next((name for name in rows if name.startswith("Session 1,")), "")
-            if action in said and first.endswith(", " + state) and len(rows) == count:
+            if action in said and first.endswith(", " + state) \
+                    and count - below <= len(rows) <= count and len(set(rows)) == len(rows):
                 print(f"OK: a screen reader is given “{first}” and “{action}”", flush=True)
                 return
             time.sleep(0.3)
@@ -151,7 +153,8 @@ def run(proof):
         "the children created meanwhile are all there",
         lambda r: len(names(r)) == 4 + added and len(set(names(r))) == 4 + added
         and coordinator(r)["children"].startswith(f"{2 + added} "), 60)
-    told("Hide Children", "Expanded", 4 + added)
+    # The last row, Session 4, does not fit under them.
+    told("Hide Children", "Expanded", 4 + added, below=1)
     time.sleep(1)
     proof.shot("added")
 

@@ -30,8 +30,9 @@ function Find-Named([string] $Type, [string] $Pattern) {
   Save-Screen 'failed'
   throw "FAILED: no $Type named $Pattern"
 }
-# What Narrator is given: the row's label, the button's, and the rows left in the list.
-function Assert-Told([string] $Action, [string] $State, [int] $Count) {
+# What Narrator is given: the row's label, the button's, and the rows left in the list, of which
+# `$Below` can be under its edge.
+function Assert-Told([string] $Action, [string] $State, [int] $Count, [int] $Below = 0) {
   $deadline = (Get-Date).AddSeconds(15)
   $rows = @(); $buttons = @()
   while ((Get-Date) -lt $deadline) {
@@ -39,7 +40,9 @@ function Assert-Told([string] $Action, [string] $State, [int] $Count) {
       $rows = @(Find-Elements 'ListItem' | ForEach-Object { $_.Current.Name } | Where-Object { $_ -cmatch '^(Session |Added |Asker)' })
       $buttons = @(Find-Elements 'Button' | ForEach-Object { $_.Current.Name })
       $first = @($rows | Where-Object { $_ -clike 'Session 1,*' })[0]
-      if ($buttons -ccontains $Action -and $first -clike "*, $State" -and $rows.Count -eq $Count) {
+      if ($buttons -ccontains $Action -and $first -clike "*, $State" -and
+        $rows.Count -le $Count -and $rows.Count -ge $Count - $Below -and
+        @($rows | Sort-Object -Unique).Count -eq $rows.Count) {
         Write-Host "OK: a screen reader is given '$first' and '$Action'"
         return
       }
@@ -160,7 +163,8 @@ function Test-Children {
       $r.sidebar[0].children.StartsWith("$(2 + $added) ") } 60
   Start-Sleep -Seconds 1
   Save-Screen 'added'
-  Assert-Told 'Hide Children' 'Expanded' (4 + $added)
+  # The last row, Session 4, does not fit under them.
+  Assert-Told 'Hide Children' 'Expanded' (4 + $added) 1
 
   # One that waits for the user, under a folded coordinator.
   Send '{LEFT}'
