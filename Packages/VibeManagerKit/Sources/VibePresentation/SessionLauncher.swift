@@ -522,8 +522,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
         case .notTaken:
           // Typed: the next instance is not to type it again.
           firstMessageFiles.forget(id, in: firstMessageStore)
-          return await sendLeftFirstMessage(
-            message, typedAs: text, into: id, once: terminal, until: deadline)
+          return await sendLeftFirstMessage(message, into: id, once: terminal, until: deadline)
         case .leftInInput:
           // In the agent's prompt, for the user to send; or gone with the agent it was typed into.
           noteFirstMessageLeft(id)
@@ -541,32 +540,38 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   }
 
   /// Gives Return again to a first message the agent did not take, or a dialog of its start kept
-  /// from being sent. One the dialog took the keys of is handed to `messageNotTyped`, the prompt
-  /// empty and the agent at rest: at work, it was sent by the user. Whether it is over, as
-  /// `typeFirstMessage` says.
+  /// from being sent. Once its prompt has shown it, one gone from there was sent, or taken away, by
+  /// the user. One it never showed went into the dialog: it is handed to `messageNotTyped`. Whether
+  /// it is over, as `typeFirstMessage` says.
   private func sendLeftFirstMessage(
-    _ message: String, typedAs text: String, into id: SessionID,
-    once terminal: any TerminalSession, until deadline: ContinuousClock.Instant
+    _ message: String, into id: SessionID, once terminal: any TerminalSession,
+    until deadline: ContinuousClock.Instant
   ) async -> Bool {
     let state = typingState
+    // With no dialog there, it is the prompt that kept it.
+    var wasShown = true
+    if let screen = await screen(of: id) { wasShown = await !showsDialog(screen, of: id) }
     var wasGone = false
     while ContinuousClock.now < deadline, !Task.isCancelled,
       pane(for: id)?.session === terminal, pane(for: id)?.status == .running
     {
-      if case .working = state?(id) ?? .atRest { return true }
-      if case .atRest = state?(id) ?? .atRest, !hasRecentKeyboardInput(id) {
-        let release = await claimTyping?(id)
-        let outcome = await submitLeftMessage(text, into: id) { state?(id) ?? .atRest }
-        release?()
-        switch outcome {
-        case .sent: return true
+      if let format = await agentInput(of: id)?.format, let screen = await screen(of: id) {
+        switch Self.leftMessage(message, on: screen, format: format) {
+        case .none, .sent:
+          wasShown = true
+          wasGone = false
+          if case .atRest = state?(id) ?? .atRest, !hasRecentKeyboardInput(id) {
+            let release = await claimTyping?(id)
+            let outcome = await submitLeftMessage(message, into: id) { state?(id) ?? .atRest }
+            release?()
+            if outcome == .sent { return true }
+          }
         case .gone where wasGone:
-          // Seen twice, for an agent the user just sent it to to be known at work.
+          // Seen twice: a prompt may be read as it is drawn again.
+          if wasShown { return true }
+          // What it holds may be the message, drawn otherwise: "[Pasted text]".
           if await showsEmptyPrompt(of: id) {
-            diagnostics.record(
-              .session, .notice, "session.firstMessageNotTyped",
-              ["session": diagnostics.pseudonym(id)])
-            messageNotTyped?(id, message)
+            handBackFirstMessage(message, of: id)
           } else {
             noteFirstMessageLeft(id)
           }
@@ -578,8 +583,19 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       try? await Task.sleep(for: .milliseconds(500))
     }
     guard !Task.isCancelled else { return false }
-    noteFirstMessageLeft(id)
+    if !wasShown, pane(for: id)?.session === terminal, pane(for: id)?.status == .running {
+      handBackFirstMessage(message, of: id)
+    } else {
+      noteFirstMessageLeft(id)
+    }
     return true
+  }
+
+  /// Gives a first message not typed to the user, as a draft.
+  private func handBackFirstMessage(_ message: String, of id: SessionID) {
+    diagnostics.record(
+      .session, .notice, "session.firstMessageNotTyped", ["session": diagnostics.pseudonym(id)])
+    messageNotTyped?(id, message)
   }
 
   private func noteFirstMessageLeft(_ id: SessionID) {

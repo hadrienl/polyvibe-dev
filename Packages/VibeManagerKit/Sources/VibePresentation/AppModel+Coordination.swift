@@ -377,7 +377,10 @@ extension AppModel {
     guard let launcher, await submitLeftCoordinationMessage(in: id, launcher: launcher) else {
       // Behind one left in the prompt, the next waits for what that one does.
       let block = await typingBlock(of: id, overQuotaNotice: overQuotaNotice)
-      noteTypingBlock(block == .panel || block == .awaitingUser ? block : nil, for: id)
+      let isDialog = block == .panel || block == .awaitingUser
+      noteTypingBlock(isDialog ? block : nil, for: id)
+      // The text in the prompt is that message, not the user's.
+      if !isDialog { coordination.deferralLogged[id] = nil }
       return .notTyped
     }
     let block = await typingBlock(of: id, overQuotaNotice: overQuotaNotice)
