@@ -13,6 +13,16 @@ struct WaitingDialogRead {
   var sightings = 0
   /// First seen while the user looked at the agent's terminal: they may have opened it.
   var isSeenInTerminal = false
+  /// Where the diagnostics last said the dialog is: once in each place, not at every reading.
+  var recordedPlace: WaitingDialogPlace?
+}
+
+/// Where a dialog nothing reports is left to the user, by name only, for the diagnostics (#915).
+enum WaitingDialogPlace: String, DiagnosticTokenConvertible {
+  /// Said to wait: a card that leads to the terminal.
+  case card
+  /// The user has it before them in the terminal: no card.
+  case terminal
 }
 
 /// The safety net of the requests (#886): a dialog the agent's hooks did not report, or one of a
@@ -80,11 +90,17 @@ extension AppModel {
         read.sightings += 1
       } else {
         read.sightings = 0
+        read.recordedPlace = nil
       }
       // Started again while its screen was read: the next reading begins with the new terminal.
       guard pane(for: id)?.session === terminal else { continue }
       waitingDialogReads[id] = read
       guard reportedActivity(for: id)?.requests.isEmpty ?? true else { continue }
+      if read.sightings >= Self.waitingDialogSightings {
+        // One already said stays so when the user goes to answer it in the terminal.
+        let isLeftToTerminal = waitingDialogs[id] == nil && isTheirs(read, in: id)
+        recordWaitingDialog(at: isLeftToTerminal ? .terminal : .card, of: id)
+      }
       if read.sightings == 0 {
         setWaitingDialog(nil, of: id)
       } else if read.sightings >= Self.waitingDialogSightings, waitingDialogs[id] == nil,
@@ -128,6 +144,20 @@ extension AppModel {
     return presentation(of: session) == .terminal
   }
 
+  /// What the user was told of the dialog, and whether the agent had reported a request kept hidden
+  /// — under its automatic review, or drawn as nothing reported —: never a word of either (#915).
+  private func recordWaitingDialog(at place: WaitingDialogPlace, of id: SessionID) {
+    guard waitingDialogReads[id]?.recordedPlace != place else { return }
+    waitingDialogReads[id]?.recordedPlace = place
+    let hidesRequest = activity(for: id)?.requests.contains(where: \.awaitsPermissionDialog) == true
+    diagnostics.record(
+      .session, .notice, "dialog.unreported",
+      [
+        "session": diagnostics.pseudonym(id), "place": .token(DiagnosticToken(place)),
+        "hiddenRequest": .flag(hidesRequest),
+      ])
+  }
+
   private func forgetWaitingDialog(of id: SessionID) {
     waitingDialogReads[id] = nil
     setWaitingDialog(nil, of: id)
@@ -135,6 +165,10 @@ extension AppModel {
 
   private func setWaitingDialog(_ request: AgentRequest?, of id: SessionID) {
     guard waitingDialogs[id] != request else { return }
+    if request == nil {
+      diagnostics.record(
+        .session, .info, "dialog.unreportedGone", ["session": diagnostics.pseudonym(id)])
+    }
     waitingDialogs[id] = request
     shownActivityChanged(id)
     requestsDidChange()

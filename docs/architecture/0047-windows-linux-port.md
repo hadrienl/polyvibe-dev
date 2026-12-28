@@ -2758,8 +2758,10 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   in a row (`AgentPanelRecognition.waitsForUser`), with no request known, stands as a request answered
   in the terminal only. The sidebar, the notifications and the card follow it as any other. It goes
   with the dialog, or as soon as the hooks report a request. Nothing is typed. A panel
-  that came while the user looked at the agent's terminal is said in the conversation only. The Mac
-  does not run this watch.
+  that came while the user looked at the agent's terminal is said in the conversation only. A request
+  Codex reported and whose dialog is not told to be its own stays hidden, and does not hold this
+  back. The diagnostics keep it (`dialog.unreported`, #915): where the dialog was left, a card or the
+  terminal, and whether a request was hidden, never a word of it. The Mac does not run this watch.
 - **The size a hidden terminal is read at.** An agent whose terminal was never shown was read at
   300 × 120, wider than its pseudoterminal. ConPTY ends a line by filling the last column: read
   wider, `1. Yes` and `2. No` ran into one line, no dialog of the real Codex 0.180 and Claude Code

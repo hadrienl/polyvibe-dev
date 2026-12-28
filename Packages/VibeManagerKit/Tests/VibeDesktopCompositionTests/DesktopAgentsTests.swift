@@ -140,6 +140,15 @@ struct DesktopAgentsTests {
       try Data(content.utf8).write(to: file)
     }
 
+    /// The lines of the diagnostics that say `event`.
+    func logged(_ event: String) -> [String] {
+      let file = root.appendingPathComponent("data/Logs/app.jsonl")
+      return String(
+        decoding: FileManager.default.contents(atPath: file.path) ?? Data(), as: UTF8.self
+      )
+      .split(separator: "\n").filter { $0.contains("\"\(event)\"") }.map(String.init)
+    }
+
     func messages(of agent: String) -> [String] {
       notes("messages", of: agent).compactMap { $0["message"] as? String }
     }
@@ -554,6 +563,33 @@ struct DesktopAgentsTests {
       #expect(key == "\r", "\(agent)")
       await workspace.tearDown()
     }
+  }
+
+  @Test("A dialog that is not the one Codex reported is said, and leads to its terminal (#915)")
+  func hiddenRequest() async throws {
+    let workspace = try Workspace()
+    let model = workspace.model
+    await model.load()
+    let id = try await start("codex", "Hidden", prompt: "reword touch made.txt", in: workspace)
+    #expect(await eventually { model.creationRow == nil && model.selectedSessionID == id })
+    let requests = RequestPalettePresentation(model: model)
+    #expect(await eventually { requests.conversationCard != nil })
+    // Reported, and kept hidden: the card is the screen's, and allows nothing.
+    #expect(model.activity(for: id)?.requests.contains(where: \.awaitsPermissionDialog) == true)
+    let card = try #require(requests.conversationCard)
+    #expect(card.isTerminalOnly && card.answers.isEmpty)
+    #expect(isWaiting(id, in: model))
+    #expect(workspace.notes("keys", of: "codex").isEmpty)
+    #expect(await eventually { !workspace.logged("dialog.unreported").isEmpty })
+    let line = try #require(workspace.logged("dialog.unreported").first)
+    #expect(line.contains("\"card\"") && line.contains("hiddenRequest"))
+    #expect(!line.contains("made.txt") && !line.contains("reworded"))
+    await workspace.environment.launcher.pane(for: id)?.write([0x1B])
+    #expect(await eventually { requests.conversationCard == nil && !isWaiting(id, in: model) })
+    #expect(await eventually { !workspace.logged("dialog.unreportedGone").isEmpty })
+    // Said once, however many times it was read.
+    #expect(workspace.logged("dialog.unreported").count == 1)
+    await workspace.tearDown()
   }
 
   @Test("A menu goes with its agent: started again, the session does not wait (#886)")
