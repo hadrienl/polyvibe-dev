@@ -176,23 +176,23 @@ tr.ComponentAdvice=Bileşeni Microsoft’tan kendiniz yükleyip bu yükleyiciyi 
 uk.ComponentAdvice=Ви можете встановити його самостійно з сайту Microsoft, а потім знову запустити цей інсталятор:%n%1%n%nЖодного файлу Polyvibe не встановлено й не змінено.
 zh_Hans.ComponentAdvice=你可以自行从 Microsoft 安装，然后重新运行此安装程序：%n%1%n%nPolyvibe 的任何文件均未安装或更改。
 zh_Hant.ComponentAdvice=你可以自行從 Microsoft 安裝，然後重新執行此安裝程式：%n%1%n%nPolyvibe 的任何檔案均未安裝或變更。
-en.FileInUse=%1 is in use by another program, an antivirus for example, and cannot be replaced yet.%n%nWait a moment, then try again: it is safe. No file of Polyvibe was installed or changed.
-ar.FileInUse=%1 قيد الاستخدام من قِبل برنامج آخر، كبرنامج مكافحة فيروسات مثلًا، ولا يمكن استبداله الآن.%n%nانتظر لحظة ثم أعد المحاولة: لا خطر في ذلك. لم يُثبَّت أي ملف من Polyvibe ولم يُغيَّر.
-de.FileInUse=%1 wird gerade von einem anderen Programm verwendet, zum Beispiel einem Virenscanner, und kann noch nicht ersetzt werden.%n%nWarte einen Moment und versuche es dann erneut, das ist unbedenklich. Es wurde keine Datei von Polyvibe installiert oder geändert.
-es.FileInUse=Otro programa, por ejemplo un antivirus, está usando %1 y todavía no se puede reemplazar.%n%nEspera un momento y vuelve a intentarlo: no hay ningún riesgo. No se ha instalado ni modificado ningún archivo de Polyvibe.
-fr.FileInUse=%1 est utilisé par un autre programme, un antivirus par exemple, et ne peut pas encore être remplacé.%n%nAttendez un instant, puis réessayez : c’est sans risque. Aucun fichier de Polyvibe n’a été installé ni modifié.
-hi.FileInUse=%1 को कोई दूसरा प्रोग्राम, जैसे एंटीवायरस, इस्तेमाल कर रहा है और उसे अभी बदला नहीं जा सकता।%n%nथोड़ा रुकें, फिर दोबारा कोशिश करें: यह सुरक्षित है। Polyvibe की कोई फ़ाइल न इंस्टॉल हुई, न बदली गई।
-it.FileInUse=%1 è in uso da un altro programma, ad esempio un antivirus, e non può ancora essere sostituito.%n%nAttendi un momento, poi riprova: non c’è alcun rischio. Nessun file di Polyvibe è stato installato o modificato.
-ja.FileInUse=%1はウイルス対策ソフトなど別のプログラムが使用中のため、まだ置き換えられません。%n%n少し待ってから、もう一度お試しください。再試行しても問題ありません。Polyvibeのファイルはインストールも変更もされていません。
-ko.FileInUse=바이러스 백신 등 다른 프로그램이 %1 파일을 사용 중이어서 아직 바꿀 수 없습니다.%n%n잠시 기다린 후 다시 시도하십시오. 다시 시도해도 안전합니다. Polyvibe 파일은 설치되거나 변경되지 않았습니다.
-nl.FileInUse=%1 wordt gebruikt door een ander programma, bijvoorbeeld een virusscanner, en kan nog niet worden vervangen.%n%nWacht even en probeer het dan opnieuw: dat kan geen kwaad. Er is geen bestand van Polyvibe geïnstalleerd of gewijzigd.
-pl.FileInUse=Plik %1 jest używany przez inny program, na przykład antywirusowy, i nie można go jeszcze zastąpić.%n%nZaczekaj chwilę i spróbuj ponownie: to bezpieczne. Żaden plik Polyvibe nie został zainstalowany ani zmieniony.
-pt_BR.FileInUse=%1 está em uso por outro programa, um antivírus por exemplo, e ainda não pode ser substituído.%n%nAguarde um momento e tente novamente: não há risco. Nenhum arquivo do Polyvibe foi instalado ou alterado.
-ru.FileInUse=Файл %1 используется другой программой, например антивирусом, и пока не может быть заменён.%n%nПодождите немного и повторите попытку: это безопасно. Ни один файл Polyvibe не был установлен или изменён.
-tr.FileInUse=%1, virüsten koruma programı gibi başka bir program tarafından kullanılıyor ve henüz değiştirilemiyor.%n%nBiraz bekleyip yeniden deneyin: bunun bir sakıncası yoktur. Polyvibe’ın hiçbir dosyası yüklenmedi veya değiştirilmedi.
-uk.FileInUse=Файл %1 використовує інша програма, наприклад антивірус, і його поки не можна замінити.%n%nЗачекайте трохи й спробуйте ще раз: це безпечно. Жодного файлу Polyvibe не встановлено й не змінено.
-zh_Hans.FileInUse=%1 正被其他程序（例如杀毒软件）使用，暂时无法替换。%n%n请稍候再试：重试是安全的。Polyvibe 的任何文件均未安装或更改。
-zh_Hant.FileInUse=%1 正由其他程式（例如防毒軟體）使用，暫時無法取代。%n%n請稍候再試：重試是安全的。Polyvibe 的任何檔案均未安裝或變更。
+en.FileInUse=%1 is in use by another program, an antivirus for example, and cannot be replaced yet.%n%nWait a moment, then run this installer again: it is safe. No file of Polyvibe was installed or changed.
+ar.FileInUse=%1 قيد الاستخدام من قِبل برنامج آخر، كبرنامج مكافحة فيروسات مثلًا، ولا يمكن استبداله الآن.%n%nانتظر لحظة ثم شغّل هذا المثبّت من جديد: لا خطر في ذلك. لم يُثبَّت أي ملف من Polyvibe ولم يُغيَّر.
+de.FileInUse=%1 wird gerade von einem anderen Programm verwendet, zum Beispiel einem Virenscanner, und kann noch nicht ersetzt werden.%n%nWarte einen Moment und starte dieses Installationsprogramm dann erneut, das ist unbedenklich. Es wurde keine Datei von Polyvibe installiert oder geändert.
+es.FileInUse=Otro programa, por ejemplo un antivirus, está usando %1 y todavía no se puede reemplazar.%n%nEspera un momento y vuelve a ejecutar este instalador: no hay ningún riesgo. No se ha instalado ni modificado ningún archivo de Polyvibe.
+fr.FileInUse=%1 est utilisé par un autre programme, un antivirus par exemple, et ne peut pas encore être remplacé.%n%nAttendez un instant, puis relancez cet installeur : c’est sans risque. Aucun fichier de Polyvibe n’a été installé ni modifié.
+hi.FileInUse=%1 को कोई दूसरा प्रोग्राम, जैसे एंटीवायरस, इस्तेमाल कर रहा है और उसे अभी बदला नहीं जा सकता।%n%nथोड़ा रुकें, फिर यह इंस्टॉलर दोबारा चलाएँ: यह सुरक्षित है। Polyvibe की कोई फ़ाइल न इंस्टॉल हुई, न बदली गई।
+it.FileInUse=%1 è in uso da un altro programma, ad esempio un antivirus, e non può ancora essere sostituito.%n%nAttendi un momento, poi esegui di nuovo questo programma di installazione: non c’è alcun rischio. Nessun file di Polyvibe è stato installato o modificato.
+ja.FileInUse=%1はウイルス対策ソフトなど別のプログラムが使用中のため、まだ置き換えられません。%n%n少し待ってから、このインストーラーをもう一度実行してください。再実行しても問題ありません。Polyvibeのファイルはインストールも変更もされていません。
+ko.FileInUse=바이러스 백신 등 다른 프로그램이 %1 파일을 사용 중이어서 아직 바꿀 수 없습니다.%n%n잠시 기다린 후 이 설치 프로그램을 다시 실행하십시오. 다시 실행해도 안전합니다. Polyvibe 파일은 설치되거나 변경되지 않았습니다.
+nl.FileInUse=%1 wordt gebruikt door een ander programma, bijvoorbeeld een virusscanner, en kan nog niet worden vervangen.%n%nWacht even en start dit installatieprogramma dan opnieuw: dat kan geen kwaad. Er is geen bestand van Polyvibe geïnstalleerd of gewijzigd.
+pl.FileInUse=Plik %1 jest używany przez inny program, na przykład antywirusowy, i nie można go jeszcze zastąpić.%n%nZaczekaj chwilę i ponownie uruchom ten instalator: to bezpieczne. Żaden plik Polyvibe nie został zainstalowany ani zmieniony.
+pt_BR.FileInUse=%1 está em uso por outro programa, um antivírus por exemplo, e ainda não pode ser substituído.%n%nAguarde um momento e execute este instalador novamente: não há risco. Nenhum arquivo do Polyvibe foi instalado ou alterado.
+ru.FileInUse=Файл %1 используется другой программой, например антивирусом, и пока не может быть заменён.%n%nПодождите немного и снова запустите этот установщик: это безопасно. Ни один файл Polyvibe не был установлен или изменён.
+tr.FileInUse=%1, virüsten koruma programı gibi başka bir program tarafından kullanılıyor ve henüz değiştirilemiyor.%n%nBiraz bekleyip bu yükleyiciyi yeniden çalıştırın: bunun bir sakıncası yoktur. Polyvibe’ın hiçbir dosyası yüklenmedi veya değiştirilmedi.
+uk.FileInUse=Файл %1 використовує інша програма, наприклад антивірус, і його поки не можна замінити.%n%nЗачекайте трохи й знову запустіть цей інсталятор: це безпечно. Жодного файлу Polyvibe не встановлено й не змінено.
+zh_Hans.FileInUse=%1 正被其他程序（例如杀毒软件）使用，暂时无法替换。%n%n请稍候，然后重新运行此安装程序：这样做是安全的。Polyvibe 的任何文件均未安装或更改。
+zh_Hant.FileInUse=%1 正由其他程式（例如防毒軟體）使用，暫時無法取代。%n%n請稍候，然後重新執行此安裝程式：這樣做是安全的。Polyvibe 的任何檔案均未安裝或變更。
 en.StopAgents=Polyvibe is still running in the background, with your agents. Uninstalling stops them.%n%nYour sessions and settings are kept. Continue?
 ar.StopAgents=لا يزال Polyvibe يعمل في الخلفية مع وكلائك. ستؤدي إزالة التثبيت إلى إيقافهم.%n%nسيتم الاحتفاظ بجلساتك وإعداداتك. هل تريد المتابعة؟
 de.StopAgents=Polyvibe läuft mit deinen Agenten noch im Hintergrund. Die Deinstallation beendet sie.%n%nDeine Sitzungen und Einstellungen bleiben erhalten. Fortfahren?
@@ -241,12 +241,20 @@ type
 const
   AppRuntime = 0;
   WebView2 = 1;
+  // How long renaming is tried again, in milliseconds: for all the files asked for before the first is
+  // written, for all those renamed as they are replaced, and for all those given their names back.
+  Patience = 10000;
+  ERROR_ACCESS_DENIED = 5;
+  ERROR_SHARING_VIOLATION = 32;
+  ERROR_LOCK_VIOLATION = 33;
 
 var
   DownloadPage: TDownloadWizardPage;
   InstallPage: TOutputProgressWizardPage;
   // The files renamed by this installation, and whether it went to its end.
   SetAsideFiles: TStringList;
+  // What is left of `Patience` for them.
+  SetAsidePatience: Integer;
   IsInstalled: Boolean;
 
 function HasParameter(const Name: String): Boolean;
@@ -465,44 +473,57 @@ end;
 function MoveFileOfWindows(Path, NewPath: String): BOOL;
 external 'MoveFileW@kernel32.dll stdcall setuponly';
 
-// Renamed, tried again for ten seconds: a program that reads the file, as an antivirus does, may hold it
-// for a moment (#925). The log has the file, Windows' error and how long it took.
-function RenamePatiently(const Path, NewPath: String): Boolean;
+// Renames, and gives Windows' error, or 0. A program that reads the file, as an antivirus does, may hold
+// it for a moment (#925): it is tried again while some of `Left` remains. The log has the file, the
+// error and how long it took.
+function RenamePatiently(const Path, NewPath: String; var Left: Integer): Integer;
 var
-  Attempt, Code: Integer;
+  Waited: Integer;
 begin
-  for Attempt := 0 to 40 do
+  Waited := 0;
+  while True do
   begin
-    if Attempt > 0 then Sleep(250);
-    Result := MoveFileOfWindows(Path, NewPath);
-    Code := DLLGetLastError;
-    if Result then
+    if MoveFileOfWindows(Path, NewPath) then
     begin
-      if Attempt > 0 then Log('Let go after ' + IntToStr(Attempt * 250) + ' ms: ' + Path);
+      if Waited > 0 then Log('Let go after ' + IntToStr(Waited) + ' ms: ' + Path);
+      Result := 0;
       Exit;
     end;
-    if Attempt = 0 then
-      Log('Held: ' + Path + ' (' + IntToStr(Code) + ', ' + SysErrorMessage(Code) + ')');
+    Result := DLLGetLastError;
+    if Waited = 0 then
+      Log('Held: ' + Path + ' (' + IntToStr(Result) + ', ' + SysErrorMessage(Result) + ')');
+    if (Left <= 0) or ((Result <> ERROR_ACCESS_DENIED) and (Result <> ERROR_SHARING_VIOLATION)
+      and (Result <> ERROR_LOCK_VIOLATION)) then Break;
+    Sleep(250);
+    Left := Left - 250;
+    Waited := Waited + 250;
   end;
-  Log('Still held after ten seconds: ' + Path + ' (' + IntToStr(Code) + ', ' + SysErrorMessage(Code) + ')');
+  Log('Given up after ' + IntToStr(Waited) + ' ms: ' + Path + ' (' + IntToStr(Result) + ', '
+    + SysErrorMessage(Result) + ')');
 end;
 
-// A program or a library already there that cannot be renamed, or none. Each is given the name it has:
-// Windows asks for the same rights, and nothing changes. Asked before the first file is written, since
-// Inno Setup then only offers to delete it again, which is always refused for a program that runs.
+// A program or a library already there that another program holds, or none. Each is given the name it
+// has: Windows asks for the same rights, and nothing changes. Asked before the first file is written,
+// since Inno Setup then only offers to delete it again, which is always refused for a program that runs.
+// Any other refusal, such as rights that are missing, is left to Inno Setup, which has words for it.
 function HeldFile: String;
 var
   Found: TFindRec;
   Folder, Kind: String;
+  Left, Code: Integer;
 begin
   Result := '';
+  Left := Patience;
   Folder := AddBackslash(ExpandConstant('{app}'));
   if not FindFirst(Folder + '*', Found) then Exit;
   try
     repeat
       Kind := Lowercase(ExtractFileExt(Found.Name));
       if (Found.Attributes and FILE_ATTRIBUTE_DIRECTORY = 0) and ((Kind = '.exe') or (Kind = '.dll')) then
-        if not RenamePatiently(Folder + Found.Name, Folder + Found.Name) then Result := Found.Name;
+      begin
+        Code := RenamePatiently(Folder + Found.Name, Folder + Found.Name, Left);
+        if (Code = ERROR_SHARING_VIOLATION) or (Code = ERROR_LOCK_VIOLATION) then Result := Found.Name;
+      end;
     until (Result <> '') or not FindNext(Found);
   finally
     FindClose(Found);
@@ -604,7 +625,7 @@ begin
     Aside := Path + '.' + IntToStr(Number) + '.replaced';
     Number := Number + 1;
   until not FileExists(Aside);
-  if RenamePatiently(Path, Aside) then
+  if RenamePatiently(Path, Aside, SetAsidePatience) = 0 then
   begin
     if SetAsideFiles = nil then SetAsideFiles := TStringList.Create;
     SetAsideFiles.Add(Path + '=' + Aside);
@@ -615,7 +636,11 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep = ssInstall then RemoveReplaced(ExpandConstant('{app}'));
+  if CurStep = ssInstall then
+  begin
+    SetAsidePatience := Patience;
+    RemoveReplaced(ExpandConstant('{app}'));
+  end;
   if CurStep = ssPostInstall then
   begin
     IsInstalled := True;
@@ -625,16 +650,17 @@ end;
 
 procedure RestoreAside;
 var
-  Index, Middle: Integer;
+  Index, Middle, Left: Integer;
   Line, Path: String;
 begin
   if IsInstalled or (SetAsideFiles = nil) then Exit;
+  Left := Patience;
   for Index := 0 to SetAsideFiles.Count - 1 do
   begin
     Line := SetAsideFiles[Index];
     Middle := Pos('=', Line);
     Path := Copy(Line, 1, Middle - 1);
-    if not FileExists(Path) then RenamePatiently(Copy(Line, Middle + 1, Length(Line)), Path);
+    if not FileExists(Path) then RenamePatiently(Copy(Line, Middle + 1, Length(Line)), Path, Left);
   end;
 end;
 
