@@ -53,6 +53,9 @@
     /// The session selected, as the detail shows it.
     let themePair: ModelMirror<DesktopConversationThemes>
     let selectedSession: ModelMirror<ShellSessionRow?>
+    /// Why there is none to show. Made here, as each mirror: one made in a view reads the model while
+    /// the window is laid out, which has the whole window laid out again at each change (#924).
+    let welcome: ModelMirror<WelcomeState?>
     /// What its composer shows around the text, apart: it changes with what is typed (#890).
     let composer: ModelMirror<ComposerSnapshot?>
     /// The conversation of the session selected, written into its native text view (#495).
@@ -130,6 +133,7 @@
       let sessionStages = SessionStages(model: model)
       self.sessionStages = sessionStages
       stages = ModelMirror { sessionStages.sections }
+      welcome = ModelMirror { WelcomeState(model) }
       sidebarChrome = ModelMirror { SidebarChrome(sidebar) }
       let icons = FileSessionIconStore(
         directory: environment.dataDirectory.appendingPathComponent("Icons"))

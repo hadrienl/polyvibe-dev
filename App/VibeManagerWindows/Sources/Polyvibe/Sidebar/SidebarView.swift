@@ -117,7 +117,7 @@
 
     private var searchBinding: Binding<String> {
       let sidebar = sidebar
-      return Binding(get: { sidebar.searchText }, set: { sidebar.setSearchText($0) })
+      return Binding(get: { sidebar.typedSearchText }, set: { sidebar.setSearchText($0) })
     }
 
     // MARK: - Renaming

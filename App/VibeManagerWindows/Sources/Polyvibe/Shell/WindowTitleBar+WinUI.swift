@@ -29,6 +29,8 @@
     /// The width at which the window was last laid out again to fill it, and whether it is about to.
     private var filledWidth: Double?
     private var isFilling = false
+    /// What the window's buttons were last coloured for.
+    private var dressed: (isDark: Bool, increasedContrast: Bool)?
 
     /// The columns before the part that moves the window, and those after it.
     func arrange(leading: [WinUI.FrameworkElement], trailing: [WinUI.FrameworkElement]) {
@@ -56,6 +58,7 @@
     func attach(to window: NativeWindow) {
       guard self.window !== window else { return }
       self.window = window
+      dressed = nil
       window.extendsContentIntoTitleBar = true
       window.appWindow?.titleBar?.preferredHeightOption = .tall
       try? window.setTitleBar(drag)
@@ -68,6 +71,17 @@
       _ = try? window.dispatcherQueue.tryEnqueue(.low) {
         MainActor.assumeIsolated { Self.layOutAgain(target) }
       }
+    }
+
+    /// After `attach(to:)`. The buttons' colours are given when they change, and not each time the
+    /// window is laid out: that was a tenth of the time it takes (#924).
+    func dress(_ window: NativeWindow, isDark: Bool) {
+      NativeLook.dress(window, isDark: isDark)
+      let contrast = DesktopDisplay.shared.increasedContrast
+      if let dressed, dressed == (isDark, contrast) { return }
+      guard let bar = window.appWindow?.titleBar else { return }
+      NativeLook.dressButtons(bar, isDark: isDark)
+      dressed = (isDark, contrast)
     }
 
     /// The system's title bar leaves its height to the content while SwiftCrossUI lays the window

@@ -101,7 +101,7 @@
         #if os(Windows)
           WindowPlacement.showIcon(on: $0)
           titleBar.attach(to: $0)
-          NativeLook.dress($0, isDark: isDark)
+          titleBar.dress($0, isDark: isDark)
         #else
           _ = isDark
         #endif

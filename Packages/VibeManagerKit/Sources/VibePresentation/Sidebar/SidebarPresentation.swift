@@ -212,7 +212,10 @@ public final class SidebarPresentation {
       archivedTitle: SidebarWording.archived(model.archivedSessions.count))
   }
 
-  public var searchText: String { model.filter.searchText }
+  public var searchText: String { model.searchText }
+  /// The same, for the field it is typed in: SwiftCrossUI reads it while it lays the window out, and
+  /// would lay all of it out again at each letter (#924).
+  public var typedSearchText: String { model.unobservedSearchText }
   public var searchPlaceholder: String { SidebarWording.searchSessions }
   public var listName: String { SidebarWording.sessions }
   public var noArchivedSession: String { SidebarWording.noArchivedSession }
