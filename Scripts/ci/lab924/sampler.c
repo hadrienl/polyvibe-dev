@@ -31,7 +31,7 @@ int main(int n, char **v) {
   // No symbol is looked for while it samples.
   SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_IGNORE_NT_SYMPATH | SYMOPT_FAIL_CRITICAL_ERRORS);
   SymInitialize(process, "C:\\nothing", TRUE);
-  FILE *out = fopen(v[3], "wb"); DWORD modules = GetTickCount();
+  FILE *out = fopen(v[3], "wb"); char path[1000]; snprintf(path, sizeof path, "%s.raw", v[4]); FILE *raw = fopen(path, "wb"); setvbuf(raw, NULL, _IOFBF, 8 << 20); DWORD modules = GetTickCount();
   while (GetFileAttributesA(v[5]) == INVALID_FILE_ATTRIBUTES && WaitForSingleObject(process, 0) == WAIT_TIMEOUT) {
     CONTEXT context = {0}; context.ContextFlags = CONTEXT_FULL; LARGE_INTEGER after;
     if (SuspendThread(thread) == (DWORD)-1) break;
@@ -41,19 +41,32 @@ int main(int n, char **v) {
     ReadProcessMemory(process, (void *)from, copy, size, &held);
     ResumeThread(thread); QueryPerformanceCounter(&after);
     double took = (after.QuadPart - now.QuadPart) * 1000.0 / frequency.QuadPart; if (took > worst) worst = took;
-    STACKFRAME64 frame = {0}; frame.AddrPC.Offset = context.Rip; frame.AddrFrame.Offset = context.Rbp; frame.AddrStack.Offset = context.Rsp;
-    frame.AddrPC.Mode = frame.AddrFrame.Mode = frame.AddrStack.Mode = AddrModeFlat;
-    DWORD64 stack[600]; DWORD depth = 0;
-    while (depth < 600 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, process, thread, &frame, &context, read_memory, SymFunctionTableAccess64, SymGetModuleBase64, NULL) && frame.AddrPC.Offset)
-      stack[depth++] = frame.AddrPC.Offset;
     double at = (double)now.QuadPart / frequency.QuadPart;
-    fwrite(&at, 8, 1, out); fwrite(&depth, 4, 1, out); fwrite(stack, 8, depth, out); samples++;
-    for (DWORD i = 0; i < depth; i++) { if (count == room) { room = room ? room * 2 : 1 << 20; seen = realloc(seen, room * 8); } seen[count++] = stack[i]; }
-    if (count > 1 << 22) { qsort(seen, count, 8, by_value); size_t k = 0; for (size_t i = 0; i < count; i++) if (!k || seen[k - 1] != seen[i]) seen[k++] = seen[i]; count = k; }
+    // The stacks are read once the measure ends: reading one takes longer than the pause it is in.
+    // One that waits where the last one waited is written without its stack.
+    static DWORD64 waited; static int same; DWORD kept = (DWORD)held;
+    if (context.Rip == waited && same) kept = 0;
+    same = context.Rip == waited; waited = context.Rip;
+    fwrite(&at, 8, 1, raw); fwrite(&context, sizeof context, 1, raw); fwrite(&kept, 4, 1, raw); fwrite(copy, 1, kept, raw); samples++;
     if (GetTickCount() - modules > 3000) { SymRefreshModuleList(process); modules = GetTickCount(); }
-    Sleep(3);
+    Sleep(4);
   }
-  fclose(out); printf("%ld samples, suspended %.2f ms at worst\n", samples, worst);
+  fclose(raw); SymRefreshModuleList(process); raw = fopen(path, "rb"); double at; CONTEXT context; DWORD kept; long cut = 0;
+  static DWORD64 stack[6000]; DWORD depth = 0;
+  while (fread(&at, 8, 1, raw) == 1 && fread(&context, sizeof context, 1, raw) == 1 && fread(&kept, 4, 1, raw) == 1) {
+    if (kept) {
+      fread(copy, 1, kept, raw); from = context.Rsp; held = kept; depth = 0;
+      STACKFRAME64 frame = {0}; frame.AddrPC.Offset = context.Rip; frame.AddrFrame.Offset = context.Rbp; frame.AddrStack.Offset = context.Rsp;
+      frame.AddrPC.Mode = frame.AddrFrame.Mode = frame.AddrStack.Mode = AddrModeFlat;
+      while (depth < 6000 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, process, thread, &frame, &context, read_memory, SymFunctionTableAccess64, SymGetModuleBase64, NULL) && frame.AddrPC.Offset)
+        stack[depth++] = frame.AddrPC.Offset;
+      if (depth == 6000) cut++;
+      for (DWORD i = 0; i < depth; i++) { if (count == room) { room = room ? room * 2 : 1 << 20; seen = realloc(seen, room * 8); } seen[count++] = stack[i]; }
+      if (count > 1 << 22) { qsort(seen, count, 8, by_value); size_t k = 0; for (size_t i = 0; i < count; i++) if (!k || seen[k - 1] != seen[i]) seen[k++] = seen[i]; count = k; }
+    }
+    fwrite(&at, 8, 1, out); fwrite(&depth, 4, 1, out); fwrite(stack, 8, depth, out);
+  }
+  fclose(raw); remove(path); fclose(out); printf("%ld cut, ", cut); printf("%ld samples, suspended %.2f ms at worst\n", samples, worst);
   qsort(seen, count, 8, by_value);
   SymCleanup(process);
   SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_UNDNAME);

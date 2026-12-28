@@ -54,12 +54,8 @@ Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyConti
 function Save([string] $Name) {
   $b = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$Output\$Name.png"); $g.Dispose(); $b.Dispose()
 }
-# Where the Settings button is, from a launch of its own: a client of UI Automation costs the window
-# work for as long as it lives.
-$env:VIBE_DATA_DIRECTORY = "$t\probe"; $app = Start-Process $Executable -PassThru
-$spot = pwsh -NoProfile -Command "Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes; Add-Type -Namespace P -Name W -MemberDefinition '[DllImport(`"user32.dll`")] public static extern bool ShowWindow(IntPtr w, int c); [DllImport(`"user32.dll`")] public static extern bool SetProcessDPIAware();'; [void][P.W]::SetProcessDPIAware(); Start-Sleep 9; `$p = Get-Process -Id $($app.Id); [void][P.W]::ShowWindow(`$p.MainWindowHandle, 3); Start-Sleep 2; `$A = [Windows.Automation.AutomationElement]; `$w = `$A::FromHandle(`$p.MainWindowHandle); foreach (`$b in `$w.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition(`$A::NameProperty, 'Settings')))) { `$r = `$b.Current.BoundingRectangle; if (-not `$r.IsEmpty) { '{0} {1}' -f [int](`$r.X + `$r.Width / 2), [int](`$r.Y + `$r.Height / 2); break } }"
-"Settings: $spot"; Save 'probe'; Stop-Process -Id $app.Id -Force; Start-Sleep 2
-$at = if ($spot) { @("$spot".Split(' ') | ForEach-Object { [int]$_ }) }
+# The Settings button, in a window that fills a screen 1920 points wide.
+$at = 1752, 24
 foreach ($count in $Counts) {
   $root = "$t\g$count"; $bin = New-Item -ItemType Directory -Force "$root\bin"; $null = New-Item -ItemType Directory -Force "$root\work"
   & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$bin\codex.exe" "$PSScriptRoot\..\lab905\codex.cs" | Out-Null
@@ -103,7 +99,7 @@ foreach ($count in $Counts) {
   Phase 'type' { [void][G]::SetForegroundWindow($main); [G]::Click(800, 960); Start-Sleep -Milliseconds 300; foreach ($c in 'thequickbrownfox'.ToUpper().ToCharArray()) { [G]::Keys([int]$c); Start-Sleep -Milliseconds 110 }; Start-Sleep -Milliseconds 500 }
   Save "typed-$count"
   Set-Content "$root\stop" x; $marks | Set-Content "$Output\marks-$count.tsv"; $times | Set-Content "$Output\times-$count.txt"; $times; $marks
-  if (-not $sampler.WaitForExit(150000)) { 'sampler too long'; $sampler.Kill() }; Get-Content "$Output\sampler-$count.log"
+  if (-not $sampler.WaitForExit(280000)) { 'sampler too long'; $sampler.Kill() }; Get-Content "$Output\sampler-$count.log"
   Get-Process Polyvibe*, codex -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 2
 }
 exit 0
