@@ -37,8 +37,9 @@
     private static var requests: RequestsButton?
 
     /// The window's own buttons, in its header bar as GNOME's applications have them (#881): the
-    /// sidebar, the requests it hides while it is folded (#922) and what opens a session at the start, every account's quotas (#920), the web view's
-    /// (#918) and the settings beside the main menu.
+    /// sidebar, the requests it hides while it is folded (#922) and what opens a session at the
+    /// start, every account's quotas (#920), the web view's (#918) and the settings beside the main
+    /// menu.
     static func installTools(on window: NativeWindow, shell: Shell) {
       let gtkWindow = UnsafeMutableRawPointer(window.widgetPointer)
         .assumingMemoryBound(to: GtkWindow.self)

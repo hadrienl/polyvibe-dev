@@ -216,7 +216,7 @@ click requestsButtonPoint
 expect "a click shows the palette, and the button goes" "r['sidebarShown'] and r['requestsButton'] == ''"
 sleep 1
 xdotool key Tab space
-expect "the card has the keyboard: Tab then Space answers it" "not r['cards']"
+expect "the card has the keyboard: Tab then Space answers it" "not r['cards'] and r['selected'] == 'Front'"
 
 # The request of the session on screen: in its conversation, answered there (#886).
 ask "ask Front"

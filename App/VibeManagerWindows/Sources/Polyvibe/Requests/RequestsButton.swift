@@ -7,13 +7,15 @@
     import Gtk
   #else
     import UWP
+    import WinSDK
     import WinUI
     import WindowsFoundation
   #endif
 
   /// The button of the requests that wait while the sidebar is folded (#922). The Mac's opens the
   /// palette in a popover; here a press shows the palette where it is, the sidebar unfolded and the
-  /// keyboard on its first card, as Alt+Shift+P does.
+  /// keyboard on its first card, as Alt+Shift+P does. Pressed with a key, it waits for the key to be
+  /// let go: repeated, it would press the card's first button, which may allow a command.
   @MainActor
   final class RequestsButton {
     /// The one in the window, for the interface proof.
@@ -24,6 +26,7 @@
 
     #if os(Linux)
       private let words: WidgetPointer
+      private var isPressed = false
 
       init(model: AppModel) {
         let widget: WidgetPointer = gtk_button_new()
@@ -42,7 +45,30 @@
         GtkSignals.onVoid(UnsafeMutableRawPointer(widget), "clicked") { [weak model] in
           model?.focusRequestPalette()
         }
+        followKeys(of: widget) { [weak model] in model?.focusRequestPalette() }
         watch(model)
+      }
+
+      /// The keys that press a button, taken from GTK's, which presses it before they are let go.
+      private func followKeys(
+        of widget: WidgetPointer, _ press: @escaping @MainActor () -> Void
+      ) {
+        guard let keys = gtk_event_controller_key_new() else { return }
+        // Return, the keypad's Enter, ISO Enter, the space bar and the keypad's.
+        let pressing: Set<UInt32> = [0xFF0D, 0xFF8D, 0xFE34, 0x20, 0xFF80]
+        gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE)
+        GtkSignals.onKey(UnsafeMutableRawPointer(keys), "key-pressed") { [weak self] key, _, _ in
+          guard let self, pressing.contains(key) else { return false }
+          self.isPressed = true
+          return true
+        }
+        GtkSignals.onKey(UnsafeMutableRawPointer(keys), "key-released") { [weak self] key, _, _ in
+          guard let self, self.isPressed, pressing.contains(key) else { return false }
+          self.isPressed = false
+          press()
+          return true
+        }
+        gtk_widget_add_controller(widget, keys)
       }
 
       private func show(_ state: RequestsButtonState) {
@@ -61,17 +87,12 @@
         return gtk_label_get_text(OpaquePointer(words)).map { String(cString: $0) } ?? ""
       }
     #else
-      /// The button without its words but the count, at most three digits, with its margin.
-      static let compactWidth = 72.0
-
       private let native: WinUI.Button
       private let glyph = NativeLook.glyph(.hand)
       private let words = WinUI.TextBlock()
       private var current: RequestsButtonState?
       private var isCompact = false
-      /// The width it takes in the title bar with all its words, none while it is hidden.
-      private(set) var fullWidth = 0.0
-      /// Called when that width changed: the title bar shares its room again.
+      /// Called when its words changed: the title bar shares its room again.
       var resized: @MainActor () -> Void = {}
 
       init(_ native: WinUI.Button, model: AppModel) {
@@ -89,21 +110,32 @@
         native.verticalAlignment = .center
         native.visibility = .collapsed
         native.click.addHandler { [weak model] _, _ in
-          MainActor.assumeIsolated { model?.focusRequestPalette() }
+          MainActor.assumeIsolated { Self.onceKeysAreUp { model?.focusRequestPalette() } }
         }
         watch(model)
       }
 
+      /// WinUI presses a button as Enter goes down.
+      private static func onceKeysAreUp(_ work: @escaping @MainActor () -> Void) {
+        guard GetAsyncKeyState(VK_RETURN) < 0 || GetAsyncKeyState(VK_SPACE) < 0 else {
+          work()
+          return
+        }
+        NativeHooks.afterDelay(seconds: 0.05) { onceKeysAreUp(work) }
+      }
+
       var isShown: Bool { current?.isShown ?? false }
+
+      /// The widths it takes in the title bar with all its words, and with its count alone. Measured
+      /// when asked: the size of the system's text may have changed.
+      var fullWidth: Double { Self.width(of: current?.title ?? "") }
+      var compactWidth: Double { Self.width(of: String(current?.count ?? 0)) }
 
       private func show(_ state: RequestsButtonState) {
         current = state
         if state.isShown {
           NativeAccessibility.setLabel(state.title, of: native)
           WinUI.ToolTipService.setToolTip(native, state.title)
-          fullWidth = Self.width(of: state.title) + 46
-        } else {
-          fullWidth = 0
         }
         write()
         native.visibility = state.isShown ? .visible : .collapsed
@@ -122,12 +154,12 @@
         words.text = isCompact ? String(current.count) : current.title
       }
 
-      /// The words alone: the icon, the padding and the margin are the rest.
+      /// With the icon, the space after it, the padding, the borders and the margin.
       private static func width(of title: String) -> Double {
         let ruler = WinUI.TextBlock()
         ruler.text = title
         try? ruler.measure(WindowsFoundation.Size(width: .infinity, height: .infinity))
-        return Double(ruler.desiredSize.width.rounded(.up))
+        return Double(ruler.desiredSize.width.rounded(.up)) + 48
       }
 
       func paint(isDark: Bool) {

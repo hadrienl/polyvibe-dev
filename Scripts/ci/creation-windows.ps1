@@ -290,7 +290,8 @@ try {
   Start-Sleep -Seconds 1
   Send '{TAB}'
   Send ' '
-  $null = Expect 'the card has the keyboard: Tab then Space answers it' { param($r) @($r.cards).Count -eq 0 }
+  $null = Expect 'the card has the keyboard: Tab then Space answers it' {
+    param($r) @($r.cards).Count -eq 0 -and $r.selected -eq 'Front' }
 
   # The request of the session on screen: in its conversation, answered there (#886).
   Ask 'ask Front'

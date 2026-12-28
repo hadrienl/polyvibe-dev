@@ -298,9 +298,11 @@
     /// The least left to move the window by.
     private static let dragWidth = 24.0
 
-    /// Where the menus of a long language would push the last buttons under the window's own, Open
-    /// Quickly goes first, then the web view's button: both are in the menus, the quotas are not. The
-    /// words of the requests go before them, their count stays.
+    /// Where the menus of a long language would push the last buttons under the window's own: Open
+    /// Quickly loses its words, then the requests theirs, whose count stays; then Open Quickly goes,
+    /// then the web view's button, both in the menus. Last, while requests wait, the sidebar's: it is
+    /// in the menus, and the requests' button unfolds the sidebar. The quotas and the settings are
+    /// nowhere else.
     private static func fit(
       _ coordinator: Coordinator, to width: Double, menus: Double, buttons: Double
     ) {
@@ -309,10 +311,14 @@
       var room = width - buttons - menus - kept - dragWidth
       let web = coordinator.webView == nil ? 0.0 : 44
       if let requests = coordinator.requests, requests.isShown {
-        let hasWords = room >= requests.fullWidth + 40 + web
+        let full = requests.fullWidth
+        let hasWords = room >= full + 40 + web
         requests.setCompact(!hasWords)
-        room -= hasWords ? requests.fullWidth : min(RequestsButton.compactWidth, requests.fullWidth)
+        room -= hasWords ? full : requests.compactWidth
       }
+      let isTight = room < 0 && coordinator.requests?.isShown == true
+      let sidebar: WinUI.Visibility = isTight ? .collapsed : .visible
+      if coordinator.sidebar.visibility != sidebar { coordinator.sidebar.visibility = sidebar }
       let search: WinUI.Visibility = room >= 40 + web ? .visible : .collapsed
       if coordinator.search.visibility != search { coordinator.search.visibility = search }
       let webShown: WinUI.Visibility = room >= web ? .visible : .collapsed
