@@ -405,13 +405,14 @@ struct DesktopAgentsTests {
     try Data().write(to: marker)
     await model.load()
     let id = try await start("codex", "Update", prompt: "remember this", in: workspace)
-    let pane = try #require(model.pane(for: id))
     let showsOffer = {
       await workspace.environment.launcher.screen(of: id)?.contains("Skip until next") == true
     }
 
     // As it starts.
     #expect(await eventually { await showsOffer() })
+    // A launch under way counts as running before it has a pane.
+    let pane = try #require(model.pane(for: id))
     // The application may have told by then that the session waits (#886).
     let block = await model.typingBlock(of: id)
     #expect(block == .panel || block == .awaitingUser)
