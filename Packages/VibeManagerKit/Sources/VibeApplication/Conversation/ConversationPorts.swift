@@ -198,6 +198,10 @@ public struct AgentPromptFormat: Hashable, Sendable {
   /// for the text to show in it, and the prompt still there once Return is written is sent again
   /// (#370).
   public var readsInputOnScreen: Bool
+  /// Whether any dialog of its can be told on its screen (`AgentPanelRecognition.waitsForUser`),
+  /// written for Claude Code and Codex. Off for an agent whose screens at work are not known: only
+  /// its panels are then read, before a message is typed, and Return follows it without a look.
+  public var readsDialogsOnScreen: Bool
 
   public init(
     textEntry: PromptTextEntry = .bracketedPaste,
@@ -209,10 +213,12 @@ public struct AgentPromptFormat: Hashable, Sendable {
     submitDelay: Duration = .milliseconds(80),
     attachmentDelay: Duration = .milliseconds(500),
     shellEntry: ShellEntry? = nil,
-    readsInputOnScreen: Bool = false
+    readsInputOnScreen: Bool = false,
+    readsDialogsOnScreen: Bool = false
   ) {
     self.shellEntry = shellEntry
     self.readsInputOnScreen = readsInputOnScreen
+    self.readsDialogsOnScreen = readsDialogsOnScreen
     self.textEntry = textEntry
     self.submitKey = submitKey
     self.workingMessageKey = workingMessageKey
@@ -221,6 +227,13 @@ public struct AgentPromptFormat: Hashable, Sendable {
     self.sendNowKey = sendNowKey
     self.submitDelay = submitDelay
     self.attachmentDelay = attachmentDelay
+  }
+
+  /// Whether the agent's screen shows a dialog, or a panel, nothing is to be typed into.
+  package func showsDialog(on screen: String) -> Bool {
+    readsDialogsOnScreen
+      ? AgentPanelRecognition.waitsForUser(screen: screen)
+      : AgentPanelRecognition.showsPanel(screen: screen)
   }
 
   /// How long to wait between the paste and the key that sends it: three seconds at most.

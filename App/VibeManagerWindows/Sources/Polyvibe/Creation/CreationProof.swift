@@ -14,6 +14,9 @@
   ///   folder <path>   what the system's folder picker answers
   ///   ask <session>   the mock agent of the session named asks for a permission
   ///   menu <session>  its terminal ends on a menu no hook reports (#886)
+  ///   write <text>    the agent of the session selected is sent this line, and says it again
+  ///   select <session>  shows the session named
+  ///   button <state>  takes the button of the agent's menu off the bar when "hidden" (GTK)
   ///   present <form>  shows the session selected as "conversation" or as "terminal"
   ///   askfor <session>  the same, for a command that reads as markup
   ///   content detail  shows the command in the notifications, as its setting does
@@ -158,6 +161,8 @@
             // The menu of the agent (#901): where it is, whether it is open, what it says, and the
             // model the mock agent says it was started with.
             "agentMenuPoint": agentMenuPoint(in: screen.window),
+            // Where the window was as that was read: a script that moves it waits for the new place.
+            "windowPoint": screen.window.map { NativeDrawerTab.pointer(at: (0, 0), in: $0) } ?? [],
             "agentMenuOpen": Shell.shared.inspector.barMenus.isOpen,
             "agentMenuKeyboard": agentMenuHasKeyboard,
             "agentMenu": Shell.shared.inspector.bar.value.map { titles($0.agent.items) } ?? [],
@@ -269,6 +274,16 @@
           _ = await launcher.writeAnswer(
             Array("Enter to confirm · Esc to cancel\r".utf8), to: id)
         }
+      case "write":
+        guard let id = model.selectedSessionID else { return }
+        Task { _ = await launcher.writeAnswer(Array("\(argument)\r".utf8), to: id) }
+      case "select":
+        guard let id = model.sessions.first(where: { $0.name == argument })?.id else { return }
+        model.select(id)
+      case "button":
+        #if os(Linux)
+          Shell.shared.inspector.barMenus.showForProof(.agent, argument != "hidden")
+        #endif
       case "present":
         guard let id = model.selectedSessionID else { return }
         model.setPresentation(argument == "terminal" ? .terminal : .conversation, of: id)

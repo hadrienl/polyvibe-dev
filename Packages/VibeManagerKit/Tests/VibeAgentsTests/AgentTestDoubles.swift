@@ -156,29 +156,66 @@ final class CountingLocator: ExecutableLocator, @unchecked Sendable {
   }
 }
 
-/// A clock the test moves forward by hand, to exercise cache expiry deterministically.
-/// Returns a different location on each call, optionally after a delay, so that a slow detection
-/// can be observed racing against a fresher one.
-final class ScriptedLocator: ExecutableLocator, @unchecked Sendable {
+/// Closed until `open` is called; whoever waits, cancelled or not, waits until then.
+final class DetectionGate: @unchecked Sendable {
   private let lock = NSLock()
-  private var responses: [(location: ExecutableLocation, delay: Duration)]
-  private var last: (location: ExecutableLocation, delay: Duration)
+  private var isOpen = false
+  private var waiters: [CheckedContinuation<Void, Never>] = []
 
-  init(responses: [(location: ExecutableLocation, delay: Duration)]) {
-    precondition(!responses.isEmpty)
-    self.responses = responses
-    last = responses[responses.count - 1]
+  func open() {
+    let waiters = lock.withLock {
+      isOpen = true
+      defer { self.waiters = [] }
+      return self.waiters
+    }
+    for waiter in waiters { waiter.resume() }
   }
 
-  func locate(_ plan: ExecutableSearchPlan) async -> ExecutableLocation {
-    let response = lock.withLock { responses.isEmpty ? last : responses.removeFirst() }
-    if response.delay != .zero {
-      try? await Task.sleep(for: response.delay)
+  func wait() async {
+    await withCheckedContinuation { waiter in
+      let isOpen = lock.withLock {
+        if !self.isOpen { waiters.append(waiter) }
+        return self.isOpen
+      }
+      if isOpen { waiter.resume() }
     }
-    return response.location
   }
 }
 
+/// Returns a different location on each call, the first one held until the test releases it, so
+/// that a slow detection can be observed racing against a fresher one. The locations go in the
+/// order of the calls: the test waits for the first before it starts another detection, which on a
+/// loaded machine may otherwise be the one given the slow answer.
+final class ScriptedLocator: ExecutableLocator, @unchecked Sendable {
+  private let lock = NSLock()
+  private var calls = 0
+  private let first: ExecutableLocation
+  private let next: ExecutableLocation
+  /// Open once the first call is made.
+  let firstCall = DetectionGate()
+  /// Opened by the test for the first call to answer.
+  let firstAnswer = DetectionGate()
+
+  init(first: ExecutableLocation, next: ExecutableLocation) {
+    self.first = first
+    self.next = next
+  }
+
+  var invocationCount: Int { lock.withLock { calls } }
+
+  func locate(_ plan: ExecutableSearchPlan) async -> ExecutableLocation {
+    let isFirst = lock.withLock {
+      calls += 1
+      return calls == 1
+    }
+    guard isFirst else { return next }
+    firstCall.open()
+    await firstAnswer.wait()
+    return first
+  }
+}
+
+/// A clock the test moves forward by hand, to exercise cache expiry deterministically.
 final class MutableClock: @unchecked Sendable {
   private let lock = NSLock()
   private var current: Date

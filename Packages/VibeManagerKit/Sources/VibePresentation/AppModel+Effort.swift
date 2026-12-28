@@ -118,15 +118,15 @@ extension AppModel {
     // A key the user types meanwhile would go with the application's: it gives up.
     let begun = ContinuousClock.now
     let applied: Bool
+    // The history is replayed while the command is typed: the first read waits for it.
+    guard let launcher else { return false }
+    let follower = launcher.makeScreenFollower()
+    Task { _ = await launcher.screen(of: id, following: follower) }
     switch change {
     case .command(let command):
-      applied = await typeEffortCommand(command, into: id, begun: begun)
+      applied = await typeEffortCommand(command, into: id, begun: begun, following: follower)
     case .panel(let opening, let driver):
-      // The history is replayed while the panel opens: the first read waits for it.
-      guard let launcher else { return false }
-      let follower = launcher.makeScreenFollower()
-      Task { _ = await launcher.screen(of: id, following: follower) }
-      let opened = await typeEffortCommand(opening, into: id, begun: begun)
+      let opened = await typeEffortCommand(opening, into: id, begun: begun, following: follower)
       applied = opened ? await drive(driver, in: id, begun: begun, following: follower) : false
     }
     guard applied else { return false }
@@ -151,16 +151,20 @@ extension AppModel {
   }
 
   /// Types a command as the keyboard would — never pasted: a pasted `/model` is text to Codex,
-  /// not its command — and submits it if the agent is still at rest once it is in.
+  /// not its command — and submits it if the agent is still at rest once it is in, and its screen,
+  /// read again, shows no dialog: Return would take the answer it points at.
   private func typeEffortCommand(
-    _ command: String, into id: SessionID, begun: ContinuousClock.Instant
+    _ command: String, into id: SessionID, begun: ContinuousClock.Instant,
+    following follower: any TerminalScreenFollowing
   ) async -> Bool {
-    guard let pane = pane(for: id), pane.status == .running, let terminal = pane.session else {
-      return false
-    }
+    guard let launcher, let pane = pane(for: id), pane.status == .running,
+      let terminal = pane.session
+    else { return false }
     await pane.write(Array(command.utf8))
     // The list of commands the CLI draws under a `/` comes before Return picks one.
     try? await Task.sleep(for: Self.effortCommandSettle)
+    let screen = await launcher.screen(of: id, following: follower)
+    let showsDialog = screen.map(AgentPanelRecognition.waitsForUser(screen:)) ?? true
     var isAtRest: Bool {
       switch activity(for: id)?.promptActivity {
       case .working, .awaitingUser: false
@@ -168,7 +172,7 @@ extension AppModel {
       }
     }
     guard pane.session === terminal else { return false }
-    guard isAtRest, !Self.typed(in: pane, since: begun) else {
+    guard !showsDialog, isAtRest, !Self.typed(in: pane, since: begun) else {
       // Left in the prompt, unsent, for the user to see: never submitted behind their back.
       diagnostics.record(
         .session, .notice, "session.effortCommandLeftInInput",
@@ -185,7 +189,7 @@ extension AppModel {
     pane.lastKeyboardInputAt.map { $0 > begun } ?? false
   }
 
-  static let effortCommandSettle = Duration.milliseconds(300)
+  static var effortCommandSettle = Duration.milliseconds(300)
 
   static let effortPanelPoll = Duration.milliseconds(40)
 

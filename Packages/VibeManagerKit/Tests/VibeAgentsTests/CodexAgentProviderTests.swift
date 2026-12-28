@@ -72,6 +72,7 @@ struct CodexAgentProviderTests {
       format: format, whileWorking: true)
     #expect(message.submit == [0x0D])
     #expect(format.queueKey == [0x09])
+    #expect(format.readsDialogsOnScreen)
   }
 
   @Test("A signed in installation is available and reports its version")

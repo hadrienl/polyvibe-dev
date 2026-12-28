@@ -245,8 +245,6 @@ extension AppModel {
     diagnostics.record(
       .session, .info, "session.quotaResumed", ["session": diagnostics.pseudonym(id)])
     if quotaResume.waits[id] == wait { forgetQuotaWait(id) }
-    // A message the agent did not take is given Return again (#435).
-    if coordination.leftInInput[id] != nil { startCoordinationTicker() }
   }
 
   private func showsLimitMenu(_ id: SessionID) async -> Bool {

@@ -22,6 +22,8 @@
     private var closedAt = Date.distantPast
     #if os(Windows)
       private var flyout: WinUI.MenuFlyout?
+    #else
+      private var popover: UnsafeMutableRawPointer?
     #endif
 
     func register(_ element: NativeElement, as name: Name) { elements[name] = element }
@@ -43,6 +45,13 @@
     }
 
     #if os(Linux)
+      /// Takes the button of a menu off the bar, or puts it back, for the proof: the bar does so
+      /// when it has nothing to say of it.
+      func showForProof(_ name: Name, _ isShown: Bool) {
+        guard let element = elements[name] else { return }
+        gtk_widget_set_visible(element.widgetPointer, isShown ? 1 : 0)
+      }
+
       /// Whether the menu open has the keyboard, for the proof: a menu is its button's child, so the
       /// focus is then in the button, but not on it.
       var hasKeyboard: Bool {
@@ -53,7 +62,19 @@
       }
     #endif
 
+    /// Closes the menu open, if any, nothing chosen.
+    func close() {
+      #if os(Windows)
+        try? flyout?.hide()
+      #else
+        if let popover { polyvibe_menu_close(popover) }
+      #endif
+    }
+
     private func ended() {
+      #if os(Linux)
+        popover = nil
+      #endif
       isOpen = false
       closedAt = Date()
     }
@@ -147,7 +168,7 @@
             isEnabled: $0.isEnabled, identifier: $0.identifier)
         }
         GtkSidebarList.withNative(entries) { native in
-          polyvibe_menu_show(
+          popover = polyvibe_menu_show(
             UnsafeMutableRawPointer(element.widgetPointer), native.baseAddress, native.count,
             { context, identifier in
               guard let context else { return }
