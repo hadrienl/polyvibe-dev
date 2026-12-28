@@ -2868,14 +2868,16 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   `~/.codex`. **Manual** names a sandbox as well, `CodexManualSandbox`: the workspace, never full
   access, or read-only when the user's file says so, names a permission profile of theirs (its
   content is read again at `/new`), cannot be read or has a value unknown, or when the conversation
-  was left so. In both modes the workspace is Codex's `:workspace`, without what
-  `[sandbox_workspace_write]` adds or takes out: Manual is read-only when a temporary folder is
-  taken out, Auto writes there. On Windows it is `sandbox_mode`, which Codex takes for read-only
-  when its sandbox is off, and which keeps that table: Manual is read-only when the table adds a
-  folder or the network, Auto keeps them, and in both what is added there after the launch counts
-  from the next `/new`. Codex 0.179 resumes a conversation with the reviewer it was left with: As
-  Set in the CLI, one left in Auto is resumed with `user`, unless the user's file asks for the
-  automatic review. An Auto chosen in Codex itself is dropped the same way.
+  was left so. A project's `.codex/config.toml` counts too, only to make it stricter. Codex's
+  read-only and workspace sandboxes read the whole disk: what a permission profile of the user's
+  forbids to read is not forbidden in Manual, nor in Auto. In both modes the workspace is Codex's
+  `:workspace`, without what `[sandbox_workspace_write]` adds or takes out: Manual is read-only when
+  a temporary folder is taken out, Auto writes there. On Windows it is `sandbox_mode`, which Codex
+  takes for read-only when its sandbox is off, and which keeps that table: Manual is read-only when
+  the table adds a folder or the network, Auto keeps them, and in both what is added there after the
+  launch counts from the next `/new`. Codex 0.179 resumes a conversation with the reviewer it was
+  left with: As Set in the CLI, one left in Auto is resumed with `user`, unless the user's file asks
+  for the automatic review. An Auto chosen in Codex itself is dropped the same way.
 - **A mode chosen since** applies when the session restarts. One started in Auto that is no longer to
   be says so — over its conversation or its terminal, and over the session on Windows and Linux —
   with Restart, which waits for the agent to be done; nothing restarts by itself. The mode of a

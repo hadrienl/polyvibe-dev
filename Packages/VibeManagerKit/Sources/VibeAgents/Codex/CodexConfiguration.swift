@@ -117,7 +117,7 @@ struct CodexConfiguration: Equatable {
   }
 
   /// A plain string; empty, which no setting is, for anything fancier.
-  static func string(_ text: String) -> String {
+  private static func string(_ text: String) -> String {
     let value = text.trimmingCharacters(in: .whitespaces)
     guard let quote = value.first, quote == "\"" || quote == "'" else { return "" }
     let body = value.dropFirst()

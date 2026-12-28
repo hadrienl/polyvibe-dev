@@ -9,6 +9,7 @@ import VibeDomain
 /// the process runs. So Manual names the workspace, or read-only when the user's own setting is, or
 /// may be, narrower: what goes past it is what Codex asks about. A permission profile of the user's
 /// is not named: its content is read again at `/new`, and may have grown.
+/// What it forbids to read is lost: Codex's read-only sandbox reads the whole disk.
 enum CodexManualSandbox: Equatable {
   case workspace
   case readOnly
