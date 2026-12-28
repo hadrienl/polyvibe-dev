@@ -43,8 +43,12 @@
       }
 
       private weak var window: NativeWindow?
+      private weak var closed: NativeWindow?
       /// The opening that waits for the page to be drawn.
       private var opening: (@MainActor () -> Void)?
+
+      /// Closed for good: its views may be drawn once more, and nothing of it can be read.
+      func isClosed(_ window: NativeWindow) -> Bool { closed === window }
 
       /// The window's content is being drawn, its page with it when `isShown`: it is whole once
       /// this returns to the main thread's queue.
@@ -92,6 +96,7 @@
         }
         window.closed.addHandler { [weak self] _, _ in
           MainActor.assumeIsolated {
+            self?.closed = self?.window
             self?.window = nil
             self?.opening = nil
             // Told to nobody: a view drawn again in a window that is closed ends the application.

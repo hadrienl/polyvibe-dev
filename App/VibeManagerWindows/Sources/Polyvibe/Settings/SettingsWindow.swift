@@ -73,6 +73,9 @@
         NativeHooks.prepareSplitView($0, sidebarWidth: Look.settingsSidebarWidth)
       }
       .inspectWindow { [isDark = colorScheme == .dark] in
+        #if os(Windows)
+          guard !presence.isClosed($0) else { return }
+        #endif
         NativeHooks.decorate(window: $0)
         #if os(Windows)
           WindowPlacement.showIcon(on: $0)
