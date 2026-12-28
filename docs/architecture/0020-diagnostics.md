@@ -124,6 +124,36 @@ Added on 2026-12-27, after a crash on Windows that nothing had recorded.
 - The types are the same: a menu item is logged by a word of the source, and `other` when it has
   none. Nothing is sent by the application.
 
+### Windows: a file of a crash (#905)
+
+Added on 2026-12-28. The module and the offset Windows records did not tell the cause of that crash:
+the calls that led to it do.
+
+- While the detailed log is on, and then only, a crash may leave a minidump in `CrashDumps`, in the data
+  folder, which the user alone reads. Three at most, the last ones; turning the log off deletes them.
+- It is not written by the process that falls, whose memory cannot be trusted any more, but by
+  another, in one of two ways. Windows' own report goes on after either.
+  - `PolyvibeCrash.exe` is started with the setting and waits. The application's last exception
+    filter wakes it, and holds the process until the file is written. The helper ends the process
+    after eight seconds if writing takes longer: it holds all its threads meanwhile. It ends with the
+    application, or with the setting.
+  - `PolyvibeCrash.dll` is registered with Windows Error Reporting
+    (`WerRegisterRuntimeExceptionModule`, and the list `RuntimeExceptionHelperModules` of the user's
+    own registry, without an administrator), which loads it in `WerFault.exe`. It serves the ends
+    that reach no filter (a fail-fast; a full stack may not either), and writes nothing when the first has.
+- The second alone was not enough: on GitHub's machines Windows Error Reporting took 3 crashes of
+  Polyvibe out of 14, and none of 10 of a program unrelated to it. For the ends that reach no filter,
+  no file therefore does not mean no crash. Microsoft does not document that the user's list is enough
+  either. On real crashes of WinUI, the job “Interface proof” requires a file of the first way each
+  time, and measures the second, which took 3 of those 14 with the user's list alone.
+- It holds the threads and their stacks, the registers, the modules and their versions. Not the heap,
+  the environment or the command line, nor the folders of the modules. Windows blanks in the stacks
+  what the calls do not need (`MiniDumpFilterMemory`), which is no promise: **the file may hold
+  fragments of a session**, and the setting says so. It is therefore no part of the export, whose
+  question says it when there is one. The user finds it with “Show Crash Files”, and gives it or not.
+- `Polyvibe.pdb` gives the names of the application's own functions. It is kept with each build of the
+  workflows (`symbols-windows`, `Polyvibe-windows-symbols`), not in the package.
+
 ## Consequences
 
 - A bug report can carry an export without the user having to trust anything they did not read.

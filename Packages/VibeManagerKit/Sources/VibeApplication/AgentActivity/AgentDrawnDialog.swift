@@ -133,8 +133,28 @@ public struct AgentDrawnDialog: Hashable, Sendable {
 
   /// Whether `command` is what the dialog shows over `shown`'s lines: each line word for word,
   /// blank for blank, and between two of them nothing, or only blanks — a line wrapped inside a
-  /// word, in place of a space, a newline of the command itself, its indent taken off.
+  /// word, in place of a space, a newline of the command itself, its indent taken off. A tab takes
+  /// no room in Codex's dialog: `then<tab>echo` is drawn `thenecho` (0.179, #915). A command that
+  /// has none, waiting too, fits as well: neither is then the only one, and nothing is typed.
   static func fits(_ command: String, shownAs shown: String) -> Bool {
+    fitsAsReported(command, shownAs: shown)
+      || (command.contains("\t") && fitsAsReported(withoutTabs(command), shownAs: shown))
+  }
+
+  static func withoutTabs(_ command: String) -> String {
+    command.replacingOccurrences(of: "\t", with: "")
+  }
+
+  /// Whether `request` is the dialog's only once the tabs Codex does not draw are taken off its
+  /// command: the dialog may then be that of a command reported without them.
+  func matchesOnlyWithoutTabs(_ request: AgentRequest) -> Bool {
+    guard case .shownCommand(let shown) = subject, matches(request),
+      case .permission(let permission) = request.content, let command = permission.subject
+    else { return false }
+    return !Self.fitsAsReported(command, shownAs: shown)
+  }
+
+  private static func fitsAsReported(_ command: String, shownAs shown: String) -> Bool {
     let lines = shown.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
       .filter { !$0.isEmpty }
     guard !lines.isEmpty else { return false }

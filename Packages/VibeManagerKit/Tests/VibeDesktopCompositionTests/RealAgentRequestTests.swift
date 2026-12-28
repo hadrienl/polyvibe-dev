@@ -162,6 +162,12 @@ struct RealAgentRequestTests {
       return await environment.launcher.screen(of: id) ?? ""
     }
 
+    /// The size the agent's terminal has now.
+    func size() async -> TerminalSize? {
+      guard let id else { return nil }
+      return await environment.launcher.pane(for: id)?.session?.history().sizes.last?.size
+    }
+
     var answered: String { (try? String(contentsOf: answers, encoding: .utf8)) ?? "" }
 
     func has(_ file: String) -> Bool {
@@ -271,6 +277,29 @@ struct RealAgentRequestTests {
         }
         await run.record("answered")
       }
+    }
+  }
+
+  @Test("A command too long for its terminal is allowed from the conversation (#915)")
+  func script() async throws {
+    let run = try Run("codex", "codex-script")
+    try await using(run) {
+      try await run.start(asking: "script")
+      let request = try await shown(in: run) { !$0.answers.isEmpty }
+      guard case .permission(let permission) = request.request.content else {
+        Issue.record("\(run.name): \(request.request.content)")
+        return
+      }
+      #expect(permission.subject?.contains("line 40") == true)
+      // Codex leaves the end of the command out: read so, it was never answered.
+      #expect(await eventually { await run.screen().contains("lines]") }, "\(run.name): not cut")
+      #expect(!run.has("allowed.txt"))
+      let size = await run.size()
+      run.conversation?.answer(.allowOnce)
+      #expect(await eventually { run.has("allowed.txt") }, "\(run.name): not allowed")
+      #expect(await eventually { run.conversation?.request == nil }, "\(run.name)")
+      #expect(await eventually { await run.size() == size }, "\(run.name): not its size again")
+      await run.record("answered")
     }
   }
 

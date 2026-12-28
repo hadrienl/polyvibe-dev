@@ -348,6 +348,8 @@ struct SessionDiagnosticsTests {
       launched.first?.value(of: "session") == .session(SessionPseudonym(session.id, salt: salt)))
     #expect(launched.first?.value(of: "provider") == .token("codex"))
     #expect(launched.first?.value(of: "kind") == .token("start"))
+    #expect(launched.first?.value(of: "approval") == .token("cli"))
+    #expect(launched.first?.value(of: "hooks") == .token("none"))
     let written = text(of: log.events)
     #expect(!written.contains(secret))
     #expect(!written.contains(session.id.rawValue.uuidString))

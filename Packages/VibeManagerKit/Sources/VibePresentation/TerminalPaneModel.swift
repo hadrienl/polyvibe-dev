@@ -246,7 +246,7 @@ public final class TerminalPaneModel {
   /// Called by the surface whenever it has measured itself, before and after the process exists.
   public func reportViewportSize(_ size: TerminalSize) async {
     guard noteViewportSize(size, isMirror: false) else { return }
-    await session?.resize(to: size)
+    await session?.resize(to: sizeToGive(for: size))
   }
 
   /// Keeps a size a view measured, without telling the process: a view that sends its keys and its
@@ -274,14 +274,14 @@ public final class TerminalPaneModel {
   /// size the terminal's own view measured.
   public func reportMirrorViewportSize(_ size: TerminalSize) async {
     guard noteViewportSize(size, isMirror: true) else { return }
-    await session?.resize(to: size)
+    await session?.resize(to: sizeToGive(for: size))
   }
 
   /// The mirror is gone: the process is given back the size of the terminal's own view.
   public func restorePrimaryViewportSize() async {
     guard let viewportSize else { return }
     processSize = viewportSize
-    await session?.resize(to: viewportSize)
+    await session?.resize(to: sizeToGive(for: viewportSize))
   }
 
   /// How far into a process's output its questions were answered (#504), by whichever feed read it:
@@ -298,6 +298,15 @@ public final class TerminalPaneModel {
 
   /// The size the process was last given, by the terminal's own view or a mirror of it.
   package private(set) var processSize: TerminalSize?
+
+  /// The rows the process is held at while an answer is typed to a dialog too tall for its view
+  /// (#915): a view that measures itself meanwhile must not cut that dialog short again.
+  @ObservationIgnored package var heldRows: Int?
+
+  /// What the process is given for a view of `size`.
+  package func sizeToGive(for size: TerminalSize) -> TerminalSize {
+    TerminalSize(columns: size.columns, rows: max(size.rows, heldRows ?? 0))
+  }
 
   /// A view of the terminal back on screen gives the process its size again, if another view —
   /// the terminal's own, or a panel's block (#219) — changed it meanwhile. Nothing is sent

@@ -156,6 +156,101 @@ enum CodexApprovalScreens {
          echo foxtrot-golf-hotel-india-juliet kilo-lima-mike-november-oscar papa-quebec-romeo-sierra-
       Press enter to confirm or esc to cancel
     """#
+  /// Codex 0.179 in a terminal of 24 rows, asked to run a script of 31 lines (#915): the end of the
+  /// command is left out, whatever is tried again.
+  static let codexCutScript = #"""
+      Would you like to run the following command?
+
+      Environment: local
+
+      Reason: Do you want to allow updating the project files outside the sandbox?
+
+      $ $ErrorActionPreference = 'Stop'
+      Copy-Item -Path 'src\file1.txt' -Destination 'out\file1.txt'
+      Copy-Item -Path 'src\file2.txt' -Destination 'out\file2.txt'
+      Copy-Item -Path 'src\file3.txt' -Destination 'out\file3.txt'
+      Copy-Item -Path 'src\file4.txt' -Destination 'out\file4.txt'
+      Copy-Item -Path 'src\file5.txt' -Destination 'out\file5.txt'
+      Copy-Item -Path 'src\file6.txt' -Destination 'out\file6.txt'
+      Copy-Item -Path 'src\file7.txt' -Destination 'out\file7.txt'
+      Copy-Item -Path 'src\file8.txt' -Destination 'out\file8.txt'
+      Copy-Item -Path 'src\file9.txt' -Destination 'out\file9.txt'
+      Copy-Item -Path 'src\file10.txt' -Destination 'out\file10.txt'
+      Copy-Item -Path 'src\file11.txt' -Destination 'out\file11.txt'
+      Copy-Item -Path 'src\file12.txt' -Destination 'out\file12.txt'
+      [… 37 lines] ⌃a view all
+    › 1. Yes, proceed (y)
+      2. No, and tell Codex what to do differently (esc)
+      Press enter to confirm or esc to cancel
+    """#
+  /// The same dialog, its terminal made taller.
+  static let codexWholeScript = #"""
+      Would you like to run the following command?
+
+      Environment: local
+
+      Reason: Do you want to allow updating the project files outside the sandbox?
+
+      $ $ErrorActionPreference = 'Stop'
+      Copy-Item -Path 'src\file1.txt' -Destination 'out\file1.txt'
+      Copy-Item -Path 'src\file2.txt' -Destination 'out\file2.txt'
+      Copy-Item -Path 'src\file3.txt' -Destination 'out\file3.txt'
+      Copy-Item -Path 'src\file4.txt' -Destination 'out\file4.txt'
+      Copy-Item -Path 'src\file5.txt' -Destination 'out\file5.txt'
+      Copy-Item -Path 'src\file6.txt' -Destination 'out\file6.txt'
+      Copy-Item -Path 'src\file7.txt' -Destination 'out\file7.txt'
+      Copy-Item -Path 'src\file8.txt' -Destination 'out\file8.txt'
+      Copy-Item -Path 'src\file9.txt' -Destination 'out\file9.txt'
+      Copy-Item -Path 'src\file10.txt' -Destination 'out\file10.txt'
+      Copy-Item -Path 'src\file11.txt' -Destination 'out\file11.txt'
+      Copy-Item -Path 'src\file12.txt' -Destination 'out\file12.txt'
+      Copy-Item -Path 'src\file13.txt' -Destination 'out\file13.txt'
+      Copy-Item -Path 'src\file14.txt' -Destination 'out\file14.txt'
+      Copy-Item -Path 'src\file15.txt' -Destination 'out\file15.txt'
+      Copy-Item -Path 'src\file16.txt' -Destination 'out\file16.txt'
+      Copy-Item -Path 'src\file17.txt' -Destination 'out\file17.txt'
+      Copy-Item -Path 'src\file18.txt' -Destination 'out\file18.txt'
+      Copy-Item -Path 'src\file19.txt' -Destination 'out\file19.txt'
+      Copy-Item -Path 'src\file20.txt' -Destination 'out\file20.txt'
+      Copy-Item -Path 'src\file21.txt' -Destination 'out\file21.txt'
+      Copy-Item -Path 'src\file22.txt' -Destination 'out\file22.txt'
+      Copy-Item -Path 'src\file23.txt' -Destination 'out\file23.txt'
+      Copy-Item -Path 'src\file24.txt' -Destination 'out\file24.txt'
+      Copy-Item -Path 'src\file25.txt' -Destination 'out\file25.txt'
+      Copy-Item -Path 'src\file26.txt' -Destination 'out\file26.txt'
+      Copy-Item -Path 'src\file27.txt' -Destination 'out\file27.txt'
+      Copy-Item -Path 'src\file28.txt' -Destination 'out\file28.txt'
+      Copy-Item -Path 'src\file29.txt' -Destination 'out\file29.txt'
+      Copy-Item -Path 'src\file30.txt' -Destination 'out\file30.txt'
+
+
+    › 1. Yes, proceed (y)
+      2. No, and tell Codex what to do differently (esc)
+
+      Press enter to confirm or esc to cancel
+    """#
+  static let script =
+    (["$ErrorActionPreference = 'Stop'"]
+    + (1...30).map { #"Copy-Item -Path 'src\file\#($0).txt' -Destination 'out\file\#($0).txt'"# })
+    .joined(separator: "\n")
+  /// A command with tabs, which Codex 0.179 draws without them: `printf 'a<tab>b'`, then
+  /// `<tab>if true; then<tab>echo x; fi`.
+  static let codexTabs = #"""
+      Would you like to run the following command?
+
+      Environment: local
+
+      Reason: Do you want to allow updating the project files outside the sandbox?
+
+      $ printf 'ab'
+      if true; thenecho x; fi
+
+
+    › 1. Yes, proceed (y)
+      2. No, and tell Codex what to do differently (esc)
+
+      Press enter to confirm or esc to cancel
+    """#
   /// From `approval_overlay.rs` in 0.159.2, no network access being drawn in the captures: Codex
   /// asks for one only behind its managed network proxy.
   static let codexNetwork = """
@@ -198,6 +293,32 @@ struct CodexDrawnDialogReadingTests {
       let screen = dialog(part).joined(separator: "\n")
       #expect(keymap.drawnDialog(onScreen: screen)?.matches(request) != true)
     }
+  }
+
+  @Test("A dialog its terminal cuts short says how tall it is, and is read once drawn whole (#915)")
+  func cutThenWhole() throws {
+    let keymap = CodexAnswerKeymap()
+    let asked = request(.shell, CodexApprovalScreens.script)
+    #expect(dialog(CodexApprovalScreens.codexCutScript) == nil)
+    #expect(keymap.linesOfCutDialog(onScreen: CodexApprovalScreens.codexCutScript) == 37)
+    #expect(keymap.linesOfCutDialog(onScreen: CodexApprovalScreens.codexCutShort) == 9)
+    let whole = try #require(dialog(CodexApprovalScreens.codexWholeScript))
+    #expect(whole.matches(asked))
+    #expect(!whole.matches(request(.shell, CodexApprovalScreens.script + "\nRemove-Item src")))
+    for screen in [
+      CodexApprovalScreens.codexWholeScript, CodexApprovalScreens.codexPatchOne,
+      "The log says:\n[… 37 lines] left out", "› Ask Codex to do anything",
+    ] {
+      #expect(keymap.linesOfCutDialog(onScreen: screen) == nil)
+    }
+  }
+
+  @Test("A command's tabs, which its dialog leaves out, do not make it another command (#915)")
+  func tabs() throws {
+    let shown = try #require(dialog(CodexApprovalScreens.codexTabs))
+    #expect(shown.matches(request(.shell, "printf 'a\tb'\n\tif true; then\techo x; fi")))
+    #expect(!shown.matches(request(.shell, "printf 'a b'\n\tif true; then\techo x; fi")))
+    #expect(!shown.matches(request(.shell, "printf 'a\tb'\n\tif true; then\techo y; fi")))
   }
 
   private func dialog(_ screen: String) -> AgentDrawnDialog? {

@@ -57,7 +57,7 @@ struct SidebarPresentationTests {
   }
 
   static func environment(
-    count: Int, columns: [String] = ["doing"]
+    count: Int, columns: [String] = ["doing"], crashKeeper: (any CrashFileKeeper)? = nil
   ) async throws -> (DesktopEnvironment, SidebarPresentation, cleanUp: () -> Void) {
     let data = FileManager.default.temporaryDirectory
       .appendingPathComponent("VibeSidebar-\(UUID().uuidString)", isDirectory: true)
@@ -67,7 +67,8 @@ struct SidebarPresentationTests {
     let environment = DesktopEnvironment(
       configuration: DesktopEnvironment.Configuration(
         environment: ["VIBE_DATA_DIRECTORY": data.path, "VIBE_TERMINAL_HOST": "off"],
-        hostLaunch: .none, providers: { _ in [] }, defaultsSuite: suite))
+        hostLaunch: .none, providers: { _ in [] }, defaultsSuite: suite),
+      crashKeeper: crashKeeper)
     await environment.appModel.load()
     let sidebar = SidebarPresentation(model: environment.appModel) { "Ctrl+\($0)" }
     return (

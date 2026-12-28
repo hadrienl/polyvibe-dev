@@ -16017,6 +16017,106 @@
         }
       }
     },
+    "The crash files are not included either, as they may contain fragments of your sessions: Settings › Privacy shows them.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا تُضمَّن ملفات الأعطال أيضًا، لأنها قد تحتوي على أجزاء من جلساتك: تجدها في «الإعدادات» › «الخصوصية»."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Absturzdateien sind ebenfalls nicht enthalten, da sie Bruchstücke deiner Sitzungen enthalten können: Du findest sie unter „Einstellungen“ › „Datenschutz“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los archivos de fallo tampoco se incluyen, ya que pueden contener fragmentos de tus sesiones: están en Ajustes › Privacidad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les fichiers de plantage ne sont pas inclus non plus, car ils peuvent contenir des fragments de vos sessions : Réglages › Confidentialité les affiche."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "क्रैश फ़ाइलें भी शामिल नहीं हैं, क्योंकि उनमें आपके सत्रों के अंश हो सकते हैं: वे सेटिंग्स › गोपनीयता में दिखती हैं।"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non sono inclusi nemmeno i file di arresto anomalo, che possono contenere frammenti delle tue sessioni: li trovi in Impostazioni › Privacy."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラッシュファイルもセッションの断片を含むことがあるため、含まれません。「設定」›「プライバシー」から表示できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "충돌 파일도 세션의 일부 내용을 포함할 수 있어 포함되지 않습니다. 설정 › 개인정보 보호에서 볼 수 있습니다."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De crashbestanden zijn ook niet inbegrepen, omdat ze fragmenten van je sessies kunnen bevatten: je vindt ze bij Instellingen › Privacy."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pliki awarii też nie są dołączone, ponieważ mogą zawierać fragmenty Twoich sesji: znajdziesz je w Ustawienia › Prywatność."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os arquivos de falha também não são incluídos, pois podem conter fragmentos das suas sessões: eles estão em Ajustes › Privacidade."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файлы сбоев тоже не включены, так как могут содержать фрагменты ваших сеансов: их показывает раздел «Настройки» › «Конфиденциальность»."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çökme dosyaları da oturumlarınızdan parçalar içerebileceği için dahil edilmez: Ayarlar › Gizlilik bölümünde gösterilir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файли збоїв також не включено, бо вони можуть містити фрагменти ваших сеансів: їх показує розділ «Налаштування» › «Приватність»."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "崩溃文件也不包含在内，因为其中可能包含你会话的片段：可在“设置”›“隐私”中查看。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "當機檔案也不包含在內，因為其中可能包含你工作階段的片段：可在「設定」›「隱私權」中查看。"
+          }
+        }
+      }
+    },
     "The development server may still be starting.": {
       "localizations": {
         "ar": {

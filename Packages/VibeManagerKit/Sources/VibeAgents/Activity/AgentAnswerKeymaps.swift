@@ -417,6 +417,10 @@ public struct CodexAnswerKeymap: AgentAnswerKeymap {
     CodexDrawnDialogReading.dialog(onScreen: text)
   }
 
+  public func linesOfCutDialog(onScreen text: String) -> Int? {
+    CodexDrawnDialogReading.linesOfCutDialog(onScreen: text)
+  }
+
   /// Computer Use asking to use an app, which no hook reports (#603).
   public func unreportedRequest(onScreen text: String) -> AgentRequestNotice? {
     CodexDrawnDialogReading.computerUse(onScreen: text)

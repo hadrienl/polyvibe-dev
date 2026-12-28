@@ -105,7 +105,7 @@
         registerFont: registerDesktopFont,
         hasFont: desktopHasFont,
         projectIcons: FileSystemProjectIconFinder(encodePNG: codec.projectIcon),
-        makeWebEngine: WebEngine.make, notifications: notifications)
+        makeWebEngine: WebEngine.make, notifications: notifications, crashKeeper: Self.crashKeeper)
       self.environment = environment
       let conversation = ConversationScreen()
       self.conversation = conversation
@@ -179,6 +179,15 @@
       inspector.folderAnchor = { [weak self] in
         self?.nativeSidebarList().anchor(of: SidebarLineID.group($0).token)
       }
+    }
+
+    /// The files kept of a crash while the detailed log is on (#905).
+    private static var crashKeeper: (any CrashFileKeeper)? {
+      #if os(Windows)
+        WindowsCrashKeeper()
+      #else
+        nil
+      #endif
     }
 
     /// The size the window opens at: the one kept where the system lets an application choose it;

@@ -83,7 +83,7 @@ private struct CodexLikeDecoder: AgentSignalDecoding {
   }
 }
 
-/// Reads the command a dialog shows from its `$ ` line, a patch's paths from its `Destination: `
+/// Reads the command a dialog shows from its `$ ` line and the `> ` ones under it, a patch's paths from its `Destination: `
 /// lines, an MCP tool from a `tool: <server> <tool>` line, Computer Use asking for an app, which
 /// no hook reports, from a `computer: <app>` line, and allows with `y`.
 private struct ScreenKeymap: AgentAnswerKeymap {
@@ -110,13 +110,22 @@ private struct ScreenKeymap: AgentAnswerKeymap {
       let names = line.dropFirst(6).split(separator: " ")
       return AgentDrawnDialog(.mcpTool(server: String(names[0]), tool: String(names[1])))
     }
-    if let line = lines.last(where: { $0.hasPrefix("$ ") }) {
-      return AgentDrawnDialog(.shownCommand(String(line.dropFirst(2))))
+    if let first = lines.lastIndex(where: { $0.hasPrefix("$ ") }) {
+      let command = [lines[first]] + lines[(first + 1)...].prefix { $0.hasPrefix("> ") }
+      return AgentDrawnDialog(
+        .shownCommand(command.map { String($0.dropFirst(2)) }.joined(separator: "\n")))
     }
     let paths = lines.filter { $0.hasPrefix("Destination: ") }.map {
       String($0.dropFirst("Destination: ".count))
     }
     return paths.isEmpty ? nil : AgentDrawnDialog(.patch(Set(paths)))
+  }
+
+  /// `cut: <lines>`: the terminal is too short for the dialog.
+  func linesOfCutDialog(onScreen text: String) -> Int? {
+    text.split(separator: "\n").last(where: { $0.hasPrefix("cut: ") }).flatMap {
+      Int($0.dropFirst(5))
+    }
   }
 
   func unreportedRequest(onScreen text: String) -> AgentRequestNotice? {
@@ -161,6 +170,20 @@ private actor Count {
 
   func add() {
     value += 1
+  }
+}
+
+/// The rows a terminal was asked to take, and how many times it was given its size back.
+private actor Heights {
+  var asked: [Int] = []
+  var restored = 0
+
+  func ask(_ rows: Int) {
+    asked.append(rows)
+  }
+
+  func restore() {
+    restored += 1
   }
 }
 
@@ -457,6 +480,236 @@ struct DialogOnScreenTests {
     #expect(await fixture.answer(.allowOnce, to: first) == .otherDialog)
     #expect(await fixture.answer(.deny, to: first) == .otherDialog)
     #expect(await fixture.written.bytes.isEmpty)
+  }
+
+  @Test(
+    "A dialog its terminal cuts short is answered in a taller one, then given back its size (#915)",
+    arguments: ["touch alpha", "rm alpha"])
+  func cutDialog(_ drawn: String) async {
+    // Drawn whole, it may prove to be another command's: nothing is typed then either.
+    let expected: AnswerAgentRequest.Outcome = drawn == "touch alpha" ? .sent : .otherDialog
+    let fixture = Fixture()
+    await fixture.start()
+    let request = await fixture.ask("touch alpha")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:touch alpha")
+    await fixture.screen.show("cut: 37")
+    let rows = Heights()
+    let (screen, written) = (fixture.screen, fixture.written)
+    let answer = AnswerAgentRequest(
+      tracker: fixture.tracker,
+      write: { _, bytes in
+        // Never typed into the terminal that shows only a part.
+        #expect(await rows.asked.count == 1)
+        #expect(await rows.restored == 0)
+        await written.append(bytes)
+        return true
+      },
+      screen: { _ in await screen.text },
+      enlarge: { _, count in
+        await rows.ask(count)
+        await screen.show("$ \(drawn)")
+        return true
+      },
+      restore: { _ in await rows.restore() },
+      sleep: { _ in await Task.yield() })
+    #expect(await answer(.allowOnce, to: request) == expected)
+    #expect(await written.bytes == (expected == .sent ? [[0x79]] : []))
+    #expect(await rows.asked == [104])
+    #expect(await rows.restored == 1)
+  }
+
+  @Test("Still cut short in a taller terminal, or too tall for any: nothing is typed (#915)")
+  func cutForGood() async {
+    for (lines, enlarged) in [(37, 1), (5_000, 0)] {
+      let fixture = Fixture()
+      await fixture.start()
+      let request = await fixture.ask("touch alpha")
+      await fixture.tracker.terminalNotification(fixture.id, "whole:touch alpha")
+      await fixture.screen.show("cut: \(lines)")
+      let rows = Heights()
+      let (screen, written) = (fixture.screen, fixture.written)
+      let answer = AnswerAgentRequest(
+        tracker: fixture.tracker,
+        write: { _, bytes in
+          await written.append(bytes)
+          return true
+        },
+        screen: { _ in await screen.text },
+        enlarge: { _, count in
+          await rows.ask(count)
+          return true
+        },
+        restore: { _ in await rows.restore() },
+        sleep: { _ in await Task.yield() })
+      #expect(await answer(.allowOnce, to: request) == .otherDialog)
+      #expect(await written.bytes.isEmpty)
+      #expect(await rows.asked.count == enlarged)
+      #expect(await rows.restored == enlarged)
+      #expect(
+        await fixture.tracker.dialogSeen("cut: \(lines)", insteadOf: request) == .cutShort)
+    }
+  }
+
+  @Test("A command without the tabs of another waiting: the dialog may be either's (#915)")
+  func tabsOfAnother() async {
+    let fixture = Fixture()
+    await fixture.start()
+    let first = await fixture.ask("echo a\tb")
+    _ = await fixture.ask("echo ab")
+    await fixture.tracker.terminalNotification(fixture.id, "start:echo a")
+    await fixture.screen.show("$ echo ab")
+    #expect(await fixture.answer(.allowOnce, to: first) == .otherDialog)
+    #expect(await fixture.written.bytes.isEmpty)
+    #expect(
+      await fixture.tracker.dialogSeen("$ echo ab", insteadOf: first) == .severalRequests)
+    #expect(await fixture.tracker.dialogSeen("$ ls", insteadOf: first) == .unknownRequest)
+    #expect(await fixture.tracker.dialogSeen(nil, insteadOf: first) == .noScreen)
+  }
+
+  @Test("Tabs left out by the dialog of a command alone: it is answered (#915)")
+  func tabsAlone() async {
+    let fixture = Fixture()
+    await fixture.start()
+    let request = await fixture.ask("echo a\tb")
+    await fixture.tracker.terminalNotification(fixture.id, "start:echo a")
+    await fixture.screen.show("$ echo ab")
+    #expect(await fixture.answer(.allowOnce, to: request) == .sent)
+  }
+
+  @Test("Tabs left out, a command that reads the same settled earlier: nothing is typed (#915)")
+  func tabsOfOneSettled() async {
+    let fixture = Fixture()
+    await fixture.start()
+    let settled = await fixture.ask("echo ab")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(await eventually(fixture.tracker, fixture.id) { $0?.requests.isEmpty == true })
+    let request = await fixture.ask("echo a\tb")
+    #expect(request != settled)
+    await fixture.tracker.terminalNotification(fixture.id, "start:echo a")
+    await fixture.screen.show("$ echo ab")
+    #expect(await fixture.answer(.allowOnce, to: request) == .otherDialog)
+    #expect(await fixture.written.bytes.isEmpty)
+  }
+
+  @Test("Tabs left out, a request taken away on a guess: nothing is typed (#915)")
+  func tabsTrackLost() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("echo a\tb")
+    let request = await fixture.ask("echo a\tb")
+    await fixture.tracker.terminalNotification(fixture.id, "start:echo a")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(
+      await eventually(fixture.tracker, fixture.id) { $0?.requests.map(\.id) == [request] })
+    #expect(await fixture.tracker.state(for: fixture.id)?.isTrackLost == true)
+    await fixture.screen.show("$ echo ab")
+    #expect(await fixture.answer(.allowOnce, to: request) == .otherDialog)
+    #expect(await fixture.written.bytes.isEmpty)
+  }
+
+  @Test("The command left has no tab, the one taken away on a guess has: nothing is typed (#915)")
+  func tabsOfOneTakenAway() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("echo a\tb")
+    let request = await fixture.ask("echo ab")
+    await fixture.tracker.terminalNotification(fixture.id, "start:echo a")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(
+      await eventually(fixture.tracker, fixture.id) { $0?.requests.map(\.id) == [request] })
+    await fixture.screen.show("$ echo ab")
+    #expect(await fixture.answer(.allowOnce, to: request) == .otherDialog)
+    #expect(await fixture.written.bytes.isEmpty)
+  }
+
+  @Test("A command drawn otherwise, a space where the other has a tab, is no doubt (#915)")
+  func spaceIsNoTab() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("then echo a")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(await eventually(fixture.tracker, fixture.id) { $0?.requests.isEmpty == true })
+    let request = await fixture.ask("then\techo a")
+    await fixture.tracker.terminalNotification(fixture.id, "start:then")
+    await fixture.screen.show("$ thenecho a")
+    #expect(await fixture.answer(.allowOnce, to: request) == .sent)
+  }
+
+  @Test("A command settled earlier, only its line ends apart, is no doubt (#915)")
+  func laidOutOtherwise() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("echo a\n")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(await eventually(fixture.tracker, fixture.id) { $0?.requests.isEmpty == true })
+    let request = await fixture.ask("echo a")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:echo a")
+    await fixture.screen.show("$ echo a")
+    #expect(await fixture.answer(.allowOnce, to: request) == .sent)
+  }
+
+  @Test("A script tried again with another indent, the first one settled, is answered (#915)")
+  func indentedAgain() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("if x:\nrun")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(await eventually(fixture.tracker, fixture.id) { $0?.requests.isEmpty == true })
+    let request = await fixture.ask("if x:\n  run")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:if x:\n  run")
+    await fixture.screen.show("$ if x:\n> run")
+    #expect(await fixture.answer(.allowOnce, to: request) == .sent)
+  }
+
+  @Test("The same two scripts, the first taken away on a guess: nothing is typed (#915)")
+  func indentedTrackLost() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("if x:\nrun")
+    let request = await fixture.ask("if x:\n  run")
+    await fixture.tracker.terminalNotification(fixture.id, "start:if x:")
+    await fixture.logs.write("done", at: t1, for: fixture.id)
+    #expect(
+      await eventually(fixture.tracker, fixture.id) { $0?.requests.map(\.id) == [request] })
+    await fixture.screen.show("$ if x:\n> run")
+    #expect(await fixture.answer(.allowOnce, to: request) == .otherDialog)
+    #expect(await fixture.written.bytes.isEmpty)
+  }
+
+  @Test("The dialog leaves its place to another between any two readings: nothing is typed (#915)")
+  func changedBeforeTheKey() async {
+    // Never changed, then from each reading on: the last one is right before the key.
+    var readings = Int.max
+    var changesAfter = Int.max
+    repeat {
+      let fixture = Fixture()
+      await fixture.start()
+      let request = await fixture.ask("touch alpha")
+      await fixture.tracker.terminalNotification(fixture.id, "whole:touch alpha")
+      let (count, written, limit) = (Count(), fixture.written, changesAfter)
+      let answer = AnswerAgentRequest(
+        tracker: fixture.tracker,
+        write: { _, bytes in
+          await written.append(bytes)
+          return true
+        },
+        screen: { _ in
+          await count.add()
+          return await count.value <= limit ? "$ touch alpha" : "$ touch beta"
+        },
+        sleep: { _ in await Task.yield() })
+      let outcome = await answer(.allowOnce, to: request)
+      if changesAfter == Int.max {
+        #expect(outcome == .sent)
+        readings = await count.value
+        #expect(readings >= 3)
+        changesAfter = 0
+      } else {
+        #expect(outcome == .otherDialog, "after \(changesAfter) readings")
+        #expect(await written.bytes.isEmpty, "after \(changesAfter) readings")
+      }
+      changesAfter += 1
+    } while changesAfter < readings
   }
 
   @Test("A request the dialog drawn cannot be stays answered in the session")

@@ -258,11 +258,17 @@ public final class TerminalPaneFeed: TerminalViewSource {
       scrollback: TerminalScrollbackLimits.default.maximumLineCount, palette: palette)
     let (stream, continuation) = AsyncStream.makeStream(of: Command.self)
     // One consumer, one order: keys and sizes reach the process as the user made them.
-    Task.detached {
+    Task.detached { [weak pane] in
       for await command in stream {
         switch command {
         case .write(let bytes, let session): await session.write(bytes)
-        case .resize(let size, let session): await session.resize(to: size)
+        case .resize(let size, let session):
+          // Taller while an answer holds it so (#915), which may end as it is being told.
+          var given: TerminalSize?
+          while case let wanted = await pane?.sizeToGive(for: size) ?? size, wanted != given {
+            await session.resize(to: wanted)
+            given = wanted
+          }
         }
       }
     }

@@ -207,6 +207,8 @@ Name: "{autodesktop}\Polyvibe"; Filename: "{app}\Polyvibe.exe"; Tasks: desktopic
 [Registry]
 ; The name and the icon of the notifications (#508), which the application writes when it starts.
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.hadrienl.VibeManager"; Flags: dontcreatekey uninsdeletekey
+; What Windows calls when Polyvibe crashes, which the detailed log writes and takes away (#905).
+Root: HKCU; Subkey: "Software\Microsoft\Windows\Windows Error Reporting\RuntimeExceptionHelperModules"; ValueType: none; ValueName: "{app}\PolyvibeCrash.dll"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
 Filename: "{app}\Polyvibe.exe"; Description: "{cm:LaunchProgram,Polyvibe}"; Flags: nowait postinstall skipifsilent

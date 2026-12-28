@@ -600,6 +600,9 @@ public protocol AgentAnswerKeymap: Sendable {
   var readsRequestOnScreen: Bool { get }
   /// The dialog drawn last, as the screen shows it, or `nil` when it cannot be read whole.
   func drawnDialog(onScreen text: String) -> AgentDrawnDialog?
+  /// How many lines what the dialog drawn last asks takes, when its terminal is too short to show
+  /// them all (#915): `nil` when nothing says any is left out.
+  func linesOfCutDialog(onScreen text: String) -> Int?
   /// The request a dialog drawn last is, read off the screen, when no hook reports it (#603): the
   /// screen alone then makes a request of it. Its dialog, read, names it.
   func unreportedRequest(onScreen text: String) -> AgentRequestNotice?
@@ -646,6 +649,10 @@ extension AgentAnswerKeymap {
   }
 
   public func drawnDialog(onScreen text: String) -> AgentDrawnDialog? {
+    nil
+  }
+
+  public func linesOfCutDialog(onScreen text: String) -> Int? {
     nil
   }
 
