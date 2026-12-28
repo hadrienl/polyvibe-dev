@@ -128,6 +128,15 @@ struct CodexLaunchSandboxTests {
         "[permissions.dev]\nextends = \":workspace\"\n[permissions.dev.network]\nenabled = true",
         "{'network'={'enabled'=false}}"
       ),
+      (
+        "[permissions.dev.filesystem.\":workspace_roots\"]\n\".\" = \"write\"\n\".git/hooks\" = \"write\"",
+        "{'filesystem'={':workspace_roots'={'.git/hooks'=\"read\"}}}"
+      ),
+      // Forbidden in every folder of the workspace, so in the one taken out of it.
+      (
+        "[permissions.dev.workspace_roots]\n\"~/other\" = true\n[permissions.dev.filesystem.\":workspace_roots\"]\n\"**/.env\" = \"deny\"",
+        "{'filesystem'={'~/other'={'**/.env'=\"deny\"}},'workspace_roots'={'~/other'=false}}"
+      ),
       // What the profile says over the one it stands on is what counts.
       (
         "[permissions.dev]\nextends = \"base\"\nfilesystem = { \"/a\" = \"deny\" }\n[permissions.base.filesystem]\n\"/a\" = \"write\"\n\"/b\" = \"write\"",
@@ -186,13 +195,32 @@ struct CodexLaunchSandboxTests {
         == CodexLaunchSandbox(options: [
           "permissions.dev={'filesystem'={'/a'=\"deny\",'/b'=\"deny\"}}", named,
         ]))
+    // Opened by the project alone, a path is closed; Codex's own names are not guessed at.
+    let reads = "[permissions.dev.filesystem]\n\"~/mail\" = \"read\""
+    #expect(
+      sandbox(user: [own], project: [reads])
+        == CodexLaunchSandbox(options: [
+          "permissions.dev={'filesystem'={'~/mail'=\"deny\"}}", named,
+        ]))
+    let lost = CodexLaunchSandbox(options: [#"sandbox_mode="read-only""#], losesLimits: true)
+    for text in [
+      "[permissions.dev.filesystem]\n\":root\" = \"read\"",
+      "[permissions.dev.credentials]\nmask_files = false",
+      "[permissions.dev.filesystem]\nglob_scan_max_depth = 1",
+      "[permissions.dev]\nextends = \":workspace\"",
+    ] {
+      #expect(sandbox(user: [own], project: [text]) == lost, "\(text)")
+    }
+    // The strongest file is the one followed, as Codex does.
+    #expect(sandbox(user: [#"default_permissions = ":workspace""#, own]) == .workspace)
+    #expect(sandbox(user: ["model = \"gpt-5.2\"", own]) == CodexLaunchSandbox(options: [named]))
     let other = "default_permissions = \"theirs\"\n[permissions.theirs]\nextends = \":workspace\""
     #expect(
       sandbox(user: [], project: [other])
         == CodexLaunchSandbox(options: [#"sandbox_mode="read-only""#], losesLimits: true))
     #expect(
       sandbox(user: [own], project: [other])
-        == CodexLaunchSandbox(options: [named], losesLimits: true))
+        == CodexLaunchSandbox(options: [named]))
   }
 
   @Test("A conversation left read-only is resumed so")

@@ -59,7 +59,7 @@ public struct ConversationApprovalNotice: Equatable, Sendable {
     if reason == .losesUserLimits {
       return String(
         localized:
-          "Polyvibe could not keep the permission profile of your \(agentName) configuration. This session is read-only, but can read files that profile forbids. To keep the profile, choose As Set in the CLI, then restart the session.",
+          "Polyvibe could not keep the permissions set in the \(agentName) configuration, yours or this project’s. This session is read-only, but may read files they forbid. If this agent offers it, choose As Set in the CLI to keep them, then restart the session.",
         bundle: .module, comment: "Over a session: an agent's name.")
     }
     return String(

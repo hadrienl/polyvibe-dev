@@ -16227,103 +16227,103 @@
         }
       }
     },
-    "Polyvibe could not keep the permission profile of your %@ configuration. This session is read-only, but can read files that profile forbids. To keep the profile, choose As Set in the CLI, then restart the session." : {
+    "Polyvibe could not keep the permissions set in the %@ configuration, yours or this project’s. This session is read-only, but may read files they forbid. If this agent offers it, choose As Set in the CLI to keep them, then restart the session." : {
       "comment" : "Over a session: an agent's name.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تعذّر على Polyvibe الإبقاء على ملف تعريف الأذونات في إعدادات %@ لديك. هذه الجلسة للقراءة فقط، لكنها تستطيع قراءة ملفات يمنعها ملف التعريف. للإبقاء عليه، اختر «حسب إعداد الـ CLI» ثم أعد تشغيل الجلسة."
+            "value" : "تعذّر على Polyvibe الإبقاء على الأذونات المحددة في إعدادات %@، سواء إعداداتك أو إعدادات هذا المشروع. هذه الجلسة للقراءة فقط، لكنها قد تقرأ ملفات تمنعها تلك الأذونات. للإبقاء عليها، اختر «حسب إعداد الـ CLI» إن كان هذا الوكيل يوفّره، ثم أعد تشغيل الجلسة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe konnte das Berechtigungsprofil deiner %@-Konfiguration nicht beibehalten. Diese Sitzung ist schreibgeschützt, kann aber Dateien lesen, die das Profil verbietet. Um das Profil beizubehalten, wähle „Wie in der CLI eingestellt“ und starte die Sitzung neu."
+            "value" : "Polyvibe konnte die Berechtigungen aus der %@-Konfiguration – deiner oder der dieses Projekts – nicht beibehalten. Diese Sitzung ist schreibgeschützt, kann aber möglicherweise Dateien lesen, die dort verboten sind. Um sie beizubehalten, wähle „Wie in der CLI eingestellt“, falls dieser Agent es anbietet, und starte die Sitzung neu."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe no ha podido conservar el perfil de permisos de tu configuración de %@. Esta sesión es de solo lectura, pero puede leer archivos que ese perfil prohíbe. Para conservar el perfil, elige «Según la CLI» y reinicia la sesión."
+            "value" : "Polyvibe no ha podido conservar los permisos definidos en la configuración de %@, la tuya o la de este proyecto. Esta sesión es de solo lectura, pero quizá pueda leer archivos que esos permisos prohíben. Para conservarlos, elige «Según la CLI» si este agente lo ofrece y reinicia la sesión."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe n’a pas pu garder le profil de permissions de votre configuration %@. Cette session est en lecture seule, mais peut lire des fichiers que ce profil interdit. Pour garder le profil, choisissez « Réglage de la CLI », puis relancez la session."
+            "value" : "Polyvibe n’a pas pu garder les permissions définies dans la configuration de %@, la vôtre ou celle de ce projet. Cette session est en lecture seule, mais peut lire des fichiers qu’elles interdisent. Pour les garder, choisissez « Réglage de la CLI » si cet agent le propose, puis relancez la session."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe आपके %@ कॉन्फ़िगरेशन की अनुमति प्रोफ़ाइल को बनाए नहीं रख सका। यह सत्र केवल पढ़ने के लिए है, लेकिन वे फ़ाइलें पढ़ सकता है जिन्हें प्रोफ़ाइल रोकती है। प्रोफ़ाइल बनाए रखने के लिए “CLI की सेटिंग के अनुसार” चुनें, फिर सत्र को फिर से शुरू करें।"
+            "value" : "Polyvibe %@ के कॉन्फ़िगरेशन में सेट की गई अनुमतियाँ बनाए नहीं रख सका, चाहे वे आपकी हों या इस प्रोजेक्ट की। यह सत्र केवल पढ़ने के लिए है, लेकिन वे फ़ाइलें पढ़ सकता है जिन्हें ये अनुमतियाँ रोकती हैं। इन्हें बनाए रखने के लिए, यदि यह एजेंट इसकी सुविधा देता है, तो “CLI की सेटिंग के अनुसार” चुनें, फिर सत्र को फिर से शुरू करें।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe non ha potuto mantenere il profilo di autorizzazioni della tua configurazione di %@. Questa sessione è in sola lettura, ma può leggere file che il profilo vieta. Per mantenere il profilo, scegli “Come nella CLI”, poi riavvia la sessione."
+            "value" : "Polyvibe non ha potuto mantenere le autorizzazioni definite nella configurazione di %@, la tua o quella di questo progetto. Questa sessione è in sola lettura, ma potrebbe leggere file che esse vietano. Per mantenerle, scegli “Come nella CLI” se questo agente lo offre, poi riavvia la sessione."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe は %@ の設定にある権限プロファイルを維持できませんでした。このセッションは読み取り専用ですが、プロファイルが禁止しているファイルも読み取れます。プロファイルを維持するには、「CLI の設定どおり」を選んでからセッションを再起動してください。"
+            "value" : "Polyvibe は %@ の設定（あなたの設定またはこのプロジェクトの設定）にある権限を維持できませんでした。このセッションは読み取り専用ですが、その権限で禁止されているファイルを読み取れる場合があります。維持するには、このエージェントで選べる場合は「CLI の設定どおり」を選んでからセッションを再起動してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe가 %@ 구성의 권한 프로필을 유지하지 못했습니다. 이 세션은 읽기 전용이지만 프로필이 금지한 파일을 읽을 수 있습니다. 프로필을 유지하려면 ‘CLI 설정대로’를 선택한 다음 세션을 다시 시작하세요."
+            "value" : "Polyvibe가 %@ 구성(사용자 구성 또는 이 프로젝트의 구성)에 설정된 권한을 유지하지 못했습니다. 이 세션은 읽기 전용이지만 해당 권한이 금지한 파일을 읽을 수도 있습니다. 권한을 유지하려면 이 에이전트에서 제공하는 경우 ‘CLI 설정대로’를 선택한 다음 세션을 다시 시작하세요."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe kon het machtigingsprofiel van je %@-configuratie niet behouden. Deze sessie is alleen-lezen, maar kan bestanden lezen die dat profiel verbiedt. Kies ‘Zoals ingesteld in de CLI’ om het profiel te behouden en start de sessie daarna opnieuw."
+            "value" : "Polyvibe kon de machtigingen uit de %@-configuratie, die van jou of van dit project, niet behouden. Deze sessie is alleen-lezen, maar kan mogelijk bestanden lezen die daarin verboden zijn. Kies ‘Zoals ingesteld in de CLI’ om ze te behouden, als deze agent dat aanbiedt, en start de sessie daarna opnieuw."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe nie udało się zachować profilu uprawnień z konfiguracji %@. Ta sesja jest tylko do odczytu, ale może czytać pliki, których ten profil zabrania. Aby zachować profil, wybierz „Jak w CLI”, a potem uruchom sesję ponownie."
+            "value" : "Polyvibe nie udało się zachować uprawnień z konfiguracji %@ – Twojej lub tego projektu. Ta sesja jest tylko do odczytu, ale może czytać pliki, których te uprawnienia zabraniają. Aby je zachować, wybierz „Jak w CLI”, jeśli ten agent to oferuje, a potem uruchom sesję ponownie."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Polyvibe não conseguiu manter o perfil de permissões da sua configuração do %@. Esta sessão é somente leitura, mas pode ler arquivos que esse perfil proíbe. Para manter o perfil, escolha “Conforme a CLI” e reinicie a sessão."
+            "value" : "O Polyvibe não conseguiu manter as permissões definidas na configuração do %@, a sua ou a deste projeto. Esta sessão é somente leitura, mas talvez leia arquivos que elas proíbem. Para mantê-las, escolha “Conforme a CLI”, se este agente oferecer essa opção, e reinicie a sessão."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe не удалось сохранить профиль разрешений из вашей конфигурации %@. Этот сеанс доступен только для чтения, но может читать файлы, которые профиль запрещает. Чтобы сохранить профиль, выберите «Как в CLI», затем перезапустите сеанс."
+            "value" : "Polyvibe не удалось сохранить разрешения, заданные в конфигурации %@ — вашей или этого проекта. Этот сеанс доступен только для чтения, но может читать файлы, которые они запрещают. Чтобы сохранить их, выберите «Как в CLI», если этот агент предлагает такой вариант, затем перезапустите сеанс."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe, %@ yapılandırmanızdaki izin profilini koruyamadı. Bu oturum salt okunurdur ancak profilin yasakladığı dosyaları okuyabilir. Profili korumak için “CLI ayarına göre” seçeneğini belirleyin, ardından oturumu yeniden başlatın."
+            "value" : "Polyvibe, %@ yapılandırmasında (sizin veya bu projenin) belirlenen izinleri koruyamadı. Bu oturum salt okunurdur ancak bu izinlerin yasakladığı dosyaları okuyabilir. İzinleri korumak için bu ajan sunuyorsa “CLI ayarına göre” seçeneğini belirleyin, ardından oturumu yeniden başlatın."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe не вдалося зберегти профіль дозволів із вашої конфігурації %@. Цей сеанс лише для читання, але може читати файли, які профіль забороняє. Щоб зберегти профіль, виберіть «Як у CLI», а потім перезапустіть сеанс."
+            "value" : "Polyvibe не вдалося зберегти дозволи, задані в конфігурації %@ — вашій або цього проєкту. Цей сеанс лише для читання, але може читати файли, які вони забороняють. Щоб зберегти їх, виберіть «Як у CLI», якщо цей агент пропонує такий варіант, а потім перезапустіть сеанс."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe 无法保留你的 %@ 配置中的权限配置文件。此会话为只读，但可以读取该配置文件禁止读取的文件。要保留该配置文件，请选择“按 CLI 设置”，然后重新启动会话。"
+            "value" : "Polyvibe 无法保留 %@ 配置（你的配置或此项目的配置）中设置的权限。此会话为只读，但可能会读取这些权限禁止读取的文件。要保留这些权限，如果此智能体提供“按 CLI 设置”，请选择它，然后重新启动会话。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe 無法保留你的 %@ 設定中的權限設定檔。此工作階段為唯讀，但可以讀取該設定檔禁止讀取的檔案。若要保留該設定檔，請選擇「依 CLI 設定」，然後重新啟動工作階段。"
+            "value" : "Polyvibe 無法保留 %@ 設定（你的設定或此專案的設定）中的權限。此工作階段為唯讀，但可能會讀取這些權限禁止讀取的檔案。若要保留這些權限，如果此代理程式提供「依 CLI 設定」，請選擇它，然後重新啟動工作階段。"
           }
         }
       }

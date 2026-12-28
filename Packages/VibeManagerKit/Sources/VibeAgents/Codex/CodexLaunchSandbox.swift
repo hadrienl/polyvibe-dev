@@ -45,8 +45,10 @@ struct CodexLaunchSandbox: Equatable {
       return
     }
     let builtIn = [":workspace", ":danger-full-access", ":read-only"]
-    let name = files.user.compactMap { $0.values(of: "default_permissions").last }
-      .first { !builtIn.contains($0) }
+    // The strongest file that says a sandbox is the one Codex follows.
+    let name = files.user.first {
+      !($0.values(of: "default_permissions") + $0.values(of: "sandbox_mode")).isEmpty
+    }?.values(of: "default_permissions").last.flatMap { builtIn.contains($0) ? nil : $0 }
     // A project's own profile is unknown to Codex when its folder is not trusted: named, Codex
     // would refuse to start.
     let isForeign = files.project.flatMap { $0.values(of: "default_permissions") }
@@ -66,7 +68,7 @@ struct CodexLaunchSandbox: Equatable {
         self = .unknown
         return
       }
-      self.init(options: held.options, losesLimits: isForeign)
+      self.init(options: held.options)
     } else if isReadOnly {
       self.init(options: Self.readOnly.options, losesLimits: isForeign)
     } else {
@@ -140,30 +142,45 @@ struct CodexHeldProfile {
     }
     var held = Entries()
     for (keys, access) in said.values {
-      if access == "true" { held.set(keys, "false") }
+      if access == "true" {
+        held.set(keys, "false")
+        // What is forbidden in every folder of the workspace stays so in the one taken out.
+        for (path, access) in said.values
+        where access == "deny" && path.starts(with: ["filesystem", ":workspace_roots"]) {
+          // One in the home folder is forbidden by itself, wherever the workspace is.
+          if path.count == 3, path[2].hasPrefix("~") { continue }
+          let here: [String] = ["filesystem", keys[1]] + Array(path.dropFirst(2))
+          guard said.values[here] == nil || said.values[here] == "deny", !said.meets(here) else {
+            return nil
+          }
+          held.set(here, "deny")
+        }
+      }
       if access == "write", isReadOnly || !Self.isInWorkspace(keys) { held.set(keys, "read") }
     }
     // A project may say more of the same profile. Codex heeds it in a trusted folder: the user's
-    // word is said again, and a right only the project gives is not given.
+    // word is said again, and a path only the project opens is closed. Closing one of Codex's own
+    // names would leave the agent nothing to run.
     for setting in project where ancestry.names.contains(setting.keys.dropFirst().first ?? "") {
       let keys = Array(setting.keys.dropFirst(2))
-      switch keys.first {
-      case "description", "credentials": continue
-      case "network": hasNetwork = true
-      default:
-        guard keys.first != "extends", let access = Self.access(keys, setting.value) else {
-          return nil
-        }
-        guard let access, held.values[keys] == nil else { continue }
-        if let own = said.values[keys] {
-          held.set(keys, own)
-        } else if said.meets(keys) {
-          return nil
-        } else if access == "write" {
-          held.set(keys, Self.isInWorkspace(keys) ? "read" : "deny")
-        } else if access == "true" {
-          held.set(keys, "false")
-        }
+      if keys.first == "description" { continue }
+      if keys.first == "network" {
+        hasNetwork = true
+        continue
+      }
+      guard keys.first == "filesystem" || keys.first == "workspace_roots",
+        case .some(.some(let access)) = Self.access(keys, setting.value)
+      else { return nil }
+      if held.values[keys] != nil { continue }
+      if let own = said.values[keys] {
+        held.set(keys, own)
+      } else if said.meets(keys) {
+        return nil
+      } else if access == "true" {
+        held.set(keys, "false")
+      } else if access == "read" || access == "write" {
+        guard !keys[1].hasPrefix(":") else { return nil }
+        held.set(keys, "deny")
       }
     }
     if hasNetwork { held.set(["network", "enabled"], "false") }
@@ -232,14 +249,16 @@ struct CodexHeldProfile {
     }
   }
 
-  /// Whether a right to write stays in the workspace and the temporary folders.
+  /// Whether a right to write stays in the workspace, without what Codex protects there, and the
+  /// temporary folders.
   private static func isInWorkspace(_ keys: [String]) -> Bool {
     let inside = keys.count == 3 ? keys[2] : "."
     switch keys[1] {
     case ":tmpdir", ":slash_tmp": return inside == "."
     case ":workspace_roots":
+      let first = inside.split(separator: "/").first { $0 != "." }?.lowercased()
       return !inside.contains("..") && !inside.contains(where: { "~:\\".contains($0) })
-        && !inside.hasPrefix("/")
+        && !inside.hasPrefix("/") && ![".git", ".codex", ".agents", ".aws"].contains(first ?? "")
     default: return false
     }
   }
