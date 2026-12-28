@@ -247,13 +247,14 @@ struct LeftFirstMessageTests {
 
   private let message = "Read the ticket #411 and begin"
 
+  /// The limit is a number of readings: on a busy machine, a time may pass before the first ones.
   private func follow(
-    _ agent: Agent, wasShown: Bool = false, for limit: Duration = .seconds(20),
+    _ agent: Agent, wasShown: Bool = false, readings limit: Int = 1_000,
     isCurrent: () -> Bool = { true }
   ) async -> SessionLauncher.LeftFirstMessageEnd {
     await SessionLauncher.followLeftFirstMessage(
       message, format: AgentPromptFormat(readsInputOnScreen: true, readsDialogsOnScreen: true),
-      wasShown: wasShown, until: ContinuousClock.now + limit, every: .milliseconds(1),
+      wasShown: wasShown, isOver: { agent.readings >= limit }, every: .milliseconds(1),
       isCurrent: isCurrent, readScreens: { agent.read() }, onShown: { agent.shown += 1 },
       submit: { agent.submit() })
   }
@@ -294,7 +295,7 @@ struct LeftFirstMessageTests {
     #expect(await follow(sent, wasShown: true) == .sent)
     #expect(sent.returns == 0)
     let covered = Agent([.dialog])
-    #expect(await follow(covered, wasShown: true, for: .milliseconds(300)) == .left)
+    #expect(await follow(covered, wasShown: true, readings: 5) == .left)
     #expect(covered.returns == 0)
   }
 
@@ -314,14 +315,14 @@ struct LeftFirstMessageTests {
   func shownThenCovered() async {
     let agent = Agent([.dialog, .prompt(message), .dialog])
     agent.losesReturn = true
-    #expect(await follow(agent, for: .seconds(1)) == .left)
+    #expect(await follow(agent, readings: 5) == .left)
     #expect(agent.returns == 1)
   }
 
   @Test("The dialog still open at the limit, it is given back, and nothing is pressed")
   func dialogOpenUntilTheLimit() async {
     let agent = Agent([.dialog])
-    #expect(await follow(agent, for: .milliseconds(300)) == .notTyped)
+    #expect(await follow(agent, readings: 5) == .notTyped)
     #expect(agent.returns == 0)
     #expect(agent.shown == 0)
   }

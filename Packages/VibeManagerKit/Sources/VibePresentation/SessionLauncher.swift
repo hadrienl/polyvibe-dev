@@ -592,7 +592,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     }
     if wasShown { forget() }
     let end = await Self.followLeftFirstMessage(
-      message, format: format, wasShown: wasShown, until: deadline, isCurrent: isCurrent,
+      message, format: format, wasShown: wasShown,
+      isOver: { ContinuousClock.now >= deadline }, isCurrent: isCurrent,
       readScreens: { await self.screens(of: id) }, onShown: forget,
       submit: {
         guard case .atRest = state?(id) ?? .atRest, !self.hasRecentKeyboardInput(id) else {
@@ -622,19 +623,19 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     case cancelled
   }
 
-  /// Follows such a message until it is sent, or `deadline`. Once the prompt has shown it —
+  /// Follows such a message until it is sent, or `isOver`. Once the prompt has shown it —
   /// `wasShown` when it already had —, one gone from there was sent, or taken away, by the user: it
   /// is never theirs to send again. One the prompt never showed went into the dialog, unless the
   /// conversation shows it. `submit` gives Return again, if it can be.
   package static func followLeftFirstMessage(
     _ message: String, format: AgentPromptFormat, wasShown: Bool,
-    until deadline: ContinuousClock.Instant, every interval: Duration = .milliseconds(500),
+    isOver: () -> Bool, every interval: Duration = .milliseconds(500),
     isCurrent: () -> Bool, readScreens: () async -> TerminalScreens?, onShown: () -> Void,
     submit: () async -> LeftMessageOutcome
   ) async -> LeftFirstMessageEnd {
     var wasShown = wasShown
     var wasGone = false
-    while ContinuousClock.now < deadline, !Task.isCancelled, isCurrent() {
+    while !isOver(), !Task.isCancelled, isCurrent() {
       let screens = await readScreens()
       // Nothing is waited for between this and the end returned.
       guard !Task.isCancelled, isCurrent() else { break }
