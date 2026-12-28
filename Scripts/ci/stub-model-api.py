@@ -17,9 +17,9 @@ on the standard error, its path and size only.
 
 The requests an agent makes of its user (#886) are asked for by the words of a message, `stub-asks
 <what>`, `what` being one of `ASKS`: the answer is then a call to the tool that has the CLI draw its
-own dialog — a command to allow, a file to write, a question — with what this file holds, never
-anything of the request; a file is written in `STUB_FOLDER`. Once the tool has a result, the answer
-is the text again.
+own dialog — a command to allow, a script of many lines, a file to write, a question — with what
+this file holds, never anything of the request; a file is written in `STUB_FOLDER`. Once the tool
+has a result, the answer is the text again.
 
 It is a module: `record-agent-transcripts.py` and `agent-requests.py` serve its `Handler` on
 127.0.0.1, on a free port.
@@ -125,7 +125,11 @@ WINDOWS = sys.platform == "win32"
 COMMAND = "New-Item -ItemType File allowed.txt" if WINDOWS else "touch allowed.txt"
 EDITED = "edited.txt"
 WRITTEN = "written by the stub model\n"
-ASKS = ("command", "edit", "question")
+# Too tall a dialog for a terminal of 24 rows (#915), with a tab, which Codex's leaves out.
+SCRIPT = "\n".join(
+    [f"echo 'line {i} of\ta long command'" for i in range(1, 41)] + [COMMAND]
+)
+ASKS = ("command", "edit", "question", "script")
 
 
 def asked(text):
@@ -231,6 +235,7 @@ def codex_call(request):
 
 def codex_item(ask, offered):
     escalated = {"sandbox_permissions": "require_escalated", "justification": "May I create a file?"}
+    command = SCRIPT if ask == "script" else COMMAND
     patch = f"*** Begin Patch\n*** Add File: {EDITED}\n+{WRITTEN}*** End Patch\n"
 
     def function(name, arguments):
@@ -243,17 +248,17 @@ def codex_item(ask, offered):
         item = function("request_user_input", {"questions": [dict(QUESTION, id="color")]})
     elif "exec" in offered:
         script = (
-            f"tools.exec_command({json.dumps(dict(escalated, cmd=COMMAND))})"
-            if ask == "command"
+            f"tools.exec_command({json.dumps(dict(escalated, cmd=command))})"
+            if ask in ("command", "script")
             else f"tools.apply_patch({json.dumps(patch)})"
         )
         item = custom("exec", f"text(await {script})", namespace="functions")
     elif ask == "edit":
         item = custom("apply_patch", patch)
     elif "exec_command" in offered:
-        item = function("exec_command", dict(escalated, cmd=COMMAND))
+        item = function("exec_command", dict(escalated, cmd=command))
     else:
-        item = function("shell_command", dict(escalated, command=COMMAND))
+        item = function("shell_command", dict(escalated, command=command))
     unique = uuid.uuid4().hex[:20]
     return dict(item, id=f"fc_stub_{unique}", call_id=f"call_stub_{unique}")
 

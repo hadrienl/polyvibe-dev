@@ -133,7 +133,9 @@ public struct AgentDrawnDialog: Hashable, Sendable {
 
   /// Whether `command` is what the dialog shows over `shown`'s lines: each line word for word,
   /// blank for blank, and between two of them nothing, or only blanks — a line wrapped inside a
-  /// word, in place of a space, a newline of the command itself, its indent taken off.
+  /// word, in place of a space, a newline of the command itself, its indent taken off. A tab takes
+  /// no room in Codex's dialog: `then<tab>echo` is drawn `thenecho` (0.179, #915). A command that
+  /// has none, waiting too, fits as well: neither is then the only one, and nothing is typed.
   static func fits(_ command: String, shownAs shown: String) -> Bool {
     let lines = shown.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
       .filter { !$0.isEmpty }
@@ -142,8 +144,9 @@ public struct AgentDrawnDialog: Hashable, Sendable {
       #"\A\s*"# + lines.map(NSRegularExpression.escapedPattern(for:)).joined(separator: #"\s*"#)
       + #"\s*\z"#
     guard let expression = try? NSRegularExpression(pattern: pattern) else { return false }
-    return expression.firstMatch(in: command, range: NSRange(command.startIndex..., in: command))
-      != nil
+    return [command, command.replacingOccurrences(of: "\t", with: "")].contains {
+      expression.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil
+    }
   }
 
   /// The files a patch writes to, made absolute against its working directory as Codex shows

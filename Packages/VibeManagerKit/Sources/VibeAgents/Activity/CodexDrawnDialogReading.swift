@@ -175,6 +175,18 @@ enum CodexDrawnDialogReading {
     line.hasPrefix("[…") || line.hasPrefix("[...")
   }
 
+  /// The lines Codex counts in what its dialog asks, when it leaves some out: `[… 37 lines] ⌃a view
+  /// all` right above the options (0.179, #915). `nil` when the screen ends on no such dialog.
+  static func linesOfCutDialog(onScreen text: String) -> Int? {
+    guard AgentDialogScreen(screen: text) != nil else { return nil }
+    let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+      .filter { !$0.isEmpty }
+    guard let options = lines.lastIndex(where: isFirstOption), options > 0,
+      let count = lines[options - 1].prefixMatch(of: #/\[(?:…|\.\.\.) ([0-9]{1,6}) lines?\]/#)
+    else { return nil }
+    return Int(count.1)
+  }
+
   /// Every path after a `Destination:`, its wrapped lines joined, up to a blank line or the next.
   static func destinations(in header: [String]) -> Set<String> {
     var paths: Set<String> = []

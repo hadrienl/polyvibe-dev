@@ -2757,8 +2757,18 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   2.1.358 was recognised, and an answer other than a refusal was never typed. Under Windows the
   screen is read at the size its history was written for. The card's words
   come from the agent's report, whole, never from that screen, which only tells whose dialog is
-  drawn: one taller than the terminal is read cut, names no Codex request, and no key is typed. It
-  is then answered in the terminal. A report cut short may only be refused, and the card says so.
+  drawn: one taller than the terminal is read cut, names no Codex request, and no key is typed.
+- **A dialog too tall for its terminal (#915).** Codex leaves out the end of a long command, or of
+  many files, and says so right above its options: `[… 37 lines] ⌃a view all`. In the 24 rows of a
+  terminal never shown, a script of some fifteen lines is enough, and every try was refused the same.
+  For the time of the answer, the terminal is made tall enough for the whole dialog, which is then
+  read, checked and answered as any other, and given its size back. Still cut, or past 200 lines, it
+  is answered in the terminal. The Mac does not do this yet.
+- **Tabs.** Codex draws none: `then<tab>echo` reads `thenecho`. The command reported is compared
+  without its tabs too; should another one waiting read the same, nothing is typed.
+- **Why an answer was not typed** is in the diagnostics: `dialog`, beside `outcome: otherDialog`,
+  says what the screen showed (`cutShort`, `unread`, `unknownRequest`…), never its words.
+- **A report cut short** may only be refused, and the card says so.
 - **A patch's paths on Windows.** Codex's dialog names the files with `\`, where the reading
   expected `/`: no edit could be allowed. In a Windows folder, told by its path, the two are one.
 - **Not covered:** Antigravity's dialogs nobody reports, whose screens this reading does not know,

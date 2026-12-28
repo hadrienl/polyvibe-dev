@@ -521,6 +521,33 @@ public actor TrackAgentActivity {
     return named == id && tracked.state.requests.first?.id == id
   }
 
+  /// How many lines what the dialog drawn asks takes, when the terminal is too short for it.
+  public func linesOfCutDialog(_ text: String?, in session: SessionID) -> Int? {
+    text.flatMap { sessions[session]?.decoder?.answerKeymap?.linesOfCutDialog(onScreen: $0) }
+  }
+
+  /// The dialog `text` shows, as far as the session's CLI lets it be read.
+  public func drawnDialog(_ text: String?, in session: SessionID) -> AgentDrawnDialog? {
+    text.flatMap { sessions[session]?.decoder?.answerKeymap?.drawnDialog(onScreen: $0) }
+  }
+
+  /// What the screen showed instead of the request's dialog, for the diagnostics: a kind, never a
+  /// word of what is on it (#915).
+  public func dialogSeen(_ text: String?, insteadOf id: AgentRequestID) -> AgentDialogSeen {
+    guard let text else { return .noScreen }
+    if linesOfCutDialog(text, in: id.sessionID) != nil { return .cutShort }
+    guard let dialog = drawnDialog(text, in: id.sessionID) else {
+      return dialogScreen(text, in: id.sessionID) == nil ? .noDialog : .unread
+    }
+    guard let state = sessions[id.sessionID]?.state else { return .noScreen }
+    let matching = state.requests.filter(dialog.matches)
+    guard matching.contains(where: { $0.id == id }) else {
+      return matching.isEmpty ? .unknownRequest : .otherRequest
+    }
+    if matching.count > 1 { return .severalRequests }
+    return state.isTrackLost ? .trackLost : .itsOwn
+  }
+
   /// Only the oldest readable permission is watched; nothing is typed by this observation.
   public func awaitsPermissionDialog(_ id: AgentRequestID) -> Bool {
     guard let tracked = sessions[id.sessionID],
