@@ -278,6 +278,48 @@ struct DesktopWebPanelTests {
     }
   }
 
+  @Test("The window's button of the web view follows whoever changes it, as the Mac's does (#918)")
+  func windowButton() async throws {
+    try await withPanel(Computer()) { panel, session in
+      let model = panel.model
+      var button: WebViewButtonState { WebViewButtonState(model) }
+      let command = {
+        DesktopMenus(model: model, surfaces: .webView, openURL: { _ in }).resolve()
+          .flatMap(\.children).first { $0.id == "toggle-web-view" }
+      }
+      #expect(button.isEnabled)
+      #expect(!button.isOpen)
+      #expect(button.title == "Show Web View")
+      #expect(button.tooltip == "Show Web View (Alt+Shift+B)")
+      #expect(button.spokenState == "Hidden")
+
+      // An agent opens a page.
+      panel.workspace.open(
+        try #require(URL(string: "https://example.com/")), in: session, openedBy: .agent)
+      #expect(button.title == "Hide Web View")
+      #expect(button.spokenState == "Shown")
+      #expect(try #require(command()).title == button.title)
+
+      // Too narrow for both, a press swaps them and closes nothing.
+      panel.roomChanged(to: 700)
+      model.toggleWebView()
+      #expect(panel.arrangement == .inTurn(showsWeb: false))
+      #expect(button.isOpen)
+      model.toggleWebView()
+      #expect(panel.arrangement == .inTurn(showsWeb: true))
+
+      panel.roomChanged(to: 1_100)
+      model.toggleWebView()
+      #expect(panel.arrangement == .hidden)
+      #expect(!button.isOpen)
+
+      // Without a session, there is no web view to show.
+      model.select(nil)
+      #expect(!button.isEnabled)
+      #expect(try #require(command()).isEnabled == false)
+    }
+  }
+
   @Test("Beside the session, the web view has the user's width as far as the session keeps its own")
   func widthBesideTheSession() async throws {
     try await withPanel(Computer()) { panel, _ in

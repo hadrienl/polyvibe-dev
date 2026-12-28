@@ -267,6 +267,7 @@ def main():
     shot("long-message")
     ask("compose 0")
     expect("the field is empty again", lambda r: not r["composerText"])
+    reach("Show Web View", "push button")
     # The usage goes from "0 min" to "< 1 min" when it is counted again, every thirty seconds.
     for name, screen in (("Usage, ", "usage"), ("Session Notes, Empty", "notes")):
         reach(name, "push button", starts=screen == "usage")

@@ -2066,11 +2066,14 @@ the type and the buttons that come with it.
 - **A long free name** — a theme's, a model's — has its menu under the title of its setting: beside
   it, a narrow window left the title a letter a line.
 - **The window.** On Windows its content goes up into the title bar (`WindowTitleBar+WinUI.swift`):
-  the sidebar's button, the menus, Open Quickly drawn as a search field and the settings, with an
+  the sidebar's button, the menus, Open Quickly drawn as a search field, the web view's button (#918)
+  and the settings, with an
   empty area between them that moves the window, so that no region of a control has to be declared.
   Mica is under all of it: SwiftCrossUI paints the window's content at each update, and
   `NativeLook.dress` clears it after. Without transparency WinUI puts a plain colour in its place.
-  On Linux the same commands are in GNOME's header bar.
+  On Linux the same commands are in GNOME's header bar. The web view's button is the Mac's: its texts
+  and its state come from `WebViewButtonState`, which the menu's command reads too, and in a window
+  too narrow for both a press swaps the session and the web view.
 - **Two columns** (`ShellColumns`), the sidebar folded and resized by its edge on both systems, by the
   layout the Mac keeps too (`WorkspaceLayoutController`): SwiftCrossUI's split view has no divider on
   Windows. Folded, the sidebar is hidden and not taken away: its list is made once.

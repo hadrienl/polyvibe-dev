@@ -275,11 +275,8 @@ public final class DesktopMenus {
         .option("0"), needs: .sidebarFold
       ) { [model] in model.layout.setSidebarVisible(!model.layout.columns.isSidebarVisible) },
       button(
-        "toggle-web-view",
-        model.isWebViewOpen
-          ? String(localized: "Hide Web View", bundle: .module)
-          : String(localized: "Show Web View", bundle: .module),
-        .option("b"), needs: .webView, enabled: model.isWebViewAvailable
+        "toggle-web-view", WebViewButtonState.title(isOpen: model.isWebViewOpen),
+        WebViewButtonState.shortcut, needs: .webView, enabled: model.isWebViewAvailable
       ) { [model] in model.toggleWebView() },
       button(
         "edit-notes", String(localized: "Edit Notes", bundle: .module), .command("d"),

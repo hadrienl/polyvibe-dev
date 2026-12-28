@@ -54,6 +54,10 @@ checks = {
     and first["tabsAfterSignIn"] == first["tabs"],
     "the page is back once the panel is closed and opened": first["pageBack"]
     and second["pageBack"],
+    "the window's button of the web view follows the panel, and an agent that opens it": all(
+        [title.split(" Web View")[0] for title in run["button"]] == ["Show", "Hide", "Hide"]
+        for run in (first, second)
+    ),
     "narrow window: the session and the web view in turn, the page whole": takes_turns(first)
     and takes_turns(second),
     "narrow window: the choice between them is shown": all(

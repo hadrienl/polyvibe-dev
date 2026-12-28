@@ -194,6 +194,54 @@ try {
   $null = Expect 'it is low again once empty' {
     param($r) -not $r.composerText -and $r.composerHeight -le 65 -and $r.composerRoom -ge 40 }
 
+  # The title bar's button of the web view (#918), clicked: in turn with the session in a window too
+  # narrow for both, as on the Mac, beside it otherwise; it follows the shortcut too.
+  function Assert-Web([string] $What, [string] $Title, [string] $Shown) {
+    $null = Expect $What { param($r) $r.webButton -ceq $Title -and $r.webShown -ceq $Shown }
+  }
+  # Moves the window to the top left of the screen (SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE), and
+  # waits for the report of that place: the button is at its right end.
+  function Move-ToCorner {
+    $process.Refresh()
+    [PolyvibeCreation.Native]::SetWindowPos($process.MainWindowHandle, [IntPtr]::Zero, 0, 0, 0, 0, 0x15) | Out-Null
+    $corner = [int[]] @(0, 0)
+    [PolyvibeCreation.Native]::ClientToScreen($process.MainWindowHandle, $corner) | Out-Null
+    $right = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Right
+    $null = Expect 'the web view''s button is on the screen' {
+      param($r) @($r.webButtonPoint).Count -eq 2 -and $r.windowPoint[0] -eq $corner[0] -and
+        $r.windowPoint[1] -eq $corner[1] -and $r.webButtonPoint[0] -lt $right - 10 }
+  }
+  Ask 'size 860x640'
+  $null = Expect 'the window is 860 wide' { param($r) $r.windowWidth -eq 860 }
+  Move-ToCorner
+  Assert-Web 'the web view''s button offers to show it' 'Show Web View' 'hidden'
+  Save-Screen 'web-button-hidden'
+  Invoke-PanelClick 'webButtonPoint'
+  Assert-Web 'a click shows the web view, in turn with the session' 'Hide Web View' 'inTurn(showsWeb: true)'
+  Start-Sleep -Seconds 1
+  Save-Screen 'web-button-in-turn'
+  Invoke-PanelClick 'webButtonPoint'
+  Assert-Web 'another shows the session, the web view still open' 'Hide Web View' 'inTurn(showsWeb: false)'
+  Send '%+b'
+  Assert-Web 'the shortcut shows the web view again' 'Hide Web View' 'inTurn(showsWeb: true)'
+  Send '%+(0)'
+  $null = Expect 'the sidebar is folded' { param($r) -not $r.sidebarShown }
+  Ask 'size 1000x640'
+  Assert-Web 'wide enough, they are side by side' 'Hide Web View' 'beside'
+  Start-Sleep -Seconds 1
+  Move-ToCorner
+  Save-Screen 'web-button-beside'
+  Invoke-PanelClick 'webButtonPoint'
+  Assert-Web 'a click hides the web view' 'Show Web View' 'hidden'
+  Send '%+b'
+  Assert-Web 'the shortcut shows it, and the button says so' 'Hide Web View' 'beside'
+  Send '%+b'
+  Assert-Web 'the shortcut hides it, and the button says so' 'Show Web View' 'hidden'
+  Send '%+(0)'
+  $null = Expect 'the sidebar is back' { param($r) $r.sidebarShown }
+  Ask 'size 760x640'
+  $null = Expect 'the window is narrow again' { param($r) $r.windowWidth -eq 760 }
+
   Ask 'ask Background'
   $null = Expect 'a request of the session in the background is in the palette' {
     param($r) (@($r.cards) -join ',') -eq 'Background' }

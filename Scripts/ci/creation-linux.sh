@@ -81,6 +81,13 @@ create() {
 }
 
 expect "500 sessions are shown" "r['sessions'] == 500 and r['active']"
+# Clicks where the report says, in the active window.
+click() {
+  local x y
+  read -r x y < <(/usr/bin/python3 -c 'import json, sys
+print(*[round(x) for x in json.load(open(sys.argv[1]))[sys.argv[2]]])' "$POLYVIBE_CREATION_REPORT" "$1")
+  xdotool mousemove --window "$(xdotool getactivewindow)" "$x" "$y" click 1
+}
 create Background
 create Front
 expect "both sessions are kept" "r['sessions'] == 502"
@@ -135,6 +142,36 @@ done
 ask "compose 0"
 expect "it is low again once empty" "not r['composerText'] and r['composerHeight'] <= 65 and $in_place"
 ask "size 1100x760"
+expect "the window is wide again" "1040 <= r['windowWidth'] <= 1160"
+
+# The header bar's button of the web view (#918), clicked: beside the session once the sidebar leaves
+# it the room, in turn with it otherwise, as on the Mac; it follows the shortcut too.
+hidden="r['webButton'].startswith('Show Web View') and r['webShown'] == 'hidden'"
+open="r['webButton'].startswith('Hide Web View') and r['webShown']"
+expect "the web view's button offers to show it, with its shortcut" \
+  "$hidden and 'Alt+Shift+B' in r['webButton'] and r['webButtonPoint']"
+sleep 1
+shot web-button-hidden
+click webButtonPoint
+expect "a click shows the web view, in turn with the session" "$open == 'inTurn(showsWeb: true)'"
+sleep 1
+shot web-button-in-turn
+click webButtonPoint
+expect "another shows the session, the web view still open" "$open == 'inTurn(showsWeb: false)'"
+xdotool key alt+shift+b
+expect "the shortcut shows the web view again" "$open == 'inTurn(showsWeb: true)'"
+xdotool key alt+shift+0
+expect "the sidebar folded, they are side by side" "$open == 'beside'"
+sleep 1
+shot web-button-beside
+click webButtonPoint
+expect "a click hides the web view" "$hidden"
+xdotool key alt+shift+b
+expect "the shortcut shows it, and the button says so" "$open == 'beside'"
+xdotool key alt+shift+b
+expect "the shortcut hides it, and the button says so" "$hidden"
+xdotool key alt+shift+0
+expect "the sidebar is back" "r['sidebarShown']"
 
 # The sidebar folded, the palette is out of sight: the request opens it.
 xdotool key alt+shift+0
@@ -187,10 +224,7 @@ expect "the conversation is back" "not r['showsTerminal']"
 expect "the menu of the agent lists its models" \
   "'Front' in r['running'] and 'Mock Deep' in r['agentMenu'] and r['agentModel'] == 'mock-fast' and r['agentMenuPoint']"
 open_agent_menu() {
-  local x y
-  read -r x y < <(/usr/bin/python3 -c 'import json, sys
-print(*[round(x) for x in json.load(open(sys.argv[1]))["agentMenuPoint"]])' "$POLYVIBE_CREATION_REPORT")
-  xdotool mousemove --window "$(xdotool getactivewindow)" "$x" "$y" click 1
+  click agentMenuPoint
   expect "a click opens it" "r['agentMenuOpen']"
 }
 open_agent_menu
