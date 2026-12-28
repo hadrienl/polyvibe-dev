@@ -1,12 +1,12 @@
 name: Lab 924 (temporary)
 on:
   push:
-    branches: [lab/924-handles]
+    branches: [lab/924-switch10]
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: lab-924-handles
+  group: lab-924-switch10
   cancel-in-progress: true
 jobs:
   handles:
