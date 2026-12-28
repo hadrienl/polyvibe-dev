@@ -176,7 +176,7 @@ function Test-Fields {
 
   Ask 'page avatars'
   Expect 'the avatars'' page' { param($r) $r.settingsPage -eq 'avatars' }
-  Invoke-Control 'Settings' 'Create a New Avatar'
+  Invoke-Control 'Settings' 'Create a New Avatar, collapsed'
   Test-Field 'an avatar''s description' 'Settings' 'Description' '{ENTER}'
 
   if ($script:failures) { throw "FAILED: fields written over`n$($script:failures -join "`n")" }
