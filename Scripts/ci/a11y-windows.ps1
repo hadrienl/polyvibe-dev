@@ -83,6 +83,13 @@ function Expect([string] $What, [scriptblock] $Condition, [int] $Seconds = 40) {
     Start-Sleep -Milliseconds 100
   }
   Save-Screen 'failed'
+  # What the agent said, or that it said nothing, and whether it is there.
+  Get-ChildItem (Join-Path $data 'AgentActivity') -ErrorAction SilentlyContinue | ForEach-Object {
+    Write-Host "$($_.Name), $($_.Length) bytes, written at $($_.LastWriteTime.ToString('HH:mm:ss.fff'))"
+    Get-Content $_.FullName -ErrorAction SilentlyContinue | Out-Host
+  }
+  Get-CimInstance Win32_Process -Filter "ParentProcessId = $($process.Id)" -ErrorAction SilentlyContinue |
+    ForEach-Object { Write-Host "process $($_.ProcessId), since $($_.CreationDate.ToString('HH:mm:ss.fff')): $($_.CommandLine)" }
   Get-Content (Join-Path $Output 'app.err.log') -Tail 40 -ErrorAction SilentlyContinue
   if ($process.HasExited) { throw "The application ended, exit code $($process.ExitCode) ($What)" }
   throw "FAILED: $What`n$raw"
