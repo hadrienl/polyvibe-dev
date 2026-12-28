@@ -167,17 +167,46 @@ function Save-Window([string] $Name, [string] $Title) {
   "OK: $Name"
 }
 
+# The application in another language. Those of a runner cannot be changed: its English is replaced.
+function Copy-Translated([string] $Language) {
+  $folder = Join-Path $work "Polyvibe-$Language"
+  Copy-Item -Recurse (Split-Path $Executable) $folder
+  Get-ChildItem $folder -Filter "Vibe*.$Language.json" | ForEach-Object {
+    Copy-Item -Force $_.FullName ($_.FullName -replace "\.$Language\.json$", '.en.json')
+  }
+  Join-Path $folder (Split-Path -Leaf $Executable)
+}
+# The title bar in a narrow window, 760 points, in Ukrainian, whose menus are the widest: the web
+# view's button (#918) keeps its place before the settings' and the window's own buttons.
+function Save-LongLanguage {
+  $script:reportPath = Join-Path $work 'report-narrow-uk.json'
+  $env:VIBE_DATA_DIRECTORY = Join-Path $work 'light-6'
+  $env:POLYVIBE_CREATION_REPORT = $reportPath
+  $script:process = Start-Process (Copy-Translated 'uk') -PassThru -RedirectStandardOutput (Join-Path $Output 'app.log') -RedirectStandardError (Join-Path $Output 'app.err.log')
+  $null = $process.Handle
+  Expect 'the sessions are shown in Ukrainian' { param($r) $r.sessions -eq 6 } 240
+  Ask 'select Session 5'
+  Expect 'the web view''s button, in Ukrainian' { param($r) $r.webButton -and $r.webButton -notlike '*Web View*' }
+  Ask 'size 760x640'
+  Expect 'the window is 760 wide' { param($r) $r.windowWidth -eq 760 }
+  Save-Window 'narrow-uk'
+  $r = Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  $right = $r.webButtonPoint[0] - $r.windowPoint[0] + 20
+  # The settings' button, 40 points, and the window's three, 46 each.
+  $said = "the web view's button ends at $right of 760, in Ukrainian"
+  if ($right -gt 760 - 40 - 138 + 1) {
+    $script:problems += "FAILED: pushed under the window's buttons, $said"
+    $script:problems[-1]
+  } else { "OK: $said" }
+  Stop-Process -Id $process.Id -Force
+  $process.WaitForExit()
+}
+
 # The names of the sidebar's columns, whole: in the height asked for before anything was drawn, and as
 # drawn. The application is started at each scale, as a user has it: resized, it lays them out again.
 # 175 % is the most Windows gives a screen of 1920 by 1080.
 function Test-Columns {
-  $french = Join-Path $work 'Polyvibe-fr'
-  Copy-Item -Recurse (Split-Path $Executable) $french
-  # The languages of a runner cannot be changed: its English is replaced.
-  Get-ChildItem $french -Filter 'Vibe*.fr.json' | ForEach-Object {
-    Copy-Item -Force $_.FullName ($_.FullName -replace '\.fr\.json$', '.en.json')
-  }
-  $executables = [ordered]@{ en = $Executable; fr = (Join-Path $french (Split-Path -Leaf $Executable)) }
+  $executables = [ordered]@{ en = $Executable; fr = (Copy-Translated 'fr') }
   $expected = @{ en = 'In Progress'; fr = 'En cours' }
   $env:VIBE_DATA_DIRECTORY = Join-Path $work 'light-6'
   foreach ($step in 0..3) {
@@ -393,6 +422,7 @@ try {
       Stop-Process -Id $process.Id -Force
       $process.WaitForExit()
     }
+    if ($mode -eq 'light') { Save-LongLanguage }
     Save-SessionScreens $mode
     Assert-Stack $process "the screens of a session, $mode"
     Stop-Process -Id $process.Id -Force

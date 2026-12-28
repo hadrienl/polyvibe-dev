@@ -124,6 +124,21 @@ request_screens() {
   kill "$app" && wait "$app" 2>/dev/null || true
   app=
 }
+# The header bar in a narrow window, 760 points or the least GTK gives it, in Ukrainian, a long
+# language: the web view's button (#918) is in it.
+long_language() {
+  export VIBE_DATA_DIRECTORY="$work/data-light-6" POLYVIBE_CREATION_REPORT="$work/report-narrow-uk.json"
+  LANGUAGE=uk LC_ALL=C.UTF-8 "$executable" >"$output/app.log" 2>&1 &
+  app=$!
+  expect "r['sessions'] == 6 and r['active']"
+  ask "select Session 5"
+  expect "r['webButton'] and 'Web View' not in r['webButton']"
+  ask "size 760x640"
+  expect "r['windowWidth'] <= 893"
+  shot narrow-uk Polyvibe
+  kill "$app" && wait "$app" 2>/dev/null || true
+  app=
+}
 /usr/bin/python3 "$repository/Scripts/ci/web-pages.py" 8506 8507 2>"$output/pages.log" &
 pids+=($!)
 for mode in light dark; do
@@ -195,6 +210,7 @@ print(json.load(open(sys.argv[1]))["settingsPages"])' "$POLYVIBE_CREATION_REPORT
     kill "$app" && wait "$app" 2>/dev/null || true
     app=
   done
+  if [[ "$mode" == light ]]; then long_language; fi
   session_screens "$mode"
   request_screens "$mode"
 done
