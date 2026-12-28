@@ -37,6 +37,55 @@
     }
     private static let base = "http://127.0.0.1:8506/"
 
+    /// An account whose figures are made up: the container and the runner are signed in to none.
+    private struct Account: AgentQuotaReporting {
+      let reading: AccountQuotaReading
+      let quotaPageURL: URL?
+      func readQuota() async -> AccountQuotaReading { reading }
+    }
+
+    /// One account far from its limit, one near it, one at it and one signed out (#920).
+    private static func showQuotas() async -> Bool {
+      guard let quotas = model.usage?.quotas, let button = QuotasButton.shown else { return false }
+      if inspector.shown.usage { inspector.toggleUsage() }
+      let now = Date()
+      func windows(_ shares: [(QuotaWindow.Kind, Double)], plan: String?) -> AccountQuotaReading {
+        .measured(
+          AccountQuota(
+            windows: shares.enumerated().map {
+              QuotaWindow(
+                id: "proof-\($0.offset)", kind: $0.element.0, usedFraction: $0.element.1,
+                resetsAt: now.addingTimeInterval(Double($0.offset + 1) * 9_000))
+            }, plan: plan, measuredAt: now))
+      }
+      let accounts: [(name: String, symbol: String, page: String?, reading: AccountQuotaReading)] =
+        [
+          (
+            "Claude Code", "asterisk", "https://example.com/usage",
+            windows([(.session, 0.34), (.weekly, 0.61)], plan: "max")
+          ),
+          (
+            "Codex", "chevron.left.forwardslash.chevron.right", "https://example.com/usage",
+            windows([(.minutes(300), 0.12), (.minutes(10_080), 0.86)], plan: "plus")
+          ),
+          ("Antigravity", "sparkles", nil, windows([(.group("Gemini Models"), 1)], plan: nil)),
+          ("Claude Code 2", "asterisk", nil, .unavailable(.signedOut)),
+        ]
+      quotas.connect(
+        accounts: accounts.enumerated().map { index, account in
+          (
+            QuotaModel.Account(
+              id: "proof-\(index)", name: account.name, symbolName: account.symbol,
+              usageURL: account.page.flatMap(URL.init(string:))),
+            Account(reading: account.reading, quotaPageURL: nil)
+          )
+        })
+      if !button.isOpen { button.toggle() }
+      return await until {
+        button.isOpen && accounts.indices.allSatisfy { quotas.entry(for: "proof-\($0)") != nil }
+      }
+    }
+
     private static func put(_ name: String) async -> Bool {
       switch name {
       case "block":
@@ -73,8 +122,10 @@
         if model.isDrawerShown { model.toggleDrawer() }
         inspector.toggleUsage()
         return await until { inspector.shown.usage }
+      case "quotas": return await showQuotas()
       case "notes":
         if inspector.shown.usage { inspector.toggleUsage() }
+        if let quotas = QuotasButton.shown, quotas.isOpen { quotas.toggle() }
         inspector.notes.toggle()
         guard await until({ inspector.shown.notes }) else { return false }
         // Again until it stays: the notes read from the disk take the place of what is typed before.

@@ -69,6 +69,8 @@ public enum DesktopPalette {
     case error
     /// What is at work.
     case accent
+    /// What is far from its limit (#920).
+    case good
   }
 
   public static func color(_ role: Role, isDark: Bool, increasedContrast: Bool) -> ThemeColor {
@@ -77,10 +79,12 @@ public enum DesktopPalette {
     case (.warning, false): isDark ? "#FFB266" : "#8F4100"
     case (.error, false): isDark ? "#FF9A9A" : "#B01019"
     case (.accent, false): isDark ? "#8CC2F5" : "#0B57A8"
+    case (.good, false): isDark ? "#7FD39A" : "#1A6336"
     case (.secondary, true): isDark ? "#FFFFFF" : "#000000"
     case (.warning, true): isDark ? "#FFC98F" : "#6B2F00"
     case (.error, true): isDark ? "#FFC2C2" : "#8A0008"
     case (.accent, true): isDark ? "#B5D9FA" : "#003F85"
+    case (.good, true): isDark ? "#B8F0C8" : "#0B4A22"
     }
   }
 

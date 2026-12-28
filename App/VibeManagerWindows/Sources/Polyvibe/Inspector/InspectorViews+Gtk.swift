@@ -218,6 +218,7 @@
       gtk_css_provider_load_from_data(
         provider,
         """
+        progressbar.polyvibe-good > trough > progress { background-color: #26a269; border-color: #26a269; }
         progressbar.polyvibe-warning > trough > progress { background-color: #c64600; border-color: #c64600; }
         progressbar.polyvibe-critical > trough > progress { background-color: #c01c28; border-color: #c01c28; }
         label.polyvibe-critical { font-weight: bold; }
@@ -236,12 +237,15 @@
     private let perform: @MainActor (InspectorCommand) -> Void
     private var buttons: [InspectorCommand: WidgetPointer] = [:]
 
-    init(scrolls: Bool = true, perform: @escaping @MainActor (InspectorCommand) -> Void) {
+    init(
+      scrolls: Bool = true, width: Int = InspectorLine.width,
+      perform: @escaping @MainActor (InspectorCommand) -> Void
+    ) {
       InspectorStyle.install()
       self.perform = perform
       column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6)
       if scrolls {
-        gtk_widget_set_size_request(column, gint(InspectorLine.width), -1)
+        gtk_widget_set_size_request(column, gint(width), -1)
         gtk_widget_set_margin_start(column, 8)
         gtk_widget_set_margin_end(column, 8)
         gtk_widget_set_margin_top(column, 8)
@@ -302,6 +306,7 @@
         let bar: WidgetPointer = gtk_progress_bar_new()
         gtk_progress_bar_set_fraction(OpaquePointer(bar), fraction)
         switch line.tone {
+        case .good: gtk_widget_add_css_class(bar, "polyvibe-good")
         case .warning: gtk_widget_add_css_class(bar, "polyvibe-warning")
         case .critical: gtk_widget_add_css_class(bar, "polyvibe-critical")
         case .primary, .secondary: break
@@ -314,6 +319,26 @@
         gtk_widget_set_halign(button, GTK_ALIGN_START)
         connect(button, command)
         return button
+      case .link(let title, let command):
+        let button: WidgetPointer = gtk_button_new_with_label(title)
+        for name in ["flat", "link", "caption"] { gtk_widget_add_css_class(button, name) }
+        gtk_widget_set_halign(button, GTK_ALIGN_START)
+        connect(button, command)
+        return button
+      case .account(let name, let symbolName, let plan, let value):
+        let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8)
+        let title = Self.label(name)
+        gtk_widget_add_css_class(title, "heading")
+        // Beside the name, and what gives way to a long cost.
+        let detail = Self.label(plan ?? "", tone: .secondary)
+        gtk_widget_add_css_class(detail, "caption")
+        gtk_widget_set_hexpand(detail, 1)
+        let cost = Self.label(value, tone: line.tone)
+        gtk_widget_add_css_class(cost, "numeric")
+        for part in [NativeLook.image(Symbol(agent: symbolName)), title, detail, cost] {
+          gtk_box_append(row.cast(GtkBox.self), part)
+        }
+        return row
       case .disclosure(let title, let summary, let isExpanded, let command):
         let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6)
         gtk_box_append(row.cast(GtkBox.self), NativeLook.image(isExpanded ? .open : .closed))
@@ -363,7 +388,7 @@
       gtk_label_set_xalign(native, 0)
       gtk_label_set_max_width_chars(native, 40)
       switch tone {
-      case .primary: break
+      case .primary, .good: break
       case .secondary: gtk_widget_add_css_class(label, "dim-label")
       case .warning: gtk_widget_add_css_class(label, "polyvibe-warning")
       case .critical: gtk_widget_add_css_class(label, "polyvibe-critical")

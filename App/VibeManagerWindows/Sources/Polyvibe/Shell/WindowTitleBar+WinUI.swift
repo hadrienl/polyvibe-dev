@@ -163,8 +163,8 @@
     var openSettings: @MainActor () -> Void
   }
 
-  /// The main window's title bar: the sidebar's button, the menus, Open Quickly, the web view's
-  /// button (#918) and the settings, on one row with the window's own buttons.
+  /// The main window's title bar: the sidebar's button, the menus, Open Quickly, every account's
+  /// quotas (#920), the web view's button (#918) and the settings, on one row with the window's own buttons.
   struct ShellTitleBar: WinUIElementRepresentable {
     @MainActor
     final class Coordinator {
@@ -173,6 +173,8 @@
       let settings = WinUI.Button()
       let web = WinUI.Button()
       var webView: WebViewButton?
+      let gauge = WinUI.Button()
+      var quotas: QuotasButton?
       let searchWords = WinUI.TextBlock()
       let searchKeys = WinUI.TextBlock()
       var glyphs: [WinUI.TextBlock] = []
@@ -205,12 +207,18 @@
 
       fillSearch(coordinator)
       var trailing: [WinUI.FrameworkElement] = [coordinator.search, coordinator.settings]
+      let model = shell.environment.appModel
       if shell.web != nil {
-        let model = shell.environment.appModel
         icon(.web, in: coordinator.web, coordinator) { model.toggleWebView() }
         coordinator.web.margin = WinUI.Thickness(left: 4, top: 0, right: 0, bottom: 0)
         coordinator.webView = WebViewButton(coordinator.web, shell: shell)
         trailing.insert(coordinator.web, at: 1)
+      }
+      if let quotas = QuotasButton.make(coordinator.gauge, model: model) {
+        Self.shape(coordinator.gauge)
+        coordinator.gauge.margin = WinUI.Thickness(left: 4, top: 0, right: 0, bottom: 0)
+        coordinator.quotas = quotas
+        trailing.insert(coordinator.gauge, at: 1)
       }
       parts.arrange(leading: [coordinator.sidebar, menu], trailing: trailing)
       parts.root.sizeChanged.addHandler { [coordinator] _, args in
@@ -229,11 +237,15 @@
       let glyph = NativeLook.glyph(symbol)
       coordinator.glyphs.append(glyph)
       button.content = glyph
+      Self.shape(button)
+      button.click.addHandler { _, _ in MainActor.assumeIsolated { action() } }
+    }
+
+    private static func shape(_ button: WinUI.Button) {
       button.width = 40
       button.height = 36
       button.padding = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 0)
       button.verticalAlignment = .center
-      button.click.addHandler { _, _ in MainActor.assumeIsolated { action() } }
     }
 
     /// Drawn as a search box, which it opens.
@@ -290,9 +302,11 @@
       let isDark = context.environment.colorScheme == .dark
       name(
         coordinator.sidebar, DesktopMenus.sidebarTitle(isShown: latest.value.isSidebarShown))
-      for button in [coordinator.sidebar, coordinator.web, coordinator.settings] {
-        NativeLook.makeSubtle(button)
-      }
+      let buttons = [
+        coordinator.sidebar, coordinator.gauge, coordinator.web, coordinator.settings,
+      ]
+      for button in buttons { NativeLook.makeSubtle(button) }
+      coordinator.quotas?.paint(isDark: isDark)
       let text = WinUI.SolidColorBrush(NativeLook.textColor(isDark: isDark))
       let faded = WinUI.SolidColorBrush(NativePalette.color(.secondary, isDark: isDark))
       for glyph in coordinator.glyphs { glyph.foreground = text }

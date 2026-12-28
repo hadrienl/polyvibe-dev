@@ -173,6 +173,17 @@ expect "the shortcut hides it, and the button says so" "$hidden"
 xdotool key alt+shift+0
 expect "the sidebar is back" "r['sidebarShown']"
 
+# Every account's quotas (#920), beside it: the mock agent has no account to tell.
+expect "the quotas' button says what it knows" \
+  "r['quotasButton'] == 'Quotas, no figure yet' and r['quotasButtonPoint'] and not r['quotasOpen']"
+click quotasButtonPoint
+expect "a click opens the quotas" \
+  "r['quotasOpen'] and r['quotasCaptions'] == ['No account can tell its quota.']"
+sleep 1
+shot quotas
+xdotool key Escape
+expect "Escape closes them" "not r['quotasOpen']"
+
 # The sidebar folded, the palette is out of sight: the request opens it.
 xdotool key alt+shift+0
 expect "Alt+Shift+0 folds the sidebar" "not r['sidebarShown']"

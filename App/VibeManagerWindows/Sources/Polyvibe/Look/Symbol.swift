@@ -258,6 +258,19 @@
       }
     }
 
+    /// An agent beside its account's quota (#920), by the symbol the Mac shows
+    /// (`AgentDescriptor.symbolName`).
+    init(agent name: String) {
+      self =
+        switch name {
+        case "asterisk", "sparkles": .spark
+        case "chevron.left.forwardslash.chevron.right": .terminal
+        case "ladybug", "ant": .bug
+        case "point.3.connected.trianglepath.dotted": .network
+        default: .agent
+        }
+    }
+
     /// What a tool did, by the symbol the Mac shows (`ToolCallSummary`).
     init(tool name: String) {
       self =

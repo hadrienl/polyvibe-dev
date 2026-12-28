@@ -72,9 +72,10 @@
     func cancel() { isCancelled = true }
   }
 
-  /// Lines in a popover, followed while it is open: the session's usage, a folder's.
+  /// Lines in a popover, followed while it is open: the session's usage, a folder's,
+  /// every account's quotas (#920).
   @MainActor
-  private final class LinesPopover {
+  final class LinesPopover {
     private let popover = NativePopover()
     private let lines: NativeLinesView
     private let read: @MainActor () -> [InspectorLine]
@@ -85,11 +86,11 @@
     private var closedAt = Date.distantPast
 
     init(
-      read: @escaping @MainActor () -> [InspectorLine],
+      width: Int = InspectorLine.width, read: @escaping @MainActor () -> [InspectorLine],
       perform: @escaping @MainActor (InspectorCommand) -> Void
     ) {
       self.read = read
-      lines = NativeLinesView(perform: perform)
+      lines = NativeLinesView(width: width, perform: perform)
       popover.onClosed = { [weak self] in self?.ended() }
     }
 

@@ -266,7 +266,7 @@ function Save-SessionScreens([string] $Mode) {
     $env:VIBE_ENABLE_MOCK_AGENT = 'only'
   }
   Expect 'the session is listed' { param($r) $r.sessions -gt 0 } 240
-  foreach ($screen in 'block', 'session', 'archived', 'archivedLeft', 'agent', 'drawer', 'ended', 'usage', 'notes', 'notesWindow', 'webEmpty', 'web', 'webQuestion', 'webTrace') {
+  foreach ($screen in 'block', 'session', 'archived', 'archivedLeft', 'agent', 'drawer', 'ended', 'usage', 'quotas', 'notes', 'notesWindow', 'webEmpty', 'web', 'webQuestion', 'webTrace') {
     Ask "screen $screen"
     Expect "the screen $screen, or why not" { param($r) $r.screen -eq $screen -or $r.screenProblem -eq $screen }
     Start-Sleep -Seconds 2

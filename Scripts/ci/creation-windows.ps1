@@ -237,6 +237,20 @@ try {
   Assert-Web 'the shortcut shows it, and the button says so' 'Hide Web View' 'beside'
   Send '%+b'
   Assert-Web 'the shortcut hides it, and the button says so' 'Show Web View' 'hidden'
+
+  # Every account's quotas (#920), beside it: the mock agent has no account to tell.
+  $null = Expect 'the quotas'' button says what it knows' {
+    param($r) $r.quotasButton -ceq 'Quotas, no figure yet' -and @($r.quotasButtonPoint).Count -eq 2 -and
+      -not $r.quotasOpen }
+  Invoke-PanelClick 'quotasButtonPoint'
+  $null = Expect 'a click opens the quotas' {
+    param($r) $r.quotasOpen -and @($r.quotasCaptions).Count -eq 1 -and
+      @($r.quotasCaptions)[0] -ceq 'No account can tell its quota.' }
+  Start-Sleep -Seconds 1
+  Save-Screen 'quotas'
+  Send '{ESC}'
+  $null = Expect 'Escape closes them' { param($r) -not $r.quotasOpen }
+
   Send '%+(0)'
   $null = Expect 'the sidebar is back' { param($r) $r.sidebarShown }
   Ask 'size 760x640'

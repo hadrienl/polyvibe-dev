@@ -75,12 +75,15 @@
     private let perform: @MainActor (InspectorCommand) -> Void
     private var buttons: [InspectorCommand: WinUI.Button] = [:]
 
-    init(scrolls: Bool = true, perform: @escaping @MainActor (InspectorCommand) -> Void) {
+    init(
+      scrolls: Bool = true, width: Int = InspectorLine.width,
+      perform: @escaping @MainActor (InspectorCommand) -> Void
+    ) {
       self.perform = perform
       column.orientation = .vertical
       column.spacing = 6
       if scrolls {
-        column.width = Double(InspectorLine.width)
+        column.width = Double(width)
         let viewer = WinUI.ScrollViewer()
         viewer.horizontalScrollBarVisibility = .disabled
         viewer.verticalScrollBarVisibility = .auto
@@ -150,6 +153,31 @@
         button.content = title
         connect(button, command)
         return button
+      case .link(let title, let command):
+        let words = Self.label(title)
+        words.fontSize = 12
+        if !DesktopDisplay.shared.increasedContrast {
+          words.foreground = WinUI.SolidColorBrush(NativePalette.color(.accent))
+        }
+        let button = WinUI.Button()
+        button.content = words
+        button.padding = WinUI.Thickness(left: 0, top: 2, right: 0, bottom: 2)
+        NativeLook.makeSubtle(button)
+        AutomationProperties.setName(button, title)
+        connect(button, command)
+        return button
+      case .account(let name, let symbolName, let plan, let value):
+        let title = Self.label(name)
+        title.fontWeight = UWP.FontWeight(weight: 600)
+        // Beside the name, and what gives way to a long cost.
+        let detail = Self.label(plan ?? "", tone: .secondary)
+        detail.fontSize = 12
+        detail.verticalAlignment = .center
+        return Self.row(
+          [
+            NativeLook.glyph(Symbol(agent: symbolName), size: 14), title, detail,
+            Self.label(value, tone: line.tone),
+          ], stretching: 2)
       case .disclosure(let title, let summary, let isExpanded, let command):
         var parts: [WinUI.FrameworkElement] = [
           NativeLook.glyph(isExpanded ? .open : .closed, size: 12), Self.label(title),
@@ -210,6 +238,7 @@
       guard !DesktopDisplay.shared.increasedContrast else { return nil }
       return switch tone {
       case .primary, .secondary: nil
+      case .good: NativePalette.color(.good)
       case .warning: NativePalette.color(.warning)
       case .critical: NativePalette.color(.error)
       }
