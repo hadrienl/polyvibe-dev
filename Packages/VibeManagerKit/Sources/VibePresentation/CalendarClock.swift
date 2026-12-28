@@ -17,7 +17,7 @@ public final class CalendarClock {
 
   package init(
     center: NotificationCenter = .default, now: @escaping @Sendable () -> Date = { .now },
-    calendar: @escaping @Sendable () -> Calendar = { .current }
+    calendar: @escaping @Sendable () -> Calendar = CalendarClock.systemCalendar
   ) {
     currentDate = now
     currentCalendar = calendar
@@ -37,6 +37,19 @@ public final class CalendarClock {
           self?.lookAgain()
         }
       }
+    #endif
+  }
+
+  /// The user's calendar, in the time zone the system has now: outside Apple's platforms, Foundation
+  /// keeps the one it read first until it is told to forget it (#913).
+  @Sendable package nonisolated static func systemCalendar() -> Calendar {
+    #if canImport(Darwin)
+      return .current
+    #else
+      NSTimeZone.resetSystemTimeZone()
+      var calendar = Calendar.current
+      calendar.timeZone = .current
+      return calendar
     #endif
   }
 

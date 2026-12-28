@@ -2243,7 +2243,9 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   time under it, whose full date is under the pointer (`ConversationDates`). On Linux they are lines of
   the page's text, which Orca reads and which a copy leaves out (`ConversationTextLookup.copied`); on
   Windows, elements apart from the messages. The clock looks at the day itself, ten minutes apart at
-  most and just past midnight: Foundation's notifications of the Mac are not counted on there.
+  most and just past midnight: Foundation's notifications of the Mac are not counted on there. It has
+  Foundation forget the time zone it read first. Foundation's current locale is English there whatever
+  the system's: the dates of the conversation are given the language of the texts.
 - **Back to the end (#619):** the rule and the count are the model's (`ConversationScrollState`), told
   by `ConversationOverviewDriver` what the page shows, with the overview or without. A page that stops before the
   end of the conversation is never at its end. A page is followed within 24 points of its end, the
@@ -2253,8 +2255,8 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   own, never in a sub-agent's work, a plan or a message; an agent with a shell mode, ready to take it.
   `ConversationReader` checks the command again as it leaves. The block wraps, so that it is read whole.
   Whether it can be run is beside the block's text (`ConversationTextBlock.canRun`): Linux writes nothing
-  again when it changes, Windows that block alone. On Linux the button is drawn, for the pointer only,
-  as the one that copies.
+  again when it changes, Windows only enables or dims its buttons. On Linux the button is drawn, for the
+  pointer only, as the one that copies; it runs only when pressed and released on it.
 - **The interface proof:** `overview-linux.sh` and `overview-windows.ps1` run a command with a real click,
   scroll up, have three messages arrive and come back with the button.
 

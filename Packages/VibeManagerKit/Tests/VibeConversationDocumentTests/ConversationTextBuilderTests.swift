@@ -269,6 +269,21 @@ struct ConversationTextBuilderTests {
     #expect(names.map { $0.contains("2026") } == [false, false, true])
   }
 
+  @Test("The dates are in the language of the texts, whatever Foundation's locale is (#913)")
+  func dateLanguage() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .current
+    let now = try #require(
+      calendar.date(from: DateComponents(year: 2026, month: 10, day: 30, hour: 15)))
+    let day = try #require(calendar.date(byAdding: .day, value: -3, to: now))
+    let french = Locale(identifier: "fr")
+    #expect(
+      ConversationDates.day(day, now: now, calendar: calendar, locale: french)
+        .contains("octobre"))
+    #expect(ConversationDates.fullDate(now, locale: french).contains("octobre"))
+    #expect(ConversationDates.time(now, locale: french).hasPrefix("15"))
+  }
+
   @Test("Only the agent's own answers hold a command to run, never one disguised (#913)")
   func commands() {
     let command = "```\n! gcloud auth login\n```"

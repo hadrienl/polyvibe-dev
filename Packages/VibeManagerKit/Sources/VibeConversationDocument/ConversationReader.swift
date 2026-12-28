@@ -72,6 +72,8 @@ public final class ConversationReader {
     /// The answer read aloud now, which offers to stop.
     var reading: String?
     var hasVoice: Bool
+    /// The times are written in it.
+    var timeZone: TimeZone
   }
 
   public init(pageSize: Int = ConversationReader.defaultPageSize) {
@@ -268,7 +270,8 @@ public final class ConversationReader {
     let readAloud = model.readAloud
     let context = Context(
       toggleRevision: model.toggleRevision, appearance: model.appearance, request: model.request,
-      reading: readAloud?.readingID, hasVoice: readAloud != nil)
+      reading: readAloud?.readingID, hasVoice: readAloud != nil,
+      timeZone: model.clock.calendar.timeZone)
     let builder = ConversationTextBuilder(
       isExpanded: { model.isExpanded($0) },
       isToggled: { model.isExpanded(id: $0, default: $1) },

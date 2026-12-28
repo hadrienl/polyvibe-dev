@@ -80,6 +80,8 @@
     /// The code just copied, whose button says so for a moment: its place can change meanwhile.
     private var copied: String?
     private var shownTooltip: String?
+    /// The button of a block of code the pointer was pressed on, until it is released.
+    private var pressedButton: (button: CodeButton, runs: Bool)?
     /// The layout of the paragraphs of each block, and what is behind them.
     private var layouts: [BlockLayout] = []
     /// The width the margins were computed for.
@@ -714,7 +716,7 @@
       pageHeight = page
       guard lost > 0,
         gtk_adjustment_get_value(adjustment) + page + lost
-          >= gtk_adjustment_get_upper(adjustment) - 8
+          >= gtk_adjustment_get_upper(adjustment) - ConversationScrollState.bottomTolerance
       else { return }
       // After the layout under way.
       NativeHooks.afterIdle { [weak self] in
@@ -1222,11 +1224,21 @@
     private func connectSignals() {
       let widget = text.widgetPointer
       if let click = gtk_gesture_click_new() {
+        GtkSignals.onPress(UnsafeMutableRawPointer(click), "pressed") { [unowned self] _, x, y in
+          pressedButton = codeButton(atX: x, y: y)
+        }
         // As GTK's hypertext demo does: on release, unless the press selected text.
         GtkSignals.onPress(UnsafeMutableRawPointer(click), "released") {
           [unowned self] count, x, y in
+          let pressed = pressedButton
+          pressedButton = nil
           guard count == 1, gtk_text_buffer_get_has_selection(buffer) == 0 else { return }
           if let (code, runs) = codeButton(atX: x, y: y) {
+            // Released on the button it was pressed on: the pointer may have slid from the one
+            // beside it, or the page have moved under it.
+            guard let pressed, pressed.runs == runs, pressed.button.code == code.code,
+              pressed.button.command == code.command
+            else { return }
             guard runs else { return copy(code.code) }
             if code.canRun, let command = code.command { perform(.runCommand(command)) }
             return

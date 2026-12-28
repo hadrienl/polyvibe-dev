@@ -37,7 +37,7 @@
       var flyout: WinUI.MenuFlyout?
       /// The day over the message.
       var day: WinUI.FrameworkElement?
-      var run: WinUI.Button?
+      var runs: [WinUI.Button] = []
       /// Whether the command of its code can be run now, `nil` for no button.
       var canRun: Bool?
     }
@@ -58,7 +58,20 @@
     }
 
     /// A button that runs a command, of those drawn: for the interface's proof.
-    var drawnRunButton: WinUI.Button? { drawn.values.lazy.compactMap(\.run).first }
+    var drawnRunButton: WinUI.Button? { drawn.values.lazy.compactMap(\.runs.first).first }
+
+    /// Whether the commands of a block drawn can be run now, its buttons left where they are.
+    func showWhetherRuns(_ block: ConversationTextBlock) {
+      guard let message = drawn[block.id], let canRun = block.canRun, canRun != message.canRun
+      else { return }
+      message.canRun = canRun
+      for button in message.runs { Self.show(button, isEnabled: canRun) }
+    }
+
+    private static func show(_ button: WinUI.Button, isEnabled: Bool) {
+      button.isEnabled = isEnabled
+      button.opacity = isEnabled ? 1 : 0.45
+    }
 
     func element(of block: ConversationTextBlock) -> WinUI.FrameworkElement {
       guard block.headCount > 0, let line = block.paragraphs.first else {
@@ -403,7 +416,7 @@
       let copy = copyButton(lines.map(\.text).joined(separator: "\n"))
       if let command = lines.first?.command, let canRun = message.canRun {
         let run = runButton(command, isEnabled: canRun)
-        message.run = run
+        message.runs.append(run)
         let buttons = WinUI.StackPanel()
         buttons.orientation = .horizontal
         buttons.children.append(run)
@@ -421,15 +434,13 @@
     /// Runs the command the block shows whole (#548): the reader checks it again.
     private func runButton(_ command: String, isEnabled: Bool) -> WinUI.Button {
       let button = subtleButton(name: MomentLook.runCommand)
-      let row = label(
+      button.content = label(
         .doing, String(localized: "Run", bundle: .target("VibeConversationUI")),
         theme.secondaryText)
-      button.content = row
       button.padding = WinUI.Thickness(left: 8, top: 5, right: 8, bottom: 5)
       button.margin = WinUI.Thickness(left: 0, top: 3, right: 0, bottom: 0)
       button.verticalAlignment = .top
-      button.isEnabled = isEnabled
-      if !isEnabled { row.opacity = 0.45 }
+      Self.show(button, isEnabled: isEnabled)
       WinUI.ToolTipService.setToolTip(button, MomentLook.runCommand)
       button.click.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.perform(.runCommand(command)) }

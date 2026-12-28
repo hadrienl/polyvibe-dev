@@ -149,6 +149,19 @@ struct ConversationDaysTests {
     #expect(clock.untilNextLook == 600)
   }
 
+  @Test("Looked at by hand, the clock sees the computer change its time zone (#913)")
+  @MainActor
+  func lookAgainElsewhere() throws {
+    var elsewhere = Self.calendar
+    elsewhere.timeZone = try #require(TimeZone(identifier: "Pacific/Auckland"))
+    let calendar = Locked(Self.calendar)
+    let clock = CalendarClock(
+      center: NotificationCenter(), now: { Self.date(30, 12) }, calendar: { calendar.value })
+    calendar.value = elsewhere
+    clock.lookAgain()
+    #expect(clock.calendar.timeZone == elsewhere.timeZone)
+  }
+
   @Test("A conversation gone leaves the clock nothing to run")
   @MainActor
   func closedConversation() {

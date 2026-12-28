@@ -100,6 +100,15 @@
     // MARK: - Changes
 
     func apply(_ change: ConversationTextChange) {
+      if change.kind == .middle || change.kind == .end, change.keepsText(of: blocks),
+        zip(blocks[change.range], change.blocks).allSatisfy({ $0.mark == $1.mark })
+      {
+        // Only whether commands can be run: drawn again, the blocks would lose the text selected
+        // in them, and the button the keyboard.
+        blocks.replaceSubrange(change.range, with: change.blocks)
+        for block in change.blocks { elements.showWhetherRuns(block) }
+        return
+      }
       // Not the end of a page that stops before the conversation's: nobody follows that one.
       // The whole page: what stood for a conversation being read, or an earlier part of it.
       let opens = change.range == 0..<blocks.count
@@ -179,7 +188,8 @@
     /// A page read to its end stays there once its lines have wrapped again, or once the message
     /// typed under it has taken some of its height.
     private func sizeChanged(heightLost: Double) {
-      let end = scrollViewer.scrollableHeight - heightLost - 8
+      let end =
+        scrollViewer.scrollableHeight - heightLost - ConversationScrollState.bottomTolerance
       let (wasAtEnd, width) = (
         destination.map { $0 == .end } ?? (scrollViewer.verticalOffset >= end), stack.width
       )
@@ -414,6 +424,12 @@
       wayToEnd.borderThickness = WinUI.Thickness(left: 1, top: 1, right: 1, bottom: 1)
       wayToEndGlyph.foreground = elements.brush(theme.text)
       wayToEndWords.foreground = elements.brush(theme.text)
+      // WinUI's own, under the pointer, would let those lines through.
+      guard let resources = wayToEnd.resources else { return }
+      for state in ["PointerOver", "Pressed"] {
+        _ = resources.insert("ButtonBackground\(state)", elements.brush(theme.raised))
+        _ = resources.insert("ButtonBorderBrush\(state)", elements.brush(theme.accent))
+      }
     }
 
     func showWayToEnd(_ unseen: Int?) {
