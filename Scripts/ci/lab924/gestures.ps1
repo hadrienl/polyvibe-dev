@@ -9,7 +9,7 @@ cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /O2 /MT /D_CR
 if (-not (Test-Path "$tool\sampler.exe")) { throw 'no sampler' }
 Copy-Item "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\dbghelp.dll", "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\symsrv.dll", "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\dbgcore.dll" $tool
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Runtime.InteropServices, System.Collections, System.Private.Windows.Core, System.Private.Windows.GdiPlus -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Diagnostics; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices; using System.Threading;
 public static class G {
   [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
@@ -37,12 +37,13 @@ public static class G {
     if (into == null || into.Length != a.Width * a.Height) into = new int[a.Width * a.Height];
     Marshal.Copy(d.Scan0, into, 0, into.Length); bitmap.UnlockBits(d); return into;
   }
+  static bool Same(int[] a, int[] b) { for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false; return true; }
   // Milliseconds until the first change seen, and until the last one, while it is looked at.
   public static double[] Look(Action act, int x, int y, int w, int h, int milliseconds) {
     Rectangle a = new Rectangle(x, y, w, h); one = Pixels(one, a); Stopwatch c = Stopwatch.StartNew(); act(); double first = -1, last = -1;
     while (c.ElapsedMilliseconds < milliseconds) {
       double at = c.Elapsed.TotalMilliseconds; two = Pixels(two, a);
-      if (!one.AsSpan().SequenceEqual(two)) { if (first < 0) first = c.Elapsed.TotalMilliseconds; last = c.Elapsed.TotalMilliseconds; int[] s = one; one = two; two = s; }
+      if (!Same(one, two)) { if (first < 0) first = c.Elapsed.TotalMilliseconds; last = c.Elapsed.TotalMilliseconds; int[] s = one; one = two; two = s; }
     }
     return new double[] { first, last };
   }

@@ -28,7 +28,7 @@ jobs:
           if ((Get-FileHash "$env:RUNNER_TEMP\runtime.exe").Hash -ne $hash) { throw 'hash' }
           Start-Process "$env:RUNNER_TEMP\runtime.exe" -ArgumentList '--quiet' -Wait
       - name: Gestures
-        run: Scripts/ci/lab924/gestures.ps1 -Executable "$env:RUNNER_TEMP\package\Polyvibe.exe" -Symbols "$env:RUNNER_TEMP\pdb" -Output "$env:RUNNER_TEMP\lab"
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/ci/lab924/gestures.ps1 -Executable "$env:RUNNER_TEMP\package\Polyvibe.exe" -Symbols "$env:RUNNER_TEMP\pdb" -Output "$env:RUNNER_TEMP\lab"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:
