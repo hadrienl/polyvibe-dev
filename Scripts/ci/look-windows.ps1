@@ -267,6 +267,17 @@ function Save-RequestScreens([string] $Mode) {
     Expect "the screen $screen" { param($r) $r.screen -eq $screen } 2
   }
 }
+# The notifications of the requests, which outlive the application: the notifications' journey, on the
+# same machine, finds the bell of the notification center by its place when the center is empty.
+# Windows PowerShell projects WinRT; PowerShell 7 no longer does.
+function Clear-Toast {
+  $script = "[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime] | Out-Null; " +
+    "Get-ChildItem 'HKCU:\Software\Classes\AppUserModelId' -ErrorAction SilentlyContinue | " +
+    "Where-Object { `$_.PSChildName -like 'com.hadrienl.VibeManager.Isolated*' } | ForEach-Object { " +
+    "`$history = [Windows.UI.Notifications.ToastNotificationManager]::History; `$history.Clear(`$_.PSChildName); " +
+    "'Notifications left by ' + `$_.PSChildName + ': ' + @(`$history.GetHistory(`$_.PSChildName)).Count }"
+  powershell.exe -NoProfile -Command $script | Out-Host
+}
 # A first window, without a kept place: whole in the screen's work area.
 function Assert-Inside([string] $What, [double] $Scale = 100) {
   $process.Refresh()
@@ -398,6 +409,7 @@ try {
   throw
 } finally {
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+  Clear-Toast
   if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force }
   [PolyvibeLook.Native]::SetScale(0) | Out-Null
   if (Get-Command $screen -ErrorAction SilentlyContinue) { & $screen -Width 1024 -Height 768 -Force }
