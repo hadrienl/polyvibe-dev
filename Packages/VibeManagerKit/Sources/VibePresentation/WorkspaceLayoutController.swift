@@ -328,11 +328,13 @@ public final class WorkspaceLayoutController {
 
   private func resolveColumns() {
     let proposal = proposal
-    columns = WorkspaceColumns(
+    let resolved = WorkspaceColumns(
       isSidebarVisible: proposal.isSidebarVisible || sidebarOverride
         || (keepsSidebar && settings.isSidebarVisible),
       browser: proposal.browser
     )
+    // Read by the whole window, and worked out again at each step of its resizing.
+    if resolved != columns { columns = resolved }
   }
 
   /// One write per pause instead of one per event: dragging a separator produces a continuous

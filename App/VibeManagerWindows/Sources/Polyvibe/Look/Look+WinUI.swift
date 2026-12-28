@@ -168,7 +168,10 @@
     /// Asked at each update: SwiftCrossUI paints the window's content over it each time.
     static func dress(_ window: NativeWindow, isDark: Bool) {
       showBackdrop(of: window, isDark: isDark)
-      guard let bar = window.appWindow?.titleBar else { return }
+    }
+
+    /// The colours of the window's own buttons, which stay until others are given.
+    static func dressButtons(_ bar: WinAppSDK.AppWindowTitleBar, isDark: Bool) {
       let clear = UWP.Color(a: 0, r: 0, g: 0, b: 0)
       let text = textColor(isDark: isDark)
       let faded = NativePalette.color(.secondary, isDark: isDark)

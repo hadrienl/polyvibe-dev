@@ -66,7 +66,8 @@
             SessionStageView(sections: shell.stages)
             CreationStage(shell.creation) {
               ShellDetail(
-                model: shell.environment.appModel, session: shell.selectedSession,
+                model: shell.environment.appModel, welcome: shell.welcome,
+                session: shell.selectedSession,
                 composer: shell.composer,
                 conversation: shell.conversation,
                 requests: shell.creation, themes: shell.themePair, inspector: shell.inspector,
@@ -88,7 +89,7 @@
       .inspectWindow { [isDark = colorScheme == .dark] in
         #if os(Windows)
           titleBar.attach(to: $0)
-          NativeLook.dress($0, isDark: isDark)
+          titleBar.dress($0, isDark: isDark)
         #else
           _ = isDark
         #endif
@@ -113,7 +114,7 @@
   private struct ShellDetail: View {
     @State var session: ModelMirror<ShellSessionRow?>
     @State var themes: ModelMirror<DesktopConversationThemes>
-    @State private var welcome: ModelMirror<WelcomeState?>
+    @State var welcome: ModelMirror<WelcomeState?>
     @State private var requestCard: ModelMirror<RequestCardForm?>
     let model: AppModel
     /// Handed to the composer, which alone observes it.
@@ -125,7 +126,7 @@
     let web: WebPanel?
 
     init(
-      model: AppModel, session: ModelMirror<ShellSessionRow?>,
+      model: AppModel, welcome: ModelMirror<WelcomeState?>, session: ModelMirror<ShellSessionRow?>,
       composer: ModelMirror<ComposerSnapshot?>, conversation: ConversationScreen,
       requests: CreationShell, themes: ModelMirror<DesktopConversationThemes>,
       inspector: InspectorScreen,
@@ -133,7 +134,7 @@
     ) {
       self.model = model
       self.composer = composer
-      _welcome = State(wrappedValue: ModelMirror { WelcomeState(model) })
+      _welcome = State(wrappedValue: welcome)
       _themes = State(wrappedValue: themes)
       _session = State(wrappedValue: session)
       self.conversation = conversation
