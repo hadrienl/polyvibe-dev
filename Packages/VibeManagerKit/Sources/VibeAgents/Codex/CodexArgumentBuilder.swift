@@ -34,10 +34,21 @@ public struct CodexArgumentBuilder: CommandLineAgentArgumentBuilder {
     }
 
     switch request.approvalMode {
+    // The mode is said twice: Codex keeps its own options for the conversation it starts on, and
+    // reads `config.toml` again at `/new` and `/clear`. The `-c` options win over that file for as
+    // long as the process runs (tried on 0.153 and 0.179): each conversation keeps the mode of the
+    // launch, and none is given the full access that file may ask for.
     case .autoReview:
-      arguments.append("--approve-for-me")
+      arguments += [
+        "--approve-for-me", "-c", #"approvals_reviewer="auto_review""#,
+        "-c", #"approval_policy="on-request""#, "-c", CodexManualSandbox.workspaceOption,
+      ]
     case .manual:
-      arguments += ["-a", "on-request", "-c", "approvals_reviewer=\"user\""]
+      // The provider puts the user's own sandbox in place of the workspace's: `CodexManualSandbox`.
+      arguments += [
+        "-a", "on-request", "-c", #"approvals_reviewer="user""#,
+        "-c", CodexManualSandbox.workspaceOption,
+      ]
     case nil:
       break
     }

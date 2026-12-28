@@ -24,11 +24,15 @@ public struct SessionRuntimeRecord: Hashable, Codable, Sendable {
   /// never on the session, where it would read as a conversation to resume. Absent from a document
   /// written before it existed, and whenever there is nothing left to wait for.
   public let awaitedResumeIdentifier: String?
+  /// The approval mode the agent was started with (#915): it keeps it until it ends, whatever the
+  /// settings say since. Absent from a document written before it was kept.
+  public let approval: AgentLaunchApproval?
 
   public init(
     sessionID: SessionID, processGroup: Int32? = nil, processStartedAt: Date? = nil,
-    awaitedResumeIdentifier: String? = nil
+    awaitedResumeIdentifier: String? = nil, approval: AgentLaunchApproval? = nil
   ) {
+    self.approval = approval
     self.sessionID = sessionID
     self.processGroup = processGroup
     self.processStartedAt = processStartedAt?.storageRounded
@@ -39,11 +43,11 @@ public struct SessionRuntimeRecord: Hashable, Codable, Sendable {
   public func awaiting(_ identifier: String?) -> SessionRuntimeRecord {
     SessionRuntimeRecord(
       sessionID: sessionID, processGroup: processGroup, processStartedAt: processStartedAt,
-      awaitedResumeIdentifier: identifier)
+      awaitedResumeIdentifier: identifier, approval: approval)
   }
 
   private enum CodingKeys: String, CodingKey {
-    case sessionID, processGroup, processStartedAt, awaitedResumeIdentifier
+    case sessionID, processGroup, processStartedAt, awaitedResumeIdentifier, approval
   }
 
   /// The identifier is written as the plain UUID string it is. A synthesized encoding would nest
@@ -55,7 +59,10 @@ public struct SessionRuntimeRecord: Hashable, Codable, Sendable {
       processGroup: try container.decodeIfPresent(Int32.self, forKey: .processGroup),
       processStartedAt: try container.decodeIfPresent(Date.self, forKey: .processStartedAt),
       awaitedResumeIdentifier: try container.decodeIfPresent(
-        String.self, forKey: .awaitedResumeIdentifier)
+        String.self, forKey: .awaitedResumeIdentifier),
+      // A mode a later version wrote is not known here, and must not cost the whole document.
+      approval: try container.decodeIfPresent(String.self, forKey: .approval)
+        .flatMap(AgentLaunchApproval.init(rawValue:))
     )
   }
 
@@ -65,6 +72,7 @@ public struct SessionRuntimeRecord: Hashable, Codable, Sendable {
     try container.encodeIfPresent(processGroup, forKey: .processGroup)
     try container.encodeIfPresent(processStartedAt, forKey: .processStartedAt)
     try container.encodeIfPresent(awaitedResumeIdentifier, forKey: .awaitedResumeIdentifier)
+    try container.encodeIfPresent(approval?.rawValue, forKey: .approval)
   }
 }
 

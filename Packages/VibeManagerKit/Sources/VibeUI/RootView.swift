@@ -2620,15 +2620,28 @@ private struct SessionTerminalSlot: View {
       let isActive =
         !isCovered && id == shownID && model.presentation(of: session) == .terminal
       // Started by the launcher, so switching sessions never restarts an agent.
-      TerminalPaneView(
-        model: pane, autoStart: false, isActive: isActive,
-        accessibilityTitle: terminalTitle(for: session, pane: pane, in: model),
-        statusAccessory: SessionStatusAccessory(model: model, session: session, isShown: isActive),
-        claimsKeyboardOnActivation: model.terminalClaimsKeyboardOnActivation,
-        restart: sessionRestart(for: id, in: model), canRestart: model.canRestart(session),
-        close: sessionClose(for: id, in: model)
-      )
-      .id(id)
+      VStack(spacing: 0) {
+        // The conversation says it over its composer (#915).
+        if let notice = model.approvalNotice(for: id) {
+          ApprovalModeNotice(
+            notice: notice, restart: { model.restartForApproval(id) },
+            close: { model.closeApprovalNotice(id) }
+          )
+          .padding(.horizontal, 12)
+          .padding(.vertical, 6)
+          Divider()
+        }
+        TerminalPaneView(
+          model: pane, autoStart: false, isActive: isActive,
+          accessibilityTitle: terminalTitle(for: session, pane: pane, in: model),
+          statusAccessory: SessionStatusAccessory(
+            model: model, session: session, isShown: isActive),
+          claimsKeyboardOnActivation: model.terminalClaimsKeyboardOnActivation,
+          restart: sessionRestart(for: id, in: model), canRestart: model.canRestart(session),
+          close: sessionClose(for: id, in: model)
+        )
+        .id(id)
+      }
       .opacity(isActive ? 1 : 0)
       .allowsHitTesting(isActive)
       .accessibilityHidden(!isActive)

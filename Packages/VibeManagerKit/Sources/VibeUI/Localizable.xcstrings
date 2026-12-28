@@ -7137,103 +7137,103 @@
         }
       }
     },
-    "Auto reviews permission requests for you while keeping the sandbox. Changes apply to new or restarted sessions. In Codex, typing /new turns Auto off for that conversation." : {
+    "Auto reviews permission requests for you while keeping the sandbox. Changes apply to new or restarted sessions. In Codex, a conversation opened with /new keeps the session’s mode." : {
       "comment" : "Codex approval mode setting.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يراجع الوضع التلقائي طلبات الإذن نيابةً عنك مع الحفاظ على بيئة العزل. تسري التغييرات على الجلسات الجديدة أو التي أُعيد تشغيلها. في Codex، تؤدي كتابة ‎/new إلى إيقاف الوضع التلقائي في تلك المحادثة."
+            "value" : "يراجع الوضع التلقائي طلبات الإذن نيابةً عنك مع الحفاظ على بيئة العزل. تسري التغييرات على الجلسات الجديدة أو التي أُعيد تشغيلها. في Codex، تحتفظ المحادثة المفتوحة عبر ‎/new بوضع الجلسة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der automatische Modus prüft Berechtigungsanfragen für dich und behält die Sandbox bei. Änderungen gelten für neue oder neu gestartete Sitzungen. In Codex schaltet die Eingabe von /new den Auto-Modus für diese Unterhaltung aus."
+            "value" : "Der automatische Modus prüft Berechtigungsanfragen für dich und behält die Sandbox bei. Änderungen gelten für neue oder neu gestartete Sitzungen. In Codex behält eine mit /new geöffnete Unterhaltung den Modus der Sitzung."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El modo automático revisa las solicitudes de permiso por ti y mantiene el entorno aislado. Los cambios se aplican a las sesiones nuevas o reiniciadas. En Codex, escribir /new desactiva el modo automático en esa conversación."
+            "value" : "El modo automático revisa las solicitudes de permiso por ti y mantiene el entorno aislado. Los cambios se aplican a las sesiones nuevas o reiniciadas. En Codex, una conversación abierta con /new conserva el modo de la sesión."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le mode automatique examine les demandes d’autorisation pour vous en conservant le sandbox. Les changements s’appliquent aux sessions nouvelles ou redémarrées. Dans Codex, taper /new désactive le mode automatique pour cette conversation."
+            "value" : "Le mode automatique examine les demandes d’autorisation pour vous en conservant le sandbox. Les changements s’appliquent aux sessions nouvelles ou redémarrées. Dans Codex, une conversation ouverte avec /new garde le mode de la session."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ऑटो मोड सैंडबॉक्स बनाए रखते हुए आपके लिए अनुमति अनुरोधों की समीक्षा करता है। बदलाव नए या फिर से शुरू किए गए सत्रों पर लागू होते हैं। Codex में /new टाइप करने पर उस बातचीत के लिए ऑटो मोड बंद हो जाता है।"
+            "value" : "ऑटो मोड सैंडबॉक्स बनाए रखते हुए आपके लिए अनुमति अनुरोधों की समीक्षा करता है। बदलाव नए या फिर से शुरू किए गए सत्रों पर लागू होते हैं। Codex में /new से खोली गई बातचीत सत्र का मोड बनाए रखती है।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La modalità automatica esamina le richieste di autorizzazione per te, mantenendo la sandbox. Le modifiche si applicano alle sessioni nuove o riavviate. In Codex, digitare /new disattiva la modalità automatica per quella conversazione."
+            "value" : "La modalità automatica esamina le richieste di autorizzazione per te, mantenendo la sandbox. Le modifiche si applicano alle sessioni nuove o riavviate. In Codex, una conversazione aperta con /new mantiene la modalità della sessione."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動モードではサンドボックスを維持しながら権限のリクエストを確認します。変更は新規または再起動したセッションに適用されます。Codex で /new を入力すると、その会話では自動モードがオフになります。"
+            "value" : "自動モードではサンドボックスを維持しながら権限のリクエストを確認します。変更は新規または再起動したセッションに適用されます。Codex で /new を使って開いた会話は、セッションのモードを引き継ぎます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "자동 모드는 샌드박스를 유지하면서 권한 요청을 대신 검토합니다. 변경 사항은 새 세션이나 다시 시작한 세션에 적용됩니다. Codex에서 /new를 입력하면 해당 대화에서 자동 모드가 꺼집니다."
+            "value" : "자동 모드는 샌드박스를 유지하면서 권한 요청을 대신 검토합니다. 변경 사항은 새 세션이나 다시 시작한 세션에 적용됩니다. Codex에서 /new로 연 대화는 세션의 모드를 유지합니다."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De automatische modus beoordeelt toestemmingsverzoeken voor je en behoudt de sandbox. Wijzigingen gelden voor nieuwe of opnieuw gestarte sessies. In Codex schakelt /new typen de automodus uit voor dat gesprek."
+            "value" : "De automatische modus beoordeelt toestemmingsverzoeken voor je en behoudt de sandbox. Wijzigingen gelden voor nieuwe of opnieuw gestarte sessies. In Codex behoudt een gesprek dat met /new is geopend de modus van de sessie."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tryb automatyczny sprawdza prośby o uprawnienia za Ciebie, zachowując piaskownicę. Zmiany dotyczą nowych lub uruchomionych ponownie sesji. W Codex wpisanie /new wyłącza tryb auto w tej rozmowie."
+            "value" : "Tryb automatyczny sprawdza prośby o uprawnienia za Ciebie, zachowując piaskownicę. Zmiany dotyczą nowych lub uruchomionych ponownie sesji. W Codex rozmowa otwarta poleceniem /new zachowuje tryb sesji."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O modo automático analisa as solicitações de permissão por você, mantendo o sandbox. As alterações se aplicam às sessões novas ou reiniciadas. No Codex, digitar /new desativa o modo automático nessa conversa."
+            "value" : "O modo automático analisa as solicitações de permissão por você, mantendo o sandbox. As alterações se aplicam às sessões novas ou reiniciadas. No Codex, uma conversa aberta com /new mantém o modo da sessão."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Автоматический режим проверяет запросы разрешений за вас, сохраняя песочницу. Изменения применяются к новым или перезапущенным сеансам. В Codex ввод /new отключает авторежим для этого разговора."
+            "value" : "Автоматический режим проверяет запросы разрешений за вас, сохраняя песочницу. Изменения применяются к новым или перезапущенным сеансам. В Codex разговор, открытый командой /new, сохраняет режим сеанса."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otomatik mod, korumalı alanı koruyarak izin isteklerini sizin için inceler. Değişiklikler yeni veya yeniden başlatılan oturumlara uygulanır. Codex’te /new yazmak o konuşma için otomatik modu kapatır."
+            "value" : "Otomatik mod, korumalı alanı koruyarak izin isteklerini sizin için inceler. Değişiklikler yeni veya yeniden başlatılan oturumlara uygulanır. Codex’te /new ile açılan konuşma oturumun modunu korur."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Автоматичний режим перевіряє запити дозволів за вас, зберігаючи пісочницю. Зміни застосовуються до нових або перезапущених сеансів. У Codex введення /new вимикає автоматичний режим для цієї розмови."
+            "value" : "Автоматичний режим перевіряє запити дозволів за вас, зберігаючи пісочницю. Зміни застосовуються до нових або перезапущених сеансів. У Codex розмова, відкрита командою /new, зберігає режим сеансу."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自动模式会在保留沙盒的同时为你审核权限请求。更改适用于新建或重新启动的会话。在 Codex 中输入 /new 会在该对话中关闭自动模式。"
+            "value" : "自动模式会在保留沙盒的同时为你审核权限请求。更改适用于新建或重新启动的会话。在 Codex 中，用 /new 打开的对话会保留会话的模式。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動模式會保留沙盒並為你審查權限請求。變更適用於新建或重新啟動的工作階段。在 Codex 中輸入 /new 會在該對話中關閉自動模式。"
+            "value" : "自動模式會保留沙盒並為你審查權限請求。變更適用於新建或重新啟動的工作階段。在 Codex 中，用 /new 開啟的對話會保留工作階段的模式。"
           }
         }
       }

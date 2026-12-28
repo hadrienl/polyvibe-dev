@@ -126,6 +126,9 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   public var typingState: (@MainActor (SessionID) -> TypingState)?
   /// Where a message still to be typed is kept (#505); `nil` where an agent is always handed it.
   public var firstMessageStore: FirstMessageStore?
+  /// The approval mode each running agent was started with (#915), which it keeps until it ends;
+  /// none for one a version that did not write it down left running.
+  public private(set) var launchApprovals: [SessionID: AgentLaunchApproval] = [:]
   /// The files written for the launches (#826); `nil` where no launch needs any.
   public var launchFiles: AgentLaunchFiles?
   private var firstMessages: [SessionID: (terminal: any TerminalSession, task: Task<Void, Never>)] =
@@ -317,6 +320,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
       // reads is the terminal's own rather than a second, vaguer sentence over it.
       return .failed(reason: nil)
     }
+    launchApprovals[session.id] = AgentLaunchApproval(plan.arguments)
     // Before anything that waits, the disk above all: the agent already runs, and its tools are
     // refused until its process is known (#847).
     if case .running(let processIdentifier) = await terminal.state() {
@@ -377,7 +381,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     // process that has already ended by now leaves no record, which is the truth — there is
     // nothing left to look for at the next launch.
     if case .running(let processIdentifier) = await terminal.state() {
-      await recorder?.started(session.id, processGroup: processIdentifier)
+      await recorder?.started(
+        session.id, processGroup: processIdentifier, approval: AgentLaunchApproval(plan.arguments))
     }
     startedAt[session.id] = launchedAt
     if case .typedOnceReady(let command) = plan.promptDelivery {
@@ -1114,7 +1119,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     diagnostics.record(
       .session, .info, "session.adopted",
       ["session": diagnostics.pseudonym(session.id), "state": .token(state.diagnosticToken)])
-    let awaited = await recorder?.inheritedRecord(of: session.id)?.awaitedResumeIdentifier
+    let inherited = await recorder?.inheritedRecord(of: session.id)
+    let awaited = inherited?.awaitedResumeIdentifier
     let observer = await adoptionObserver(
       for: session, awaiting: awaited, isRunning: !state.isFinished)
     guard case .running(let processIdentifier) = state else {
@@ -1125,6 +1131,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     // conversation looked for one last time, as a launched one would.
     if let observer { observers[session.id] = observer }
     startedAt[session.id] = .now
+    launchApprovals[session.id] = inherited?.approval
     watchForExit(id: session.id, terminal: terminal)
     // The hooks it was started with still write to its log: what it did meanwhile is read from
     // where the last launch stopped.
@@ -1147,7 +1154,8 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     // Still waited for, until the observer says otherwise: quitting again before the agent has
     // written its conversation hands the same identifier to the next instance.
     await recorder?.started(
-      session.id, processGroup: processIdentifier, awaitedResumeIdentifier: awaited)
+      session.id, processGroup: processIdentifier, awaitedResumeIdentifier: awaited,
+      approval: inherited?.approval)
     // The side terminals it kept running are taken back with it.
     await sideTerminals?.sessionAdopted(session.id)
     return true
@@ -1461,6 +1469,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     outputTasks.removeValue(forKey: id)?.cancel()
     activityTasks.removeValue(forKey: id)?.cancel()
     startedAt[id] = nil
+    launchApprovals[id] = nil
     return observers.removeValue(forKey: id)
   }
 

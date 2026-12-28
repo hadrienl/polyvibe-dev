@@ -213,6 +213,11 @@ public struct CodexAgentProvider: AgentProvider {
     if request.approvalMode == nil, let approvalPreferences {
       request.approvalMode = await approvalPreferences.mode(for: descriptor.id)
     }
-    return try await base.launchPlan(for: request)
+    let plan = try await base.launchPlan(for: request)
+    guard request.approvalMode == .manual else { return plan }
+    return CodexManualSandbox.configured(
+      home: CodexHome.directory(environment: plan.environment),
+      workingDirectoryPath: plan.workingDirectoryPath
+    ).applied(to: plan)
   }
 }

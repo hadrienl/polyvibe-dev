@@ -23,7 +23,7 @@ struct AgentApprovalModePicker: View {
       Text("Approval mode", bundle: .module)
     }
     Text(
-      "Auto reviews permission requests for you while keeping the sandbox. Changes apply to new or restarted sessions. In Codex, typing /new turns Auto off for that conversation.",
+      "Auto reviews permission requests for you while keeping the sandbox. Changes apply to new or restarted sessions. In Codex, a conversation opened with /new keeps the session’s mode.",
       bundle: .module
     )
     .font(.caption)

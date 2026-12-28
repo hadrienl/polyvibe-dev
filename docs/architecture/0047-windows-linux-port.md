@@ -2859,8 +2859,20 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
 - **Tabs.** Codex draws none: `then<tab>echo` reads `thenecho`. The command reported is compared
   without its tabs too; should another one read the same, waiting or not, nothing is typed.
 - **The approval mode of a launch** is in the diagnostics, by name: `approval`, `automatic`,
-  `manual` or `cli`, read off the arguments. Codex applies it to the conversation it starts or
-  resumes, and drops it at `/new`.
+  `manual` or `cli`, read off the arguments.
+- **The mode lasts as long as the session's process**, on the three systems. Codex applies
+  `--approve-for-me` to the conversation it starts on, and reads `config.toml` again at `/new` and
+  `/clear`: Auto was lost there, or gave way to the full access that file asked for. The mode is
+  therefore said with `-c` options too — the reviewer, the policy, the sandbox — which win over the
+  file until the process ends (tried on 0.153 and 0.179). Nothing is written in the user's
+  `~/.codex`. **Manual** names a sandbox as well, `CodexManualSandbox`: the user's own when it is
+  read-only or a permission profile of theirs, the workspace otherwise, never full access. A file
+  that cannot be read, or a value unknown, is read-only.
+- **A mode chosen since** applies when the session restarts. One started in Auto that is no longer to
+  be says so — over its conversation or its terminal, and over the session on Windows and Linux —
+  with Restart, which waits for the agent to be done; nothing restarts by itself. The mode of a
+  launch is kept in the runtime document, for the Polyvibe that takes the session back. A session
+  left running by a version that did not write it says nothing.
 - **Why an answer was not typed** is in the diagnostics: `dialog`, beside `outcome: otherDialog`,
   says what the screen showed (`cutShort`, `unread`, `unknownRequest`…), never its words.
 - **A report cut short** may only be refused, and the card says so.

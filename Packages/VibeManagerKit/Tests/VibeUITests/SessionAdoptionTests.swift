@@ -286,9 +286,6 @@ struct SessionAdoptionTests {
       HostedWorkspaceTerminal(id: ended.id.agentTerminal, state: .exited(code: 0), output: "done"),
     ])
     let repository = WorkspaceRepository(sessions: [running, ended])
-    let launcher = SessionLauncher(
-      supervisor: supervisor, repository: repository, agents: WorkspaceRegistry(providers: []),
-      viewportTimeout: .zero)
     let recorder = SessionRuntimeRecorder(
       store: EphemeralSessionRuntimeStateStore(
         state: SessionRuntimeState(
@@ -298,12 +295,15 @@ struct SessionAdoptionTests {
           updatedAt: Date(timeIntervalSince1970: 1_700_000_600),
           stoppedAt: Date(timeIntervalSince1970: 1_700_000_600),
           sessions: [
-            SessionRuntimeRecord(sessionID: running.id),
-            SessionRuntimeRecord(sessionID: ended.id),
+            SessionRuntimeRecord(sessionID: running.id, approval: .automatic),
+            SessionRuntimeRecord(sessionID: ended.id, approval: .automatic),
           ]
         )),
       processIdentifier: 4242
     )
+    let launcher = SessionLauncher(
+      supervisor: supervisor, repository: repository, agents: WorkspaceRegistry(providers: []),
+      recorder: recorder, viewportTimeout: .zero)
     let model = AppModel(
       repository: repository,
       agents: WorkspaceRegistry(providers: []),
@@ -319,6 +319,8 @@ struct SessionAdoptionTests {
       model.detachedNotice?.message
         == "2 agents kept running while Polyvibe was closed; 1 has finished since.")
     #expect(launcher.isRunning(running.id))
+    // Started in Auto by the Polyvibe that left it: this one says so once Auto is not chosen (#915).
+    #expect(launcher.launchApprovals == [running.id: .automatic])
     #expect(launcher.pane(for: ended.id)?.status == .exited(code: 0))
     #expect(await repository.status(of: running.id) == .active)
     #expect(await repository.status(of: ended.id) == .closed)

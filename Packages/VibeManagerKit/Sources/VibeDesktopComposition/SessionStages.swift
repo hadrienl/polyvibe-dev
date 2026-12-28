@@ -19,7 +19,7 @@ public final class SessionStages {
   }
 
   public var sections: [SettingsFormSection] {
-    [restart, appearance, theme].compactMap { $0 }
+    [approval, restart, appearance, theme].compactMap { $0 }
   }
 
   /// Another session than the one edited is `selected`, or the application quits: what was chosen is kept, as by the
@@ -35,6 +35,39 @@ public final class SessionStages {
 
   private func name(of id: SessionID) -> String {
     model.sessions.first { $0.id == id }?.name ?? ""
+  }
+
+  // MARK: - Approval mode
+
+  /// The session shown is still in Auto, which is no longer the mode chosen (#915): said over it,
+  /// whether its conversation or its terminal is on screen.
+  private var approval: SettingsFormSection? {
+    guard let id = model.selectedSessionID, let notice = model.approvalNotice(for: id) else {
+      return nil
+    }
+    let model = model
+    // The session is in the names: two of them would compare equal, and the buttons of the one
+    // left would stay on screen and act on it.
+    let name = id.rawValue.uuidString
+    var buttons: [SettingsButton] = []
+    if notice.canRestart, !notice.isPending {
+      buttons.append(
+        SettingsButton(
+          id: "restart-approval-\(name)", title: .verbatim(StageWording.restart),
+          perform: { model.restartForApproval(id) }))
+    }
+    buttons.append(
+      SettingsButton(
+        id: "close-approval-\(name)", title: .verbatim(StageWording.close),
+        perform: { model.closeApprovalNotice(id) }))
+    return SettingsFormSection(
+      id: "approval-\(name)", title: nil,
+      rows: [
+        SettingsRow(
+          id: "approval-notice-\(name)", title: .verbatim(notice.title),
+          detail: notice.pendingDetail.map { .verbatim($0) }, tone: .warning, control: .text,
+          buttons: buttons)
+      ])
   }
 
   // MARK: - Restart
@@ -215,6 +248,9 @@ private enum StageWording {
       bundle: .target("VibeUI"))
   }
   static var restart: String { String(localized: "Restart", bundle: .target("VibeUI")) }
+  static var close: String {
+    String(localized: "Close", bundle: .target("VibeConversationUI"))
+  }
   static var cancel: String { String(localized: "Cancel", bundle: .target("VibeUI")) }
   static var done: String {
     String(localized: "Done", bundle: .target("VibeUI"))

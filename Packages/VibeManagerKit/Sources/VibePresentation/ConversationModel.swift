@@ -38,6 +38,31 @@ public struct ConversationAgentUpdate: Equatable, Sendable {
   }
 }
 
+/// A session's agent was started in Auto, which is no longer the mode chosen for it (#915). It
+/// stays in it until it restarts, and the user is told so rather than left to believe otherwise.
+public struct ConversationApprovalNotice: Equatable, Sendable {
+  public let agentName: String
+  /// Whether a restart would resume the conversation: none is offered otherwise.
+  public let canRestart: Bool
+  /// The restart waits for the agent to be done.
+  public let isPending: Bool
+
+  /// The same words in the conversation, over the terminal, and on Windows and Linux.
+  public var title: String {
+    String(
+      localized:
+        "This session was started in Auto and stays in it until it restarts. The approval mode you chose since applies then.",
+      bundle: .module, comment: "Over a session whose agent still reviews its own requests.")
+  }
+
+  public var pendingDetail: String? {
+    guard isPending else { return nil }
+    return String(
+      localized: "It restarts as soon as \(agentName) is done, its conversation resumed.",
+      bundle: .module, comment: "Under the notice of a session still in Auto: an agent's name.")
+  }
+}
+
 /// A prompt sent from the composer, shown until the agent's transcript has it.
 /// The agent stopped because its CLI's sign-in expired (#410).
 public struct ConversationSignIn: Equatable, Sendable {
@@ -361,6 +386,13 @@ public final class ConversationModel {
   @ObservationIgnored public var restartForUpdate: ((Bool) -> Void)?
   /// Drops the restart waiting for the agent to be done.
   @ObservationIgnored public var closeUpdateNotice: (() -> Void)?
+  /// The session is still in Auto, which is no longer the user's choice (#915): read from the
+  /// application's state each time, so that the views follow it.
+  @ObservationIgnored public var approvalNotice: () -> ConversationApprovalNotice? = { nil }
+  /// Restarts the agent, once it is done, in the mode chosen since.
+  @ObservationIgnored public var restartForApproval: (() -> Void)?
+  /// Puts the notice away, with the restart waiting.
+  @ObservationIgnored public var closeApprovalNotice: (() -> Void)?
   /// When the session, stopped at its account's limit, goes on by itself (#681).
   public var quotaResumesAt: Date?
   /// Leaves the session stopped.

@@ -1022,7 +1022,7 @@ public enum SettingsForm {
       id: "approval-mode", title: text(LocalizedStringResource("Approval mode", bundle: .module)),
       detail: text(
         LocalizedStringResource(
-          "Auto reviews permission requests for you while keeping the sandbox. Changes apply to new or restarted sessions. In Codex, typing /new turns Auto off for that conversation.",
+          "Auto reviews permission requests for you while keeping the sandbox. Changes apply to new or restarted sessions. In Codex, a conversation opened with /new keeps the session’s mode.",
           bundle: .module)),
       control: .choice(
         selection: model.approvalMode(for: id)?.rawValue ?? cli,

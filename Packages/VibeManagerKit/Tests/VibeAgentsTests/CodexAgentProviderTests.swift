@@ -50,6 +50,7 @@ struct CodexAgentProviderTests {
     #expect(!unset.arguments.contains("--approve-for-me"))
     #expect(!unset.arguments.contains("-a"))
     #expect(!unset.arguments.contains { $0.contains("approvals_reviewer") })
+    #expect(!unset.arguments.contains { $0.contains("sandbox_mode") })
     preferences.setMode(.autoReview, for: CodexAgentProvider.id)
     let auto = try await agent.launchPlan(for: request)
     #expect(auto.arguments.contains("--approve-for-me"))
