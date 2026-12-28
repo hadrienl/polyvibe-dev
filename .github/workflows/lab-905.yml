@@ -4,59 +4,47 @@ on:
     branches: [lab/905-uia]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: lab-905-uia
   cancel-in-progress: true
 jobs:
-  parse:
-    name: The scripts can be read
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - shell: pwsh
-        run: |
-          $files = @(Get-ChildItem Scripts/ci/lab905 -Recurse -Filter *.ps1)
-          if ($files.Count -eq 0) { throw 'no script found' }
-          $failed = 0
-          foreach ($file in $files) {
-            $tokens = $null; $errors = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref] $tokens, [ref] $errors)
-            Write-Host "$($file.Name): $($errors.Count) error(s)"
-            foreach ($e in $errors) { Write-Host "::error file=$($file.Name),line=$($e.Extent.StartLineNumber)::$($e.Message)" }
-            $failed += $errors.Count
-          }
-          if ($failed) { exit 1 }
-  beta3:
-    needs: parse
-    name: ${{ matrix.scenario }}
+  names:
+    name: Why the debugger gives no name for Polyvibe
     runs-on: windows-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        scenario: [ends]
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: The published beta 3 and the Windows App Runtime
+      - name: The program and its symbols, already built
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download 2.0.0-beta.3 -p Polyvibe-windows-x64.zip -D $env:RUNNER_TEMP
-          Expand-Archive "$env:RUNNER_TEMP\Polyvibe-windows-x64.zip" "$env:RUNNER_TEMP\app"
-          $exe = (Get-ChildItem "$env:RUNNER_TEMP\app" -Recurse -Filter Polyvibe.exe | Select-Object -First 1).FullName
-          "LAB_EXE=$exe" >> $env:GITHUB_ENV
-          $iss = Get-Content -Raw Scripts/windows/installer.iss
-          $null = $iss -match '#define AppRuntimeUrl "([^"]+)"'; $url = $Matches[1]
-          $null = $iss -match '#define AppRuntimeHash "([^"]+)"'; $hash = $Matches[1]
-          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP\runtime.exe"
-          if ((Get-FileHash "$env:RUNNER_TEMP\runtime.exe").Hash -ne $hash) { throw 'hash' }
-          Start-Process "$env:RUNNER_TEMP\runtime.exe" -ArgumentList '--quiet' -Wait
-      - name: Drive it
-        run: python Scripts/ci/lab905/ends.py "$env:RUNNER_TEMP\lab"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !cancelled() }}
-        with:
-          name: quota-${{ matrix.scenario }}
-          path: ${{ runner.temp }}/lab
-          retention-days: 2
+          gh run download 52241314204 -R ${{ github.repository }} -n Polyvibe-windows-x64 -D "$env:RUNNER_TEMP\package"
+          gh run download 52241314204 -R ${{ github.repository }} -n Polyvibe-windows-symbols -D "$env:RUNNER_TEMP\symbols"
+      - name: Read it
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $t = $env:RUNNER_TEMP
+          $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          "cdb $((Get-Item $cdb).VersionInfo.FileVersion), dbghelp $((Get-Item (Join-Path (Split-Path $cdb) 'dbghelp.dll')).VersionInfo.FileVersion)"
+          & $cdb -c ".dump /m $t\start.dmp; q" "$t\package\Polyvibe.exe" | Select-Object -Last 5
+          $ask = '!sym noisy; .reload /f Polyvibe.exe; lmvm Polyvibe; ln Polyvibe+0x558b78; ln Polyvibe+0x558b48; ln Polyvibe+0x217c6f8; x Polyvibe!mainCRTStartup; q'
+          function Read-It($name, $images, $symbols) {
+            "::group::$name"
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $arguments = @('-z', "$t\start.dmp", '-y', $symbols)
+            if ($images) { $arguments += @('-i', $images) }
+            & $cdb @arguments -c $ask 2>&1 | Select-Object -Skip 20 | ForEach-Object { "$_" }
+            "$name took $($clock.Elapsed)"
+            "::endgroup::"
+          }
+          Read-It 'as the proof does' "$t\package" "$t\symbols"
+          Read-It 'without the program' $null "$t\symbols"
+          $strip = 'C:\Program Files\LLVM\bin\llvm-objcopy.exe'
+          if (Test-Path $strip) {
+            New-Item -ItemType Directory "$t\bare" | Out-Null
+            & $strip --strip-debug "$t\package\Polyvibe.exe" "$t\bare\Polyvibe.exe"
+            Get-Item "$t\package\Polyvibe.exe", "$t\bare\Polyvibe.exe" | ForEach-Object { "$($_.FullName) $($_.Length)" }
+            Read-It 'program without its DWARF' "$t\bare" "$t\symbols"
+          } else { "no llvm-objcopy" }
+          exit 0
