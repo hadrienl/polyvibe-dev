@@ -22,6 +22,10 @@ public static class G {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, string b, uint f, uint t, out IntPtr r);
   public static void Tell() { IntPtr r; SendMessageTimeout(new IntPtr(0xffff), 0x1a, IntPtr.Zero, "ImmersiveColorSet", 2, 2000, out r); }
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+  public static int Owner(IntPtr w) { uint p; GetWindowThreadProcessId(w, out p); return (int)p; }
+  // Alt+F4, only ever to a window of the program looked at.
+  public static bool CloseByKeys(IntPtr w, int process) { if (GetForegroundWindow() != w || Owner(w) != process) return false; Keys(0x12, 0x73); return true; }
   public static double Now() { return (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency; }
   public static void Keys(params int[] keys) {
     foreach (int k in keys) keybd_event((byte)k, (byte)MapVirtualKeyW((uint)k, 0), 0, UIntPtr.Zero);
@@ -64,7 +68,7 @@ function Open-Settings {
   if ([G]::IsZoomed($main)) { [G]::Click(1752, 24) } else { [G]::Click($r.Rr - 168 + 8, $r.T + 24) }
 }
 # The settings window in front, or zero after five seconds.
-function Wait-Settings { $c = [Diagnostics.Stopwatch]::StartNew(); while ($c.ElapsedMilliseconds -lt 5000) { $w = [G]::GetForegroundWindow(); if ($w -ne $main -and $w -ne [IntPtr]::Zero -and [G]::IsWindowVisible($w)) { return $w }; Start-Sleep -Milliseconds 20 }; return [IntPtr]::Zero }
+function Wait-Settings { $c = [Diagnostics.Stopwatch]::StartNew(); while ($c.ElapsedMilliseconds -lt 5000) { $w = [G]::GetForegroundWindow(); if ($w -ne $main -and $w -ne [IntPtr]::Zero -and [G]::IsWindowVisible($w) -and [G]::Owner($w) -eq $app.Id) { return $w }; Start-Sleep -Milliseconds 20 }; return [IntPtr]::Zero }
 $rows = New-Object Collections.Generic.List[string]; $turn = 0
 $other = Start-Process cmd.exe -PassThru -ArgumentList '/k', 'title other'; Start-Sleep 2; $other.Refresh(); $aside = $other.MainWindowHandle
 [void][G]::SetWindowPos($aside, [IntPtr]::Zero, 1500, 850, 300, 150, 0x14)
@@ -94,7 +98,7 @@ foreach ($which in 'warm', 'before', 'after', 'after', 'before', 'before', 'afte
   }
   function Close-Settings([string] $State, [string] $Name, [IntPtr] $Window) {
     if ($Window -eq [IntPtr]::Zero) { $rows.Add("$which`t$turn`t$State`t$Name`tNOT OPENED"); return }
-    [G]::Keys(0x12, 0x73); Start-Sleep -Milliseconds 900
+    if (-not [G]::CloseByKeys($Window, $app.Id)) { $rows.Add("$which`t$turn`t$State`t$Name`tNOT IN FRONT") }; Start-Sleep -Milliseconds 900; if ($app.HasExited) { throw "$which ended when Settings was closed" }
     if ([G]::IsWindowVisible($Window)) { $rows.Add("$which`t$turn`t$State`t$Name`tNOT CLOSED") }
     [void][G]::SetForegroundWindow($main); [void][G]::SetCursorPos(960, 1020); Start-Sleep -Milliseconds 500; $app.Refresh()
     $rows.Add("$which`t$turn`t$State`t$Name`tobjects`t$([G]::GetGuiResources($app.Handle, 0))`t$([G]::GetGuiResources($app.Handle, 1))`t$([int]($app.PrivateMemorySize64 / 1MB))")

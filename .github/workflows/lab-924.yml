@@ -9,17 +9,59 @@ concurrency:
   group: lab-924-resize
   cancel-in-progress: true
 jobs:
+  build:
+    name: Built
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/swift-windows
+      - name: Resolve
+        working-directory: App/VibeManagerWindows
+        run: swift package resolve --force-resolved-versions
+      # Release, as a person would run it. The same known mismatch of Clang and the STL as in
+      # windows.yml (#484).
+      - name: Build Polyvibe.exe
+        working-directory: App/VibeManagerWindows
+        run: swift build -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --product Polyvibe
+      # What runs on a Windows machine without Swift: the executable, its resources, the Swift
+      # runtime and the Visual C++ runtime. The Windows App Runtime 1.5 that WinUI 3 needs is not in it
+      # (#514).
+      - name: Package
+        run: |
+          $binPath = swift build --package-path App/VibeManagerWindows -c release --force-resolved-versions --build-system native -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --show-bin-path
+          python Scripts/compile-xcstrings.py Packages/VibeManagerKit/Sources "$binPath"
+          $package = Join-Path $env:RUNNER_TEMP "Polyvibe-windows-x64"
+          Scripts/windows/package.ps1 -BinPath $binPath -Output $package
+          $check = Resolve-Path Scripts/ci/check-windows-libraries.py
+          Push-Location $package
+          python $check
+          if ($LASTEXITCODE -ne 0) { throw "A library is missing from the package" }
+          Pop-Location
+          "POLYVIBE_PACKAGE=$package" >> $env:GITHUB_ENV
+          "POLYVIBE_SYMBOLS=$(Join-Path $binPath 'Polyvibe.pdb')" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Polyvibe-windows-x64
+          path: ${{ env.POLYVIBE_PACKAGE }}
+      # The names a crash file is read with (#905), which the package does not hold.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: Polyvibe-windows-symbols
+          path: ${{ env.POLYVIBE_SYMBOLS }}
+          if-no-files-found: error
   both:
     name: Both versions, ${{ matrix.what }}
+    needs: build
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        what: [ending]
+        what: [turns, screens]
     env:
       BEFORE: 52359273867
-      AFTER: 52379882633
+      AFTER: ${{ github.run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The programs and the Windows App Runtime
@@ -28,7 +70,6 @@ jobs:
         run: |
           gh run download $env:BEFORE -R ${{ github.repository }} -n Polyvibe-windows-x64 -D "$env:RUNNER_TEMP\before"
           gh run download $env:AFTER -R ${{ github.repository }} -n Polyvibe-windows-x64 -D "$env:RUNNER_TEMP\after"
-          gh run download $env:AFTER -R ${{ github.repository }} -n Polyvibe-windows-symbols -D "$env:RUNNER_TEMP\pdb"
           $iss = Get-Content -Raw Scripts/windows/installer.iss
           $null = $iss -match '#define AppRuntimeUrl "([^"]+)"'; $url = $Matches[1]
           $null = $iss -match '#define AppRuntimeHash "([^"]+)"'; $hash = $Matches[1]
@@ -36,7 +77,7 @@ jobs:
           if ((Get-FileHash "$env:RUNNER_TEMP\runtime.exe").Hash -ne $hash) { throw 'hash' }
           Start-Process "$env:RUNNER_TEMP\runtime.exe" -ArgumentList '--quiet' -Wait
       - name: Steps
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/ci/lab924/${{ matrix.what }}.ps1 -Executable "$env:RUNNER_TEMP\after\Polyvibe.exe" -Symbols "$env:RUNNER_TEMP\pdb" -Output "$env:RUNNER_TEMP\lab"
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/ci/lab924/${{ matrix.what }}.ps1 -Before "$env:RUNNER_TEMP\before\Polyvibe.exe" -After "$env:RUNNER_TEMP\after\Polyvibe.exe" -Output "$env:RUNNER_TEMP\lab"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

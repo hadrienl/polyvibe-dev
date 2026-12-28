@@ -18,26 +18,36 @@
   final class SettingsPresence: SwiftCrossUI.ObservableObject {
     static let shared = SettingsPresence()
     nonisolated(unsafe) let didChange = SwiftCrossUI.Publisher()
-    private(set) var isShown = true { didSet { didChange.send() } }
+    private(set) var isShown = true
 
     /// `open` is SwiftCrossUI's own opening: it makes the window, or brings it to the front.
     func open(_ open: @escaping @MainActor () -> Void) {
       #if os(Windows)
         // Shown once its page is drawn (`drawn`): before, it would be seen empty.
-        if isShown, opening == nil || window == nil { return open() }
+        guard window != nil, !isShown || opening != nil else {
+          isShown = true
+          return open()
+        }
         opening = open
-        if !isShown { isShown = true }
+        tell(isShown: true)
       #else
         open()
       #endif
     }
 
     #if os(Windows)
+      private func tell(isShown: Bool) {
+        guard isShown != self.isShown else { return }
+        self.isShown = isShown
+        didChange.send()
+      }
+
       private weak var window: NativeWindow?
       /// The opening that waits for the page to be drawn.
       private var opening: (@MainActor () -> Void)?
 
-      /// The window's content is drawn, its page with it when `isShown`.
+      /// The window's content is being drawn, its page with it when `isShown`: it is whole once
+      /// this returns to the main thread's queue.
       func drawn() {
         guard isShown, opening != nil, let window else { return }
         // Not from within the drawing: a window shown has all of them laid out again. Run on the
@@ -46,7 +56,7 @@
         let isQueued = try? window.dispatcherQueue.tryEnqueue(.low) {
           MainActor.assumeIsolated { self.finishOpening(target) }
         }
-        if isQueued != true { finishOpening(window) }
+        if isQueued != true { Task { @MainActor in self.finishOpening(target) } }
       }
 
       private func finishOpening(_ window: NativeWindow) {
@@ -56,27 +66,35 @@
         open()
       }
 
-      /// Hides the window instead of closing it. `AppWindow.Closing` is not raised for every close
-      /// (see `WindowPlacement.interceptClose`): on the others the window is closed for good, and
-      /// made anew at the next opening.
+      /// Hides the window instead of closing it, whichever way it is asked to close
+      /// (see `WindowPlacement.interceptClose`). One closed for good all the same is made anew at
+      /// the next opening.
       func keep(_ window: NativeWindow, onHide: @escaping @MainActor () -> Void) {
         guard self.window !== window else { return }
         self.window = window
-        if !isShown { isShown = true }
-        window.appWindow?.closing.addHandler { [weak self, weak window] _, arguments in
-          MainActor.assumeIsolated {
-            guard let self, let window, let shown = window.appWindow else { return }
-            // Not hidden: closed as it would have been.
-            guard (try? shown.hide()) != nil else { return }
-            arguments?.cancel = true
-            self.isShown = false
+        tell(isShown: true)
+        let hide: @MainActor () -> Bool = { [weak self, weak window] in
+          // Not hidden: closed as it would have been.
+          guard let self, let shown = window?.appWindow, (try? shown.hide()) != nil else {
+            return false
+          }
+          if self.isShown {
+            self.tell(isShown: false)
             onHide()
+          }
+          return true
+        }
+        WindowPlacement.holdClose(of: window, hide)
+        window.appWindow?.closing.addHandler { _, arguments in
+          MainActor.assumeIsolated {
+            if hide() { arguments?.cancel = true }
           }
         }
         window.closed.addHandler { [weak self] _, _ in
           MainActor.assumeIsolated {
             self?.window = nil
             self?.opening = nil
+            // Told to nobody: a view drawn again in a window that is closed ends the application.
             self?.isShown = true
           }
         }

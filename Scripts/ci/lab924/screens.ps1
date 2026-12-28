@@ -31,6 +31,10 @@ public static class G {
   }
   static int[] Read(Bitmap b, Rectangle a) { BitmapData d = b.LockBits(a, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb); int[] o = new int[a.Width * a.Height]; Marshal.Copy(d.Scan0, o, 0, o.Length); b.UnlockBits(d); return o; }
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint m, IntPtr a, IntPtr b);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+  public static int Owner(IntPtr w) { uint p; GetWindowThreadProcessId(w, out p); return (int)p; }
+  // Alt+F4, only ever to a window of the program looked at.
+  public static bool CloseByKeys(IntPtr w, int process) { if (GetForegroundWindow() != w || Owner(w) != process) return false; Keys(0x12, 0x73); return true; }
   public static double Now() { return (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency; }
   public static void Keys(params int[] keys) {
     foreach (int k in keys) keybd_event((byte)k, (byte)MapVirtualKeyW((uint)k, 0), 0, UIntPtr.Zero);
@@ -73,9 +77,9 @@ function Open-Settings {
   if ([G]::IsZoomed($main)) { [G]::Click(1752, 24) } else { [G]::Click($r.Rr - 168 + 8, $r.T + 24) }
 }
 # The settings window in front, or zero after five seconds.
-function Wait-Settings { $c = [Diagnostics.Stopwatch]::StartNew(); while ($c.ElapsedMilliseconds -lt 5000) { $w = [G]::GetForegroundWindow(); if ($w -ne $main -and $w -ne [IntPtr]::Zero -and [G]::IsWindowVisible($w)) { return $w }; Start-Sleep -Milliseconds 20 }; return [IntPtr]::Zero }
+function Wait-Settings { $c = [Diagnostics.Stopwatch]::StartNew(); while ($c.ElapsedMilliseconds -lt 5000) { $w = [G]::GetForegroundWindow(); if ($w -ne $main -and $w -ne [IntPtr]::Zero -and [G]::IsWindowVisible($w) -and [G]::Owner($w) -eq $app.Id) { return $w }; Start-Sleep -Milliseconds 20 }; return [IntPtr]::Zero }
 python "$PSScriptRoot\sessions924.py" "$t\p\data" "$t\p\codex" $bin "$t\p\work" 5
-$env:CODEX_HOME = "$t\p\codex"; $names = New-Object Collections.Generic.List[string]
+$env:CODEX_HOME = "$t\p\codex"; $left = 0; $names = New-Object Collections.Generic.List[string]
 foreach ($which in 'before', 'after') {
   $exe = if ($which -eq 'before') { $Before } else { $After }; Theme 1
   function Open($Data) {
@@ -91,7 +95,11 @@ foreach ($which in 'before', 'after') {
   # Always at the same place: a new window takes another at each opening.
   function Settings([int] $Width = 960, [int] $Height = 790) { Open-Settings; $script:w = Wait-Settings; if ($w -eq [IntPtr]::Zero) { "$which NOT OPENED"; return }; Start-Sleep -Milliseconds 700; [void][G]::SetWindowPos($w, [IntPtr]::Zero, 420, 120, $Width, $Height, 0x14); Start-Sleep -Milliseconds 500 }
   function Page([int] $Y) { [G]::Click(420 + 95, 120 + $Y); Start-Sleep -Milliseconds 800 }
-  function Leave { [void][G]::SetForegroundWindow($w); [G]::Keys(0x12, 0x73); Start-Sleep -Milliseconds 900; if ([G]::IsWindowVisible($w)) { "$which NOT CLOSED" }; [void][G]::SetForegroundWindow($main); Start-Sleep -Milliseconds 300 }
+  function Leave {
+    # In turn with the keyboard, the button and a message.
+    $script:left++; [void][G]::SetForegroundWindow($w); Start-Sleep -Milliseconds 100
+    if ($left % 3 -eq 1) { if (-not [G]::CloseByKeys($w, $app.Id)) { "$which NOT IN FRONT" } } elseif ($left % 3 -eq 2) { $r = New-Object G+R; [void][G]::GetWindowRect($w, [ref]$r); [G]::Click($r.Rr - 31, $r.T + 23) } else { [void][G]::PostMessageW($w, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+    Start-Sleep -Milliseconds 900; if ($app.HasExited) { throw "$which ended when Settings was closed ($left)" }; if ([G]::IsWindowVisible($w)) { "$which NOT CLOSED ($left)" }; [void][G]::SetForegroundWindow($main); Start-Sleep -Milliseconds 300 }
   Copy-Item -Recurse "$t\p\data" "$t\p\data-$which"; Open "$t\p\data-$which"
   Settings; Shot 'settings'; Leave; Shot 'settings-left'; Settings; Shot 'settings-again'
   $pages = [ordered]@{ conversation = 115; badges = 151; notifications = 187; claude = 255; codex = 291; web = 395; templates = 431; coordination = 467; worktrees = 503; voice = 539; archive = 575; privacy = 611; updates = 647; general = 79 }
@@ -104,7 +112,7 @@ foreach ($which in 'before', 'after') {
   # Sizes of Settings, kept or not by the next opening: the same one is asked again.
   [void][G]::SetWindowPos($w, [IntPtr]::Zero, 420, 120, 620, 480, 0x14); Shot 'settings-small'; [void][G]::SetWindowPos($w, [IntPtr]::Zero, 420, 120, 1300, 850, 0x14); Shot 'settings-large'; Leave
   # Closed right after it was opened, then opened: nothing may be left behind.
-  foreach ($i in 1..4) { Open-Settings; Start-Sleep -Milliseconds (60 * $i); if ([G]::GetForegroundWindow() -ne $main) { [G]::Keys(0x12, 0x73) }; Start-Sleep -Milliseconds 50 }; Start-Sleep 1
+  foreach ($i in 1..4) { Open-Settings; Start-Sleep -Milliseconds (60 * $i); $f = [G]::GetForegroundWindow(); if ($f -ne $main) { [void][G]::CloseByKeys($f, $app.Id) }; Start-Sleep -Milliseconds 50 }; Start-Sleep 1
   Settings; Shot 'after-quick-turns'; Leave
   # The window itself, at many sizes, as they are reached little by little.
   [void][G]::ShowWindow($main, 9); Start-Sleep 1
