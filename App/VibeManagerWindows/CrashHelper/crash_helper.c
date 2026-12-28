@@ -99,6 +99,14 @@ static BOOL read_context(HANDLE target, const void *address, PolyvibeCrashContex
 
 #if defined(POLYVIBE_CRASH_PROGRAM)
 
+// Writing holds every thread of the application, the one that counts the seconds included: written or
+// not, it is not held for longer. It was ending already.
+static DWORD WINAPI release(LPVOID target) {
+  Sleep(8000);
+  TerminateProcess((HANDLE)target, 1);
+  return 0;
+}
+
 // Its arguments, in hexadecimal: the application's process, what wakes this one, what says that the
 // file is written, and the address of the context.
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE before, PWSTR line, int show) {
@@ -108,7 +116,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE before, PWSTR line, int show) 
   for (int i = 0; i < 4; i++) given[i] = (uintptr_t)_wcstoui64(__wargv[i + 1], NULL, 16);
   const HANDLE target = (HANDLE)given[0], request = (HANDLE)given[1], done = (HANDLE)given[2];
   // Until the application asks, or ends.
-  const HANDLE either[] = {request, target};
+  HANDLE either[2];
+  either[0] = request;
+  either[1] = target;
   if (WaitForMultipleObjects(2, either, FALSE, INFINITE) != WAIT_OBJECT_0) return 0;
   PolyvibeCrashContext context;
   // Nothing stopped: the setting was turned off, which is how this process is ended.
@@ -118,6 +128,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE before, PWSTR line, int show) 
   exception.ExceptionPointers = (PEXCEPTION_POINTERS)(uintptr_t)context.exception;
   // Their address in the application's memory.
   exception.ClientPointers = TRUE;
+  const HANDLE watch = CreateThread(NULL, 0, release, target, 0, NULL);
+  if (!watch) return 1;
+  CloseHandle(watch);
   if (!keep(target, (const wchar_t *)context.folder, &exception)) return 1;
   SetEvent(done);
   return 0;

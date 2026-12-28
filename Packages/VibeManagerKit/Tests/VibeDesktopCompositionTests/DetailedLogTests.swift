@@ -85,10 +85,10 @@ struct DetailedLogTests {
 
   private final class Keeper: CrashFileKeeper {
     var folder: URL?
-    var refuses = false
-    func start(in folder: URL) -> Bool {
-      self.folder = refuses ? nil : folder
-      return !refuses
+    var keeping = CrashFileKeeping.helper
+    func start(in folder: URL) -> CrashFileKeeping {
+      self.folder = keeping == .refused ? nil : folder
+      return keeping
     }
     func stop() { folder = nil }
   }
@@ -137,8 +137,16 @@ struct DetailedLogTests {
     #expect(keeper.folder == nil)
     #expect(!FileManager.default.fileExists(atPath: folder.path))
 
+    // Without its helper, a file may still come, and is spoken of. The log says it.
+    #expect(!lines(environment).contains { $0.name == "crashFiles.noHelper" })
+    keeper.keeping = .systemAlone
+    try toggle(environment, true)
+    #expect((try row(environment).detail?.string ?? "").contains("crash file"))
+    #expect(lines(environment).contains { $0.name == "crashFiles.noHelper" })
+    try toggle(environment, false)
+
     // Refused by the system: no file is spoken of.
-    keeper.refuses = true
+    keeper.keeping = .refused
     try toggle(environment, true)
     #expect(!(try row(environment).detail?.string ?? "").contains("crash file"))
     await environment.shutdown(keepingAgentsRunning: false)

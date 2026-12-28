@@ -18,14 +18,19 @@
       module = path
     }
 
-    func start(in folder: URL) -> Bool {
-      guard let folder = Self.native(folder) else { return false }
-      return module.withCString(encodedAs: UTF16.self) { module in
+    func start(in folder: URL) -> CrashFileKeeping {
+      guard let folder = Self.native(folder) else { return .refused }
+      let keeper = module.withCString(encodedAs: UTF16.self) { module in
         folder.withCString(encodedAs: UTF16.self) { polyvibe_crash_files_start(module, $0) }
+      }
+      switch keeper {
+      case POLYVIBE_CRASH_HELPER: return .helper
+      case POLYVIBE_CRASH_WINDOWS_ALONE: return .systemAlone
+      default: return .refused
       }
     }
 
-    func stop() { polyvibe_crash_files_stop() }
+    func stop() { module.withCString(encodedAs: UTF16.self) { polyvibe_crash_files_stop($0) } }
 
     /// With Windows' separators, and none at the end.
     private static func native(_ url: URL) -> String? {

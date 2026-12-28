@@ -3,6 +3,7 @@
 #include "CCrashFiles.h"
 
 #include <windows.h>
+#include <stdbool.h>
 #include <werapi.h>
 #include <stdio.h>
 #include <wchar.h>
@@ -68,7 +69,8 @@ static bool start_helper(const wchar_t *module) {
   request = CreateEventW(&inherited, TRUE, FALSE, NULL);
   done = CreateEventW(&inherited, TRUE, FALSE, NULL);
   DuplicateHandle(GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(), &self,
-                  PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE | SYNCHRONIZE,
+                  PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE |
+                      PROCESS_TERMINATE | SYNCHRONIZE,
                   TRUE, 0);
   HANDLE handles[] = {self, request, done};
   // Room for one attribute: Windows asks for 48 bytes.
@@ -125,20 +127,20 @@ static bool start_module(const wchar_t *module) {
   return true;
 }
 
-void polyvibe_crash_files_stop(void) {
+void polyvibe_crash_files_stop(const uint16_t *module) {
   context.is_on = 0;
   stop_helper();
-  if (!registered[0]) return;
-  WerUnregisterRuntimeExceptionModule(registered, &context);
-  RegDeleteKeyValueW(HKEY_CURRENT_USER, modules, registered);
+  if (registered[0]) WerUnregisterRuntimeExceptionModule(registered, &context);
   registered[0] = 0;
+  // Even when this launch registered nothing: an earlier one leaves its value when it ends.
+  RegDeleteKeyValueW(HKEY_CURRENT_USER, modules, (const wchar_t *)module);
 }
 
-bool polyvibe_crash_files_start(const uint16_t *module, const uint16_t *folder) {
-  polyvibe_crash_files_stop();
+PolyvibeCrashKeeper polyvibe_crash_files_start(const uint16_t *module, const uint16_t *folder) {
+  polyvibe_crash_files_stop(module);
   if (wcslen((const wchar_t *)module) >= POLYVIBE_CRASH_FOLDER_LENGTH ||
       wcslen((const wchar_t *)folder) >= POLYVIBE_CRASH_FOLDER_LENGTH) {
-    return false;
+    return POLYVIBE_CRASH_NOBODY;
   }
   context.magic = POLYVIBE_CRASH_MAGIC;
   context.size = sizeof context;
@@ -146,6 +148,7 @@ bool polyvibe_crash_files_start(const uint16_t *module, const uint16_t *folder) 
   const bool has_helper = start_helper((const wchar_t *)module);
   const bool has_module = start_module((const wchar_t *)module);
   context.is_on = has_helper || has_module;
-  return context.is_on;
+  if (has_helper) return POLYVIBE_CRASH_HELPER;
+  return has_module ? POLYVIBE_CRASH_WINDOWS_ALONE : POLYVIBE_CRASH_NOBODY;
 }
 #endif

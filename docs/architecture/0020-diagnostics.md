@@ -134,16 +134,18 @@ the calls that led to it do.
 - It is not written by the process that falls, whose memory cannot be trusted any more, but by
   another, in one of two ways. Windows' own report goes on after either.
   - `PolyvibeCrash.exe` is started with the setting and waits. The application's last exception
-    filter wakes it, and holds the process, ten seconds at most, until the file is written. It ends
-    with the application, or with the setting.
+    filter wakes it, and holds the process until the file is written. The helper ends the process
+    after eight seconds if writing takes longer: it holds all its threads meanwhile. It ends with the
+    application, or with the setting.
   - `PolyvibeCrash.dll` is registered with Windows Error Reporting
     (`WerRegisterRuntimeExceptionModule`, and the list `RuntimeExceptionHelperModules` of the user's
     own registry, without an administrator), which loads it in `WerFault.exe`. It serves the ends
-    that reach no filter (a fail-fast, a full stack), and writes nothing when the first has.
+    that reach no filter (a fail-fast; a full stack may not either), and writes nothing when the first has.
 - The second alone was not enough: on GitHub's machines Windows Error Reporting took 3 crashes of
   Polyvibe out of 14, and none of 10 of a program unrelated to it. For the ends that reach no filter,
   no file therefore does not mean no crash. Microsoft does not document that the user's list is enough
-  either: the job “Interface proof” checks both ways on real crashes of WinUI.
+  either. On real crashes of WinUI, the job “Interface proof” requires a file of the first way each
+  time, and measures the second, which took 3 of those 14 with the user's list alone.
 - It holds the threads and their stacks, the registers, the modules and their versions. Not the heap,
   the environment or the command line, nor the folders of the modules. Windows blanks in the stacks
   what the calls do not need (`MiniDumpFilterMemory`), which is no promise: **the file may hold

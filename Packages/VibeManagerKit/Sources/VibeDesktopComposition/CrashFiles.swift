@@ -7,9 +7,16 @@ import VibePresentation
 /// its own, or Windows Error Reporting. There is none on Linux.
 @MainActor
 public protocol CrashFileKeeper {
-  /// From now on, in `folder`, which exists. False when the system refuses it.
-  func start(in folder: URL) -> Bool
+  /// From now on, in `folder`, which exists.
+  func start(in folder: URL) -> CrashFileKeeping
   func stop()
+}
+
+public enum CrashFileKeeping: Sendable {
+  case refused
+  /// The helper did not start: Windows alone is left, which misses many crashes.
+  case systemAlone
+  case helper
 }
 
 /// The crash files of Windows (#905), kept while the detailed log is on and deleted when it is
@@ -54,11 +61,13 @@ final class CrashFiles {
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     // The user alone reads it, as the rest of the data (#488).
     DataDirectoryPermissions.repair([folder])
-    isRefused = !keeper.start(in: folder)
+    let keeping = keeper.start(in: folder)
+    isRefused = keeping == .refused
     guard !isRefused else {
       diagnostics.record(.lifecycle, .error, "crashFiles.refused")
       return
     }
+    if keeping == .systemAlone { diagnostics.record(.lifecycle, .error, "crashFiles.noHelper") }
     diagnostics.record(.lifecycle, .notice, "crashFiles.on", ["kept": .count(files.count)])
   }
 }
