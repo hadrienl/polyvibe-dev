@@ -332,7 +332,7 @@ try {
       New-Item -ItemType Directory $data | Out-Null
       if ($sessions) {
         $made = Start-Process $python -NoNewWindow -Wait -PassThru `
-          -ArgumentList ('"' + (Join-Path $PSScriptRoot 'creation-sessions.py') + '"'), "$sessions" `
+          -ArgumentList ('"' + (Join-Path $PSScriptRoot 'creation-sessions.py') + '"'), "$sessions", '3' `
           -RedirectStandardInput $fixture -RedirectStandardOutput (Join-Path $data 'sessions.json')
         if ($made.ExitCode -ne 0) { throw 'The sessions were not written' }
       }

@@ -67,6 +67,8 @@
     var trailing = ""
     var indent: Int32 = 0
     var isExpanded = false
+    /// A coordinator's children, and what folds them (#914).
+    var children: SidebarChildrenRow?
     var accessibilityLabel: String
 
     /// Only once it is written: a row whose icon comes later is then a row that changed.
@@ -90,6 +92,7 @@
         symbol = Symbol(session: row.symbolName)
         trailing = row.shortcut ?? ""
         indent = row.isChild ? 1 : 0
+        children = row.children
         accessibilityLabel = row.accessibilityLabel
       case .group(let row):
         kind = .group
@@ -270,6 +273,18 @@
       case .column: presentation.activate(line)
       case .archived: break
       }
+    }
+
+    /// A click on a coordinator's count of children: they fold or unfold, the selection stays (#914).
+    func childrenToggled(_ token: String) {
+      guard source == .column, let line = SidebarLineID(token: token) else { return }
+      presentation.perform(.toggleChildren, on: [line])
+    }
+
+    /// Left (`isShown` false) or Right on a row; false when the row has no children to fold.
+    func showChildren(_ isShown: Bool, of token: String) -> Bool {
+      guard source == .column, let line = SidebarLineID(token: token) else { return false }
+      return presentation.setChildrenShown(isShown, of: line)
     }
 
     private var selectedLines: [SidebarLineID] {

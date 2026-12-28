@@ -27,7 +27,22 @@
       /// The state, then the agent.
       let words = WinUI.TextBlock()
       let trailing = WinUI.TextBlock()
+      /// Made for a coordinator's row, then kept (#914).
+      var children: Children?
       var line: SidebarNativeRow?
+    }
+
+    /// Under a coordinator's state, how many children it has and what folds them away: the Mac's
+    /// capsule (#387). Only its words change: it is never made again.
+    @MainActor
+    private final class Children {
+      let button = WinUI.Button()
+      let mark = NativeLook.glyph(.people, size: 12)
+      let words = WinUI.TextBlock()
+      let arrow = NativeLook.glyph(.closed, size: 8)
+      /// In place of the button, for a coordinator without children: there is nothing to press.
+      let note = WinUI.TextBlock()
+      var tooltip = ""
     }
 
     let list = WinUI.ListView()
@@ -105,7 +120,7 @@
         rows[token] = row
         guard row.line != line else { continue }
         row.line = line
-        apply(line, to: row)
+        apply(line, to: row, token)
       }
     }
 
@@ -125,6 +140,9 @@
       applying = true
       defer { applying = false }
       guard let items = list.items else { return }
+      let coordinator = leaveFoldedChildren(
+        tokens[prefix..<(prefix + removed)], under: prefix - 1, in: next)
+      let held = coordinator ?? keyboardRow
       // A row taken out loses the focus with it: the one that had it, moved, gets it back.
       let focused = tokens[prefix..<(prefix + removed)].first { token in
         rows[token].map { $0.item.focusState != .unfocused } ?? false
@@ -139,6 +157,69 @@
       if let focused, next.contains(focused), let item = rows[focused]?.item {
         _ = try? item.focus(.keyboard)
       }
+      if let held, next.contains(held) {
+        keepKeyboard(on: held)
+        keepKeyboard(
+          on: held, after: Date(), wherever: coordinator != nil, turns: coordinator == nil ? 2 : 6)
+      }
+    }
+
+    /// The list may move the keyboard once it has laid the rows out, and again after that: looked at
+    /// on the next turns, then for a fifth of a second when its row was taken out. A key pressed
+    /// since decides.
+    private func keepKeyboard(on token: String, after splice: Date, wherever: Bool, turns: Int) {
+      guard turns > 0 else { return }
+      let look: @MainActor @Sendable () -> Void = { [weak self] in
+        guard let self, self.lastKey <= splice else { return }
+        self.keepKeyboard(on: token, wherever: wherever)
+        self.keepKeyboard(on: token, after: splice, wherever: wherever, turns: turns - 1)
+      }
+      if wherever, turns <= 4 {
+        NativeHooks.afterDelay(seconds: 0.05, look)
+      } else {
+        NativeHooks.afterIdle(look)
+      }
+    }
+
+    /// The row that has the keyboard.
+    private var keyboardRow: String? {
+      tokens.first { token in rows[token].map { $0.item.focusState != .unfocused } ?? false }
+    }
+
+    /// Rows put in or taken out above the selected one change its place, and the list then gives it
+    /// the keyboard, which may be on another: a coordinator that Left and Right fold. Given back
+    /// only from the list: a field or a button that took it since keeps it. `wherever`, when it has
+    /// just left a row taken out: also from a button, since XAML sends it past the list, to what Tab
+    /// reaches next. A field or a terminal still keeps it.
+    private func keepKeyboard(on token: String, wherever: Bool = false) {
+      guard let item = rows[token]?.item, tokens.contains(token), item.focusState == .unfocused,
+        keyboardRow != nil || list.focusState != .unfocused || (wherever && isOnButtonOrNothing)
+      else { return }
+      let wasApplying = applying
+      applying = true
+      defer { applying = wasApplying }
+      _ = try? item.focus(.programmatic)
+    }
+
+    private var isOnButtonOrNothing: Bool {
+      guard let root = list.xamlRoot else { return false }
+      let focused: Any? = WinUI.FocusManager.getFocusedElement(root)
+      return focused == nil || focused is WinUI.Button
+    }
+
+    /// The keyboard on a child about to be folded away goes to its coordinator, before the row is
+    /// taken out: left there, it would go wherever XAML sends it. The coordinator's line, if so.
+    private func leaveFoldedChildren(
+      _ leaving: ArraySlice<String>, under parent: Int, in next: [String]
+    ) -> String? {
+      guard !leaving.isEmpty, tokens.indices.contains(parent), let above = rows[tokens[parent]],
+        above.line?.children?.isExpanded == false,
+        let focused = leaving.first(where: {
+          rows[$0].map { $0.item.focusState != .unfocused } ?? false
+        }), !next.contains(focused)
+      else { return nil }
+      _ = try? above.item.focus(.programmatic)
+      return tokens[parent]
     }
 
     /// Where a line is: its row, or the list when it is not in it.
@@ -365,12 +446,132 @@
       addDragging(to: row, token)
       row.item.previewKeyDown.addHandler { [weak self] _, args in
         MainActor.assumeIsolated {
-          guard let self, let args, args.key == .enter else { return }
-          args.handled = true
-          self.driver?.activated(token)
+          guard let self, let args else { return }
+          switch args.key {
+          case .enter:
+            args.handled = true
+            self.driver?.activated(token)
+          case .left, .right:
+            // As in a tree of Windows: Left folds a coordinator's children, Right shows them.
+            guard GetKeyState(VK_CONTROL) >= 0, GetKeyState(VK_SHIFT) >= 0,
+              GetKeyState(VK_MENU) >= 0,
+              self.driver?.showChildren(args.key == .right, of: token) == true
+            else { return }
+            args.handled = true
+          default: break
+          }
         }
       }
       return row
+    }
+
+    private func makeChildren(_ token: String, in row: Row) -> Children {
+      let children = Children()
+      // The words give way when the column is narrow, not the arrow.
+      let content = WinUI.Grid()
+      content.columnSpacing = 5
+      children.words.fontSize = 12
+      children.words.lineHeight = 16
+      children.words.textWrapping = .noWrap
+      children.words.textTrimming = .characterEllipsis
+      children.words.verticalAlignment = .center
+      for (index, part) in [children.mark, children.words, children.arrow].enumerated() {
+        let column = WinUI.ColumnDefinition()
+        column.width = WinUI.GridLength(value: 1, gridUnitType: index == 1 ? .star : .auto)
+        content.columnDefinitions.append(column)
+        WinUI.Grid.setColumn(part, Int32(index))
+        content.children.append(part)
+      }
+      let button = children.button
+      button.content = content
+      button.horizontalAlignment = .left
+      button.minHeight = 0
+      button.minWidth = 0
+      button.padding = WinUI.Thickness(left: 6, top: 1, right: 8, bottom: 1)
+      // Its words in line with the row's other lines.
+      button.margin = WinUI.Thickness(left: -6, top: 2, right: 0, bottom: 0)
+      button.cornerRadius = WinUI.CornerRadius(
+        topLeft: 9, topRight: 9, bottomRight: 9, bottomLeft: 9)
+      // The keyboard stays on the rows, whose Left and Right do the same.
+      button.isTabStop = false
+      button.allowFocusOnInteraction = false
+      button.click.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.driver?.childrenToggled(token) }
+      }
+      // Two quick clicks fold and unfold: they do not open the session.
+      button.doubleTapped.addHandler { _, args in
+        MainActor.assumeIsolated { args?.handled = true }
+      }
+      children.note.fontSize = 12
+      children.note.lineHeight = 16
+      children.note.textWrapping = .noWrap
+      children.note.textTrimming = .characterEllipsis
+      row.texts.children.append(button)
+      row.texts.children.append(children.note)
+      return children
+    }
+
+    private func applyChildren(_ line: SidebarNativeRow, to row: Row, _ token: String) {
+      guard let shown = line.children else {
+        row.children?.button.visibility = .collapsed
+        row.children?.note.visibility = .collapsed
+        return
+      }
+      let children = row.children ?? makeChildren(token, in: row)
+      row.children = children
+      let isDark = list.actualTheme == .dark
+      let hasContrast = DesktopDisplay.shared.increasedContrast
+      let brush: WinUI.Brush? =
+        hasContrast
+        ? nil
+        : WinUI.SolidColorBrush(
+          NativePalette.color(shown.needsAttention ? .warning : .secondary, isDark: isDark))
+      for block in [children.mark, children.words, children.arrow, children.note] {
+        Self.setForeground(block, brush)
+      }
+      let weight = UWP.FontWeight(weight: shown.needsAttention ? 600 : 400)
+      children.words.fontWeight = weight
+      children.note.fontWeight = weight
+      if children.tooltip != shown.tooltip {
+        children.tooltip = shown.tooltip
+        let tooltip: Any? = shown.tooltip.isEmpty ? nil : shown.tooltip
+        ToolTipService.setToolTip(children.button, tooltip)
+        ToolTipService.setToolTip(children.note, tooltip)
+      }
+      guard let action = shown.action else {
+        children.button.visibility = .collapsed
+        children.note.text = shown.words
+        children.note.visibility = .visible
+        return
+      }
+      children.note.visibility = .collapsed
+      children.words.text = shown.words
+      children.arrow.text = (shown.isExpanded ? Symbol.open : .closed).glyph
+      let button = children.button
+      // Seen without the pointer over it, so that it reads as a control. A contrast theme keeps the
+      // system's own button.
+      button.borderThickness = WinUI.Thickness(
+        left: hasContrast ? 1 : 0, top: hasContrast ? 1 : 0, right: hasContrast ? 1 : 0,
+        bottom: hasContrast ? 1 : 0)
+      if hasContrast {
+        try? button.clearValue(WinUI.Control.backgroundProperty)
+      } else {
+        button.background = WinUI.SolidColorBrush(NativeLook.ink(isDark ? 24 : 15, isDark: isDark))
+      }
+      if let resources = button.resources {
+        for (state, alpha) in [("PointerOver", isDark ? 40 : 30), ("Pressed", isDark ? 18 : 12)] {
+          let key = "ButtonBackground" + state
+          if hasContrast {
+            resources.remove(key)
+          } else {
+            _ = resources.insert(
+              key, WinUI.SolidColorBrush(NativeLook.ink(UInt8(alpha), isDark: isDark)))
+          }
+        }
+      }
+      AutomationProperties.setName(button, action)
+      AutomationProperties.setHelpText(button, shown.words)
+      button.visibility = .visible
     }
 
     /// Arranging the rows by dragging one (#44): the driver says what can be picked up and where
@@ -447,10 +648,10 @@
 
     /// The rows drawn again: light, dark or high contrast, their colours are not XAML's.
     private func redraw() {
-      for row in rows.values { if let line = row.line { apply(line, to: row) } }
+      for (token, row) in rows { if let line = row.line { apply(line, to: row, token) } }
     }
 
-    private func apply(_ line: SidebarNativeRow, to row: Row) {
+    private func apply(_ line: SidebarNativeRow, to row: Row, _ token: String) {
       AutomationProperties.setName(row.item, line.accessibilityLabel)
       row.trailing.opacity = dimmed
       row.panel.margin = WinUI.Thickness(
@@ -508,6 +709,7 @@
       row.title.margin = WinUI.Thickness(
         left: 0, top: 0, right: line.trailing.isEmpty ? 0 : 48, bottom: 0)
       write(line, in: row.words)
+      applyChildren(line, to: row, token)
     }
 
     /// "● Needs attention · Claude Code": the state in its colour, marked when it is more than idle,

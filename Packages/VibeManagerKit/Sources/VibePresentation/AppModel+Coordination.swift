@@ -783,6 +783,17 @@ extension AppModel {
     return .text(CoordinatorInstructions.withRules(text))
   }
 
+  /// For the interface proof of Windows and Linux (#914): a coordinator's tool, its arguments in
+  /// JSON, run as its agent would. False when it was refused.
+  public func runCoordinationToolForProof(_ tool: String, json: String, caller: SessionID) async
+    -> Bool
+  {
+    guard let arguments = try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)) else {
+      return false
+    }
+    return await !runCoordinationTool(tool, arguments: arguments, caller: caller).isError
+  }
+
   private func coordinationToolResult(_ tool: String, arguments: JSONValue, caller: SessionID)
     async -> BrowserToolResult
   {

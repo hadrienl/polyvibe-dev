@@ -39,6 +39,8 @@
   ///   theme <name>    chooses a theme for the conversation, there or not (#828)
   ///   screen <name>   puts one of the session's screens in the window, for its screenshot (#896):
   ///                   `LookProof` has their names
+  ///   coordinate <tool> <json>  the first coordinator runs one of its tools, as its agent would:
+  ///                   how children are created while their coordinator is folded (#914)
   ///   import <path>   what the system's panel answers for a sound's file, put in use
   @MainActor
   enum CreationProof {
@@ -176,6 +178,8 @@
               String($0.prefix { !$0.isNewline && $0 != "\u{1B}" })
             } ?? "",
             "active": panel.isApplicationActive,
+            "sidebar": sidebarLines,
+            "childrenPoint": childrenPoint(in: screen.window),
             "sidebarShown": model.layout.columns.isSidebarVisible,
             "settings": model.settingsPage == .alertSounds
               ? "sounds"
@@ -205,6 +209,32 @@
           ], to: path)
         return true
       }
+    }
+
+    /// The sessions listed, and what a coordinator's row says of its children (#914).
+    private static var sidebarLines: [[String: Any]] {
+      Shell.shared.sidebar.lines.compactMap { line in
+        guard case .session(let row) = line.content else { return nil }
+        return [
+          "name": row.name, "isChild": row.isChild, "children": row.children?.words ?? "",
+          "action": row.children?.action ?? "", "expanded": row.children?.isExpanded ?? false,
+        ]
+      }
+    }
+
+    /// Where a script clicks to fold the first coordinator's children, under GTK: UI Automation tells
+    /// it on Windows.
+    private static func childrenPoint(in window: NativeWindow?) -> [Double] {
+      #if os(Linux)
+        let list = Shell.shared.nativeSidebarList()
+        for line in Shell.shared.sidebar.lines {
+          guard let window, let point = list.childrenPoint(of: line.id.token),
+            let origin = NativeDrawerTab.point(of: list.widget, x: 0, y: 0)
+          else { continue }
+          return NativeDrawerTab.pointer(at: (origin.x + point.x, origin.y + point.y), in: window)
+        }
+      #endif
+      return []
     }
 
     /// Every entry, those of the submenus after the one that opens them.
@@ -277,6 +307,14 @@
         Task {
           _ = await launcher.writeAnswer(
             Array("Enter to confirm · Esc to cancel\r".utf8), to: id)
+        }
+      case "coordinate":
+        let words = argument.split(separator: " ", maxSplits: 1).map(String.init)
+        guard words.count == 2,
+          let id = model.sessions.first(where: { $0.coordination?.isCoordinator == true })?.id
+        else { return }
+        Task {
+          _ = await model.runCoordinationToolForProof(words[0], json: words[1], caller: id)
         }
       case "write":
         guard let id = model.selectedSessionID else { return }

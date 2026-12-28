@@ -145,7 +145,8 @@ def expect(what, condition, seconds=40):
         try:
             report = json.loads(REPORT.read_text())
             if condition(report):
-                print("OK: " + what, flush=True)
+                if what:
+                    print("OK: " + what, flush=True)
                 return report
         except (OSError, ValueError):
             pass
@@ -227,6 +228,9 @@ def main():
     if "A11Y_FIELDS" in os.environ:
         import fields_linux
         return fields_linux.run(sys.modules[__name__])
+    if "A11Y_CHILDREN" in os.environ:
+        import children_linux
+        return children_linux.run(sys.modules[__name__])
     contrast = os.environ.get("A11Y_CONTRAST") == "1"
     expect(
         "the contrast and the text's size are the desktop's",

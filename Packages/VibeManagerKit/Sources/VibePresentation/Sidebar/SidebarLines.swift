@@ -96,7 +96,22 @@ public struct SidebarSessionRow: Equatable, Sendable {
   public let shortcut: String?
   /// A child is set in under its coordinator (#352).
   public let isChild: Bool
-  public let accessibilityLabel: String
+  public internal(set) var accessibilityLabel: String
+  /// What a coordinator's row says of its children (#914); `nil` for any other session.
+  public internal(set) var children: SidebarChildrenRow?
+}
+
+/// What a coordinator's row says of its children, and what folds them away (#352, #387): the Mac's
+/// `CoordinatorRowSummary`, as words.
+public struct SidebarChildrenRow: Equatable, Sendable {
+  /// "3 children · 1 running", or the most urgent: "1 needs you", "Calling you".
+  public let words: String
+  public let needsAttention: Bool
+  public let isExpanded: Bool
+  /// "Hide Children" or "Show Children"; `nil` while the coordinator has none.
+  public let action: String?
+  /// What the coordinator called the user for, or the action.
+  public let tooltip: String
 }
 
 /// A group's header (#27): its folder, how many sessions it holds and the most pressing of their
