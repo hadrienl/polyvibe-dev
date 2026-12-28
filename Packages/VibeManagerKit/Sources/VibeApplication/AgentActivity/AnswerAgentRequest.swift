@@ -141,14 +141,15 @@ public struct AnswerAgentRequest: Sendable {
           after: answer.withoutTypedText(await screen(id.sessionID) ?? "<unavailable>"),
           keys: keys, writtenKeys: written))
     }
-    var fields: [String: DiagnosticValue] = [
-      "session": diagnostics.pseudonym(id.sessionID), "outcome": .token(DiagnosticToken(outcome)),
-      "answer": .token(answer.diagnosticToken),
+    var fields: [(name: StaticString, value: DiagnosticValue)] = [
+      ("session", diagnostics.pseudonym(id.sessionID)),
+      ("outcome", .token(DiagnosticToken(outcome))), ("answer", .token(answer.diagnosticToken)),
     ]
-    if let seen { fields["dialog"] = .token(DiagnosticToken(seen)) }
-    if isEnlarged { fields["enlarged"] = .flag(true) }
-    diagnostics.record(
-      .session, outcome == .sent ? .info : .notice, "request.answered", fields)
+    if let seen { fields.append(("dialog", .token(DiagnosticToken(seen)))) }
+    if isEnlarged { fields.append(("enlarged", .flag(true))) }
+    diagnostics.log.record(
+      DiagnosticEvent(
+        .session, outcome == .sent ? .info : .notice, "request.answered", fields: fields))
     return outcome
   }
 
