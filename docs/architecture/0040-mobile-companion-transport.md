@@ -258,3 +258,35 @@ mirror of an Android device, served by the helper alone, stayed smooth.
   newer list (`RemoteOutbox`): what was sent after it still comes after, the list holding a session
   created before the answer that names it (#697). Over a relay, a write takes a round trip:
   superseded conversations no longer pile up in front of the latest. The protocol does not change.
+
+## Amendment — a conversation from its end, by pages (#936)
+
+A long conversation opened on the phone used to fill up from its first message. The follow reads a
+transcript from its start and, while it catches up, publishes what it read so far every 250 ms: the
+start of the history, which the feed sent the phone each time. And the phone was always sent the
+last 300 entries, whole, at each change, with no way to ask for anything else.
+
+- **Nothing before the end is read.** A `ConversationSnapshot` says whether every transcript was
+  read to its end (`isCaughtUp`), outside its comparison: the Mac's view shows the same either way.
+  Caught up with nothing new, the follow tells its watchers alone, under the same revision, so that
+  the model's revisions go on unbroken. The feed sends a phone nothing until a snapshot caught up
+  came, and from then on everything, a burst the follow reads in several chunks included. The phone
+  keeps its spinner meanwhile.
+- **Protocol 8: the last page first.** A phone of protocol 8 is sent the last 50 entries
+  (`RemoteConversation.pageSize`), with the window it was sent (`window`) and whether earlier
+  entries exist (`hasEarlier`), both optional so that each end reads the other's older messages.
+  `showEntries(sessionID:count:)` asks for the last `count` entries of the conversation shown: the
+  feed widens that phone's window, sends it again, and keeps it for every later push until another
+  conversation is shown. The window is idempotent rather than a "one page more", so a request
+  repeated, or sent again after a reconnection, widens nothing twice; it stops at 2000 entries
+  (`maximumWindow`), a frame holding 32 MB. A phone older than 8 is sent the last 300 entries, as
+  before, and a phone sends `showEntries` only to a Mac of 8.
+- **The phone asks as the reader comes near the top.** Within a screen of the top, with earlier
+  entries, it asks for one page more, once until the Mac's window says it came
+  (`RemoteConversationPaging`), and a small spinner tops the list. The entry that was first is put
+  back where it was on screen when the earlier ones come in above it (`ConversationPrepend`): the
+  scroll proxy's anchor lines up the same point of the row and of the visible area. At the end, the
+  bottom anchor keeps holding the view; the end's following (#699) counts entries added after the
+  last one, which entries loaded above leave last.
+- **Out of scope.** The transcript is still read from its start on the Mac: the decoders need the
+  whole history. Only what the phone receives, and when, changes.
