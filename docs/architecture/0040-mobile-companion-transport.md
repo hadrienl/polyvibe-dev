@@ -267,7 +267,8 @@ start of the history, which the feed sent the phone each time. And the phone was
 last 300 entries, whole, at each change, with no way to ask for anything else.
 
 - **Nothing before the end is read.** A `ConversationSnapshot` says whether every transcript was
-  read to its end (`isCaughtUp`), outside its comparison: the Mac's view shows the same either way.
+  read to its end since it was last started (`isCaughtUp`), a reading resumed where it was put
+  aside included, outside its comparison: the Mac's view shows the same either way.
   Caught up with nothing new, the follow tells its watchers alone, under the same revision, so that
   the model's revisions go on unbroken. The feed sends a phone nothing until a snapshot caught up
   came, and from then on everything, a burst the follow reads in several chunks included. The phone
@@ -277,7 +278,9 @@ last 300 entries, whole, at each change, with no way to ask for anything else.
   entries exist (`hasEarlier`), both optional so that each end reads the other's older messages.
   `showEntries(sessionID:count:)` asks for the last `count` entries of the conversation shown: the
   feed widens that phone's window, sends it again, and keeps it for every later push until another
-  conversation is shown. The window is idempotent rather than a "one page more", so a request
+  conversation is shown. The window is anchored on the first entry the phone holds: what the agent
+  writes widens it rather than sliding it, so nothing goes from above a reader scrolled up, and a
+  request never narrows it. The window is idempotent rather than a "one page more", so a request
   repeated, or sent again after a reconnection, widens nothing twice; it stops at 2000 entries
   (`maximumWindow`), a frame holding 32 MB. A phone older than 8 is sent the last 300 entries, as
   before, and a phone sends `showEntries` only to a Mac of 8.
