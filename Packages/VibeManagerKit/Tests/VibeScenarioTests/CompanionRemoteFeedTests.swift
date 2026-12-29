@@ -250,11 +250,13 @@ struct CompanionRemoteFeedTests {
     #expect(widened?.entries.first?.kind == .agent("word 20"))
     #expect(widened?.window == 100)
     #expect(widened?.hasEarlier == true)
-    // The window stays widened as the conversation grows.
+    // The window stays widened as the conversation grows, and grows with it.
     follow.yield(snapshot(count: 121))
     let (grown, _) = await conversation(from: &iterator)
-    #expect(grown?.entries.count == 100)
+    #expect(grown?.entries.count == 101)
+    #expect(grown?.entries.first?.kind == .agent("word 20"))
     #expect(grown?.entries.last?.kind == .agent("word 120"))
+    #expect(grown?.window == 101)
     await feed.receive(.showEntries(sessionID: id, count: 150), from: "A")
     let (whole, _) = await conversation(from: &iterator)
     #expect(whole?.entries.count == 121)
@@ -272,5 +274,34 @@ struct CompanionRemoteFeedTests {
     #expect(sent?.window == nil)
     #expect(sent?.hasEarlier == nil)
     #expect(await feed.shown(by: "A") == session)
+  }
+
+  @Test("Entries the agent adds widen the window rather than slide it from under the reader (#936)")
+  func anchored() async {
+    let (feed, follow, start) = await shown()
+    var iterator = start
+    let id = session.rawValue.uuidString
+    follow.yield(snapshot(count: 60))
+    let (first, _) = await conversation(from: &iterator)
+    #expect(first?.entries.first?.kind == .agent("word 10"))
+    follow.yield(snapshot(count: 62))
+    let (grown, _) = await conversation(from: &iterator)
+    // The first entry the phone holds stays first: nothing above the reader goes.
+    #expect(grown?.entries.first?.kind == .agent("word 10"))
+    #expect(grown?.entries.count == 52)
+    #expect(grown?.window == 52)
+    #expect(grown?.hasEarlier == true)
+    // A request made before the phone saw the window grow narrows nothing.
+    await feed.receive(.showEntries(sessionID: id, count: 51), from: "A")
+    follow.yield(snapshot(count: 63))
+    let (kept, _) = await conversation(from: &iterator)
+    #expect(kept?.entries.first?.kind == .agent("word 10"))
+    #expect(kept?.entries.count == 53)
+    // The page before, asked from the window the phone was sent.
+    await feed.receive(
+      .showEntries(sessionID: id, count: RemoteConversation.widened(53)), from: "A")
+    let (earlier, _) = await conversation(from: &iterator)
+    #expect(earlier?.entries.count == 63)
+    #expect(earlier?.hasEarlier == false)
   }
 }

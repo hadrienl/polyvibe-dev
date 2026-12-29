@@ -74,7 +74,8 @@ struct RemoteConversationPagingTests {
     var paging = RemoteConversationPaging()
     paging.show("S")
     let version = CompanionRemote.protocolVersion
-    #expect(paging.earlier(than: conversation(hasEarlier: false), macProtocolVersion: version) == nil)
+    #expect(
+      paging.earlier(than: conversation(hasEarlier: false), macProtocolVersion: version) == nil)
     #expect(paging.earlier(than: conversation(), macProtocolVersion: 7) == nil)
     #expect(
       paging.earlier(
@@ -83,7 +84,7 @@ struct RemoteConversationPagingTests {
     #expect(paging.earlier(than: nil, macProtocolVersion: version) == nil)
   }
 
-  @Test("Showing a conversation again starts from its last page; a reconnection asks the pages again")
+  @Test("Shown again, from its last page; connected again, the pages are asked again")
   func reset() {
     var paging = RemoteConversationPaging()
     paging.show("S")
@@ -117,4 +118,23 @@ extension RemoteFrame.Decoder {
     var decoder = self
     return try decoder.append(bytes)
   }
+}
+
+/// The Mac's window grows on its own as the agent writes (#936): the phone's request stays in
+/// order.
+@Test("A window grown by the Mac counts as the page asked, and the next is asked from it")
+func grownWindow() {
+  var paging = RemoteConversationPaging()
+  paging.show("S")
+  let version = CompanionRemote.protocolVersion
+  let first = RemoteConversation(sessionID: "S", entries: [], window: 52, hasEarlier: true)
+  #expect(
+    paging.earlier(than: first, macProtocolVersion: version)
+      == .showEntries(sessionID: "S", count: 102))
+  // Grown past it before the request arrived: nothing is pending, the next page goes from there.
+  let grown = RemoteConversation(sessionID: "S", entries: [], window: 110, hasEarlier: true)
+  #expect(!paging.isLoading(grown))
+  #expect(
+    paging.earlier(than: grown, macProtocolVersion: version)
+      == .showEntries(sessionID: "S", count: 160))
 }

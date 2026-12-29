@@ -45,7 +45,8 @@ actor CompanionRemoteFeed {
     var links = ReplyLinks()
     var places: [String: Int] = [:]
     var lastSent: RemoteConversation?
-    /// How many of the last entries the phone is sent (#936).
+    /// How many of the last entries the phone is sent (#936): a page, widened as the phone asks
+    /// and as entries are added after the first one it holds, until another conversation is shown.
     var window: Int
     /// Whether a snapshot read to the end of the transcripts came: none is sent before. Kept
     /// afterwards, for a burst the follow reads in several chunks not to hold the phone back.
@@ -116,7 +117,8 @@ actor CompanionRemoteFeed {
       guard let viewer = peers[peer]?.viewer, viewer.sessionID.rawValue.uuidString == id else {
         return
       }
-      let window = RemoteConversation.clamped(count)
+      // Never narrower than the window grown as the conversation did: what the phone shows stays.
+      let window = max(viewer.window, RemoteConversation.clamped(count))
       guard window != viewer.window else { return }
       peers[peer]?.viewer?.window = window
       viewer.wake.yield()
@@ -247,6 +249,14 @@ actor CompanionRemoteFeed {
     let replies = CompanionRemote.takesReplies(protocolVersion)
     if replies { Self.link(snapshot.entries, in: &viewer) }
     let pages = CompanionRemote.pagesConversations(protocolVersion)
+    if pages, let first = viewer.lastSent?.entries.first?.id,
+      let index = snapshot.entries.lastIndex(where: { $0.id == first })
+    {
+      // Anchored on the first entry the phone holds: it grows as the agent writes, rather than
+      // sliding and taking entries from above a reader scrolled up.
+      viewer.window = min(
+        max(viewer.window, snapshot.entries.count - index), RemoteConversation.maximumWindow)
+    }
     let conversation = RemoteConversation(
       sessionID: id,
       entries: CompanionRemoteServer.entries(
