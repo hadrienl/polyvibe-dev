@@ -75,7 +75,10 @@ public actor CompanionCloudSync: CompanionSyncing, CKSyncEngineDelegate {
       for await update in updateStream { onUpdate(update) }
     }
     makeEngine()
-    await refreshAccountStatus()
+    // Not awaited: `cloudd` may not answer for minutes on a Mac under heavy load, and whoever
+    // starts the synchronisation — the agent's link to the application, its iroh endpoint — must
+    // not wait for it (#931). The status is published when it comes.
+    Task { await self.refreshAccountStatus() }
   }
 
   /// The engine's fetch, then the zone's own.

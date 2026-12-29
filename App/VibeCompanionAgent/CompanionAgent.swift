@@ -278,7 +278,10 @@ final class CompanionAgent {
 
   private func apply(_ update: CompanionSyncUpdate) {
     records = update.records
-    reportStatus(signedIn: update.status.account == .available)
+    // Signed out only when iCloud says so: a status not known yet — read in the background, and
+    // for minutes when `cloudd` is stuck (#931) — is no reason to tell the user to sign in.
+    let signedOut = [.noAccount, .restricted].contains(update.status.account)
+    reportStatus(signedIn: !signedOut)
     reportDevices()
     if !update.fetched.isEmpty {
       Self.logger.notice(
