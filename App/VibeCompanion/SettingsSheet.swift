@@ -99,7 +99,7 @@ struct SettingsSheet: View {
 
   private func remove(_ mac: CompanionMac) {
     if model.selectedMac?.installationID == mac.installationID { channel.forgetMac() }
-    Task { await model.remove(mac) }
+    model.remove(mac)
   }
 
   private func state(of mac: CompanionMac) -> String {

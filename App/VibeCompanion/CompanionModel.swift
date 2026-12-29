@@ -92,12 +92,20 @@ final class CompanionModel {
   /// Takes a Mac off the list, with what it left in iCloud (#521). A copy launched again writes
   /// itself back: this is no unregistering, there is no registering to undo.
   /// What the list folded on it goes too (#709), whether it was the one shown or not.
-  func remove(_ mac: CompanionMac) async {
+  /// Synchronous up to the list: called from the row's swipe, which expects the row gone when it
+  /// returns. iCloud is told afterwards.
+  func remove(_ mac: CompanionMac) {
     if selectedMacID == mac.installationID { selectedMacID = nil }
     removedMacIDs.insert(mac.installationID)
+    // Off the list at once: the row's destructive swipe has already animated it away, and a list
+    // that still holds it until iCloud answers is a list the view no longer agrees with (#932).
+    macs.removeAll { $0.installationID == mac.installationID }
     RemoteSessionFolds.forget(macID: mac.installationID, in: .standard)
-    await sync.delete(CompanionMacRemoval.recordNames(macID: mac.installationID, among: records))
-    await sync.sendChanges()
+    let recordNames = CompanionMacRemoval.recordNames(macID: mac.installationID, among: records)
+    Task {
+      await sync.delete(recordNames)
+      await sync.sendChanges()
+    }
   }
 
   func notePush() async {
@@ -154,7 +162,12 @@ final class CompanionModel {
       RemoteSessionFolds.forget(macID: gone, in: .standard)
     }
     removedMacIDs.formIntersection(listedIDs)
-    self.macs = macs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    // One being removed stays off the list until the zone no longer lists it — an update read
+    // before the removal may still come after it (#932). Written back, it is listed anew.
+    self.macs =
+      macs
+      .filter { !removedMacIDs.contains($0.installationID) }
+      .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     self.sessions = sessions
     if var run = testRun {
       if update.sent.contains(CompanionRecordName.ping(run.nonce)) { run.markSent() }
