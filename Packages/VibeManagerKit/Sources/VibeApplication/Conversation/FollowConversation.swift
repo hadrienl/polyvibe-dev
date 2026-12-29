@@ -101,6 +101,10 @@ public actor FollowConversation {
     /// Reading what the file already held, not yet what is written next: publications are
     /// spaced out meanwhile (#249).
     var isCatchingUp = true
+    /// Whether this start of the reading reached the end of the file: reset at every start, a
+    /// reading resumed where it was put aside included, unlike `isCatchingUp` (#936). What the
+    /// snapshot's `isCaughtUp` says.
+    var hasReachedEnd = false
 
     init(
       file: URL, agentID: String? = nil, makeDecoder: @escaping () -> any ConversationDecoding
@@ -384,10 +388,18 @@ public actor FollowConversation {
     parkedOrder.removeAll { $0 == id }
     for reading in reuse(kept.chapters, of: kept.agents, in: following).flatMap(\.all) {
       // A sub-agent read once to its end, done, stays as it is.
-      guard reading.isFollowed || !reading.hasLoaded || reading.isRereading else { continue }
+      guard
+        reading.isFollowed || !reading.hasLoaded || reading.isRereading || !reading.hasReachedEnd
+      else { continue }
       if reading.isFollowed, reading.hasLoaded, reading.position == nil {
         // Where it stopped is not known: read again, what it showed staying until then.
         reading.isRereading = true
+      } else if !reading.isFollowed, reading.hasLoaded, !reading.hasReachedEnd {
+        // Read once, put aside before its end (#936): a reading once to the end cannot go on
+        // from where it stopped, so it is done again, what it showed staying until then.
+        reading.isRereading = true
+        reading.rereadDecoder = nil
+        reading.position = nil
       }
       start(reading, key: key, live: reading.isFollowed, from: reading.position)
     }
@@ -806,6 +818,9 @@ public actor FollowConversation {
     reading.generation += 1
     reading.isFollowed = live
     reading.isCatchingUp = position == nil
+    // Every start says again whether it reached the end: the tail always hands over a first
+    // chunk, an empty or missing file's included, which says so.
+    reading.hasReachedEnd = false
     let generation = reading.generation
     reading.task = Task { [weak self] in
       if live {
@@ -844,6 +859,7 @@ public actor FollowConversation {
     case .records(let records, let through, let isCaughtUp):
       if let through { reading.position = through }
       reading.isCatchingUp = !isCaughtUp
+      reading.hasReachedEnd = isCaughtUp
       Signposts.interval("conversation.decode") {
         if reading.isRereading {
           // The whole file again, read apart — a chunk at a time — before it replaces what was
@@ -952,7 +968,7 @@ public actor FollowConversation {
       availability = .available
     }
     var snapshot = ConversationSnapshot(entries: entries, availability: availability)
-    snapshot.isCaughtUp = !isCatchingUp(following)
+    snapshot.isCaughtUp = following.allReadings.allSatisfy(\.hasReachedEnd)
     return snapshot
   }
 
