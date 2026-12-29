@@ -25,6 +25,8 @@ final class CompanionModel {
   var selectedMacID: String?
   /// The Macs this phone removed, until the zone no longer lists them: their folds are not kept.
   private(set) var removedMacIDs: Set<String> = []
+  /// When each of them was removed: one that writes itself again after it is listed again (#932).
+  @ObservationIgnored private var removalDates: [String: Date] = [:]
   /// When the screen last looked at the clock: what "connected" and "seen … ago" are read against.
   private(set) var now = Date()
   private var isStarted = false
@@ -92,12 +94,21 @@ final class CompanionModel {
   /// Takes a Mac off the list, with what it left in iCloud (#521). A copy launched again writes
   /// itself back: this is no unregistering, there is no registering to undo.
   /// What the list folded on it goes too (#709), whether it was the one shown or not.
-  func remove(_ mac: CompanionMac) async {
+  /// Synchronous up to the list: called from the row's swipe, which expects the row gone when it
+  /// returns. iCloud is told afterwards.
+  func remove(_ mac: CompanionMac) {
     if selectedMacID == mac.installationID { selectedMacID = nil }
     removedMacIDs.insert(mac.installationID)
+    removalDates[mac.installationID] = Date()
+    // Off the list at once: the row's destructive swipe has already animated it away, and a list
+    // that still holds it until iCloud answers is a list the view no longer agrees with (#932).
+    macs.removeAll { $0.installationID == mac.installationID }
     RemoteSessionFolds.forget(macID: mac.installationID, in: .standard)
-    await sync.delete(CompanionMacRemoval.recordNames(macID: mac.installationID, among: records))
-    await sync.sendChanges()
+    let recordNames = CompanionMacRemoval.recordNames(macID: mac.installationID, among: records)
+    Task {
+      await sync.delete(recordNames)
+      await sync.sendChanges()
+    }
   }
 
   func notePush() async {
@@ -154,7 +165,18 @@ final class CompanionModel {
       RemoteSessionFolds.forget(macID: gone, in: .standard)
     }
     removedMacIDs.formIntersection(listedIDs)
-    self.macs = macs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    // A copy still running writes itself back: listed again once it did, after the removal.
+    for mac in macs where removedMacIDs.contains(mac.installationID) {
+      if let removed = removalDates[mac.installationID], mac.lastSeen > removed {
+        removedMacIDs.remove(mac.installationID)
+      }
+    }
+    removalDates = removalDates.filter { removedMacIDs.contains($0.key) }
+    // One being removed stays off the list until the zone no longer lists it (#932).
+    self.macs =
+      macs
+      .filter { !removedMacIDs.contains($0.installationID) }
+      .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     self.sessions = sessions
     if var run = testRun {
       if update.sent.contains(CompanionRecordName.ping(run.nonce)) { run.markSent() }
