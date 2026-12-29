@@ -122,6 +122,11 @@ private actor ScriptedTail: TranscriptTailing {
     continuations[file]?.yield(.lines(lines))
   }
 
+  /// Lines read while the file holds more: the reading has not caught up.
+  func writeCatchingUp(_ lines: [String], to file: URL) {
+    continuations[file]?.yield(.records(lines.map(TranscriptRecord.init(text:)), isCaughtUp: false))
+  }
+
   func replace(_ file: URL, with lines: [String]) {
     continuations[file]?.yield(.reset)
     continuations[file]?.yield(.lines(lines))
@@ -590,6 +595,35 @@ struct FollowConversationTests {
     #expect(await eventually { await follow.watcherCount(of: session.id) == 2 })
     watching.cancel()
     #expect(await eventually { await follow.watcherCount(of: session.id) == 1 })
+  }
+
+  @Test("A snapshot says whether every transcript was read to its end, and a watcher learns it (#936)")
+  func caughtUp() async throws {
+    let file = URL(fileURLWithPath: "/t/long.jsonl")
+    let tail = ScriptedTail([file: []])
+    let follow = FollowConversation(
+      agents: Registry(providers: [LineProvider(descriptor: alpha, files: [file])]), tail: tail,
+      refreshInterval: .milliseconds(100), publishInterval: .milliseconds(10))
+    let session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "long"))
+    var followed = await follow.follow(session).makeAsyncIterator()
+    _ = await next(&followed) { $0.isCaughtUp }
+    var watched = await follow.watch(session).makeAsyncIterator()
+    _ = await next(&watched) { _ in true }
+    // The start of a long history: shown, but not caught up.
+    await tail.writeCatchingUp(["user:first"], to: file)
+    let start = await next(&watched) { $0.entries.count == 1 }
+    #expect(start?.isCaughtUp == false)
+    let shown = await next(&followed) { $0.entries.count == 1 }
+    // Read to the end with nothing more to show: the watcher is told, the model's revisions go on
+    // unbroken.
+    await tail.write([], to: file)
+    let end = await next(&watched) { $0.isCaughtUp }
+    #expect(end?.entries.count == 1)
+    await tail.write(["agent:next"], to: file)
+    let next = await next(&followed) { $0.entries.count == 2 }
+    #expect(next?.isCaughtUp == true)
+    #expect(next.map(\.revision) == shown.map { $0.revision + 1 })
   }
 
   @Test("Watched, a conversation hidden from the window is published at once (#919)")

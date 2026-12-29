@@ -22,6 +22,10 @@ public struct ConversationSnapshot: Hashable, Sendable {
   /// How many entries, from the first, are the same as in the publication `revision - 1`: a
   /// reader lays out again only what follows them. 0 promises nothing.
   public var unchangedPrefix = 0
+  /// Whether every transcript was read to its end: while they are first read, the entries are only
+  /// the start of the history (#936). Left out of the comparison, as the view shows the same
+  /// either way; a phone waits for it.
+  public var isCaughtUp = true
 
   public init(entries: [ConversationEntry] = [], availability: Availability) {
     self.entries = entries
@@ -884,6 +888,14 @@ public actor FollowConversation {
     if let previous, previous.availability == snapshot.availability,
       unchanged == previous.entries.count, unchanged == snapshot.entries.count
     {
+      // Caught up with nothing new to show (#936): told to the watchers alone, whose phone waits
+      // for it. The model's revisions go on unbroken.
+      guard previous.isCaughtUp != snapshot.isCaughtUp else { return }
+      snapshot.revision = previous.revision
+      snapshot.unchangedPrefix = previous.unchangedPrefix
+      following.lastPublished = snapshot
+      guard following.live else { return }
+      for watcher in (watchers[following.session.id] ?? [:]).values { watcher.yield(snapshot) }
       return
     }
     following.revision += 1
@@ -939,7 +951,9 @@ public actor FollowConversation {
     } else {
       availability = .available
     }
-    return ConversationSnapshot(entries: entries, availability: availability)
+    var snapshot = ConversationSnapshot(entries: entries, availability: availability)
+    snapshot.isCaughtUp = !isCatchingUp(following)
+    return snapshot
   }
 
   /// Why the conversation at `index` of the session's started, when it was not the user's doing:
