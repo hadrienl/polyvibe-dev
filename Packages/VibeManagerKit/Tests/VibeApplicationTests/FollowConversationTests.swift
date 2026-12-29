@@ -565,4 +565,108 @@ struct FollowConversationTests {
     #expect(tail.opened.count("one.jsonl") == 1)
     #expect(tail.opened.count("two.jsonl") == 1)
   }
+
+  @Test("A watcher is given what the follow publishes, from the last, and reads nothing (#919)")
+  func watched() async throws {
+    let file = URL(fileURLWithPath: "/t/watched.jsonl")
+    let tail = ScriptedTail([file: ["user:hi", "agent:hello"]])
+    let follow = FollowConversation(
+      agents: Registry(providers: [LineProvider(descriptor: alpha, files: [file])]), tail: tail,
+      refreshInterval: .milliseconds(100), publishInterval: .milliseconds(10))
+    let session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "watched"))
+    var followed = await follow.follow(session).makeAsyncIterator()
+    _ = await next(&followed) { $0.entries.count == 2 }
+    var watched = await follow.watch(session).makeAsyncIterator()
+    let last = await next(&watched) { _ in true }
+    #expect(last?.entries.count == 2)
+    await tail.write(["agent:more"], to: file)
+    let more = await next(&watched) { $0.entries.count == 3 }
+    #expect(more?.entries.last?.content == .agentText("more"))
+    #expect(tail.opened.count("watched.jsonl") == 1)
+    // A watcher that stops is let go.
+    let stream = await follow.watch(session)
+    let watching = Task { for await _ in stream {} }
+    #expect(await eventually { await follow.watcherCount(of: session.id) == 2 })
+    watching.cancel()
+    #expect(await eventually { await follow.watcherCount(of: session.id) == 1 })
+  }
+
+  @Test("Watched, a conversation hidden from the window is published at once (#919)")
+  func watchedWhileHidden() async throws {
+    let file = URL(fileURLWithPath: "/t/away.jsonl")
+    let tail = ScriptedTail([file: ["user:hi", "agent:hello"]])
+    // The hidden pace never comes within the test: only the watch publishes.
+    let follow = FollowConversation(
+      agents: Registry(providers: [LineProvider(descriptor: alpha, files: [file])]), tail: tail,
+      refreshInterval: .milliseconds(100), publishInterval: .milliseconds(10),
+      hiddenPublishInterval: .seconds(3600))
+    let session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "away"))
+    await follow.setShown(false, for: session.id, order: 1)
+    let stream = await follow.follow(session)
+    #expect(await eventually { await follow.hasPendingPublication(for: session.id) })
+    var watched = await follow.watch(session).makeAsyncIterator()
+    let shown = await next(&watched) { $0.availability == .available }
+    #expect(shown?.entries.count == 2)
+    // Then at the pace of one on screen.
+    await tail.write(["agent:more"], to: file)
+    let more = await next(&watched) { $0.entries.count == 3 }
+    #expect(more?.entries.count == 3)
+    _ = stream
+  }
+
+  @Test("Without a follow, a watcher starts one, handed to the model that asks next (#919)")
+  func watchStartsFollow() async throws {
+    let file = URL(fileURLWithPath: "/t/phone.jsonl")
+    let tail = ScriptedTail([file: ["user:hi", "agent:hello"]])
+    let follow = FollowConversation(
+      agents: Registry(providers: [LineProvider(descriptor: alpha, files: [file])]), tail: tail,
+      refreshInterval: .milliseconds(100), publishInterval: .milliseconds(10))
+    let session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "phone"))
+    var watched = await follow.watch(session).makeAsyncIterator()
+    let read = await next(&watched) { $0.entries.count == 2 }
+    #expect(read?.entries.count == 2)
+    #expect(await follow.followCount == 1)
+    // The model's follow is the watcher's: nothing read again.
+    var followed = await follow.follow(session).makeAsyncIterator()
+    let handed = await next(&followed) { $0.entries.count == 2 }
+    #expect(handed?.entries.count == 2)
+    #expect(await follow.followCount == 1)
+    await tail.write(["agent:more"], to: file)
+    #expect(await next(&followed) { $0.entries.count == 3 } != nil)
+    #expect(await next(&watched) { $0.entries.count == 3 } != nil)
+    #expect(tail.opened.count("phone.jsonl") == 1)
+  }
+
+  @Test("A follow started for watchers stops with the last of them, not with the model's (#919)")
+  func watchFollowStops() async throws {
+    let file = URL(fileURLWithPath: "/t/gone.jsonl")
+    let tail = ScriptedTail([file: ["user:hi"]])
+    let follow = FollowConversation(
+      agents: Registry(providers: [LineProvider(descriptor: alpha, files: [file])]), tail: tail,
+      refreshInterval: .milliseconds(100), publishInterval: .milliseconds(10))
+    let session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "gone"))
+    let stream = await follow.watch(session)
+    let watching = Task { for await _ in stream {} }
+    #expect(await eventually { await follow.followCount == 1 })
+    watching.cancel()
+    #expect(await eventually { await follow.followCount == 0 })
+    // Put aside, resumed by the next watcher.
+    #expect(await follow.parkedSessionIDs == [session.id])
+    // A model reading it, then leaving while a watcher stays: the follow goes on.
+    let modelStream = await follow.follow(session)
+    let model = Task { for await _ in modelStream {} }
+    let again = await follow.watch(session)
+    let watchingAgain = Task { for await _ in again {} }
+    #expect(await eventually { await follow.watcherCount(of: session.id) == 1 })
+    #expect(await follow.isRead(session.id))
+    model.cancel()
+    #expect(await eventually { await !follow.isRead(session.id) })
+    #expect(await follow.followCount == 1)
+    watchingAgain.cancel()
+    #expect(await eventually { await follow.followCount == 0 })
+  }
 }

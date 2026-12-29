@@ -71,8 +71,11 @@ struct CompanionRemoteCreationTests {
       appModel: model, macName: "Mac", attachmentsFolder: folder,
       incomingFolder: folder.appendingPathComponent("Incoming", isDirectory: true),
       send: { _, message in sent.yield(message) })
-    server.receive(
-      .hello(protocolVersion: CompanionRemote.protocolVersion, deviceName: "iPhone"), from: "P")
+    // As the link hands it over: to the feed first, then to the main actor.
+    let hello = RemoteMessage.hello(
+      protocolVersion: CompanionRemote.protocolVersion, deviceName: "iPhone")
+    await server.feed.receive(hello, from: "P")
+    server.receive(hello, from: "P")
     server.receive(
       .createSession(
         RemoteNewSession(
@@ -96,5 +99,31 @@ struct CompanionRemoteCreationTests {
     }
     let id = try #require(answered)
     #expect(listed.contains(id))
+  }
+
+  @Test("The sessions are read while a phone is there, and no longer once the last one left (#919)")
+  func observedWhileConnected() async throws {
+    let model = AppModel(repository: Sessions(), agents: Agents())
+    await model.load()
+    let folder = FileManager.default.temporaryDirectory
+      .appendingPathComponent("vibe-remote-\(UUID().uuidString)", isDirectory: true)
+    let server = CompanionRemoteServer(
+      appModel: model, macName: "Mac", attachmentsFolder: folder,
+      incomingFolder: folder.appendingPathComponent("Incoming", isDirectory: true),
+      send: { _, _ in /* Nobody listens. */ })
+    #expect(!server.observesSessions)
+    let hello = RemoteMessage.hello(
+      protocolVersion: CompanionRemote.protocolVersion, deviceName: "iPhone")
+    server.receive(hello, from: "A")
+    server.receive(hello, from: "B")
+    #expect(server.observesSessions)
+    server.closed("A")
+    #expect(server.observesSessions)
+    server.closed("B")
+    #expect(!server.observesSessions)
+    server.receive(hello, from: "C")
+    #expect(server.observesSessions)
+    server.linkLost()
+    #expect(!server.observesSessions)
   }
 }

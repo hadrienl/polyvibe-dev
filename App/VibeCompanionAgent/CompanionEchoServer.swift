@@ -33,8 +33,10 @@ actor CompanionEchoServer {
   /// Whether a phone's endpoint is one of the user's: asked at each connection.
   private var authorize: @Sendable (String) async -> Bool = { _ in false }
   private var onRemote: @Sendable (RemoteEvent) -> Void = { _ in /* Set at start. */ }
-  /// Each phone's way back, by peer.
-  private var remotes: [String: SendStream] = [:]
+  /// Each phone's way back, by peer: its messages written in order, a conversation still waiting
+  /// dropped for a newer one of its session (#919). Reached without awaiting the actor, so that
+  /// the order the application sent them in is the order they are queued in.
+  private nonisolated let outboxes = Outboxes()
   private var remoteConnections: [String: Connection] = [:]
   private var remoteEndpoints: [String: String] = [:]
   /// Each phone's mirror (#520), by peer, with its endpoint: closed with the remote channel when
@@ -221,7 +223,16 @@ actor CompanionEchoServer {
     }
     nextPeer += 1
     let peer = "\(short)-\(nextPeer)"
-    remotes[peer] = stream.send()
+    let sending = stream.send()
+    outboxes.open(peer) { message in
+      do {
+        try await sending.writeAll(buf: RemoteFrame.encode(message))
+      } catch {
+        CompanionIroh.logger.notice(
+          "remote: \(peer, privacy: .public) unreachable: \(CompanionIroh.describe(error), privacy: .public)"
+        )
+      }
+    }
     remoteConnections[peer] = connection
     remoteEndpoints[peer] = endpointID
     onRemote(.opened(peer: peer, endpointID: endpointID))
@@ -245,22 +256,15 @@ actor CompanionEchoServer {
         "remote: \(peer, privacy: .public) gone: \(connection.closeReason() ?? CompanionIroh.describe(error), privacy: .public)"
       )
     }
-    remotes[peer] = nil
+    outboxes.close(peer)
     remoteConnections[peer] = nil
     remoteEndpoints[peer] = nil
     onRemote(.closed(peer: peer))
   }
 
-  /// To one phone; nothing if it went.
-  func send(_ message: RemoteMessage, to peer: String) async {
-    guard let sending = remotes[peer] else { return }
-    do {
-      try await sending.writeAll(buf: RemoteFrame.encode(message))
-    } catch {
-      CompanionIroh.logger.notice(
-        "remote: \(peer, privacy: .public) unreachable: \(CompanionIroh.describe(error), privacy: .public)"
-      )
-    }
+  /// To one phone, after what was sent to it before; nothing if it went. Returns at once.
+  nonisolated func send(_ message: RemoteMessage, to peer: String) {
+    outboxes.enqueue(message, to: peer)
   }
 
   func drop(_ peer: String) {
@@ -322,5 +326,24 @@ actor CompanionEchoServer {
   private static func milliseconds(since start: ContinuousClock.Instant) -> Int {
     let elapsed = start.duration(to: .now).components
     return Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000)
+  }
+}
+
+/// The phones' outboxes, by peer.
+private final class Outboxes: @unchecked Sendable {
+  private let lock = NSLock()
+  private var outboxes: [String: RemoteOutbox<RemoteMessage>] = [:]
+
+  func open(_ peer: String, write: @escaping @Sendable (RemoteMessage) async -> Void) {
+    let outbox = RemoteOutbox<RemoteMessage>(key: { $0.replacementKey }, write: write)
+    lock.withLock { outboxes[peer] = outbox }
+  }
+
+  func close(_ peer: String) {
+    lock.withLock { outboxes.removeValue(forKey: peer) }?.close()
+  }
+
+  func enqueue(_ message: RemoteMessage, to peer: String) {
+    lock.withLock { outboxes[peer] }?.enqueue(message)
   }
 }

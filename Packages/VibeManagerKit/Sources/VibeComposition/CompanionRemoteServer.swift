@@ -12,30 +12,30 @@ import os
 /// read from and done through the same model as the window. The companion agent only relays.
 ///
 /// Each phone gets every session at once and at each change, and the conversation it shows, whole,
-/// at each change of it. What it asks is done as the window's own controls do it: a message goes
-/// through the conversation's composer, an answer through `AppModel.answer`, a status through
+/// at each change of it — both served by `feed`, away from the main actor (#919), from what this
+/// end reads of the sessions. What it asks is done as the window's own controls do it: a message
+/// goes through the conversation's composer, an answer through `AppModel.answer`, a status through
 /// `AppModel.setTaskStatus`.
 @MainActor
 final class CompanionRemoteServer {
   private static let logger = Logger(
     subsystem: "eu.hadrien.VibeManager.companion", category: "remote")
-  /// A conversation's last entries: a long session's whole history would weigh megabytes, and the
-  /// phone shows the end.
-  private static let entryLimit = 300
+  /// The sessions are read again at most this often: an agent at work changes its session's
+  /// activity many times a second, and each reading rebuilds the whole list.
+  static let sessionsInterval = Duration.milliseconds(400)
 
   private struct Peer {
     var protocolVersion = 1
     var shown: SessionID?
-    /// The conversation it counts as a viewer of.
-    var viewed: ConversationModel?
     /// The web view it shows, mirrored.
     var web: CompanionWebMirror?
-    var conversationRevision = 0
   }
 
   private weak var appModel: AppModel?
-  private let send: @MainActor (String, RemoteMessage) -> Void
-  private let macName: String
+  private let send: @Sendable (String, RemoteMessage) -> Void
+  /// What the phones read, served away from the main actor: given each phone's words before this
+  /// end, by whoever relays them.
+  nonisolated let feed: CompanionRemoteFeed
   private let attachmentsFolder: URL
   /// The files phones send ahead of their messages (#698), until a message claims them.
   private let inbox: RemoteTransferInbox
@@ -47,11 +47,14 @@ final class CompanionRemoteServer {
   /// Deletes, every minute, the files of phones that went silent.
   private var sweeping: Task<Void, Never>?
   private var peers: [String: Peer] = [:]
-  private var sessionsObserved = false
-  private var lastSessions: [RemoteSession] = []
+  /// Whether the sessions are read under observation: only while a phone is there.
+  private(set) var observesSessions = false
+  /// Grows at each start and stop of the observation: a reading of an earlier one is dropped.
+  private var sessionsGeneration = 0
+  private var lastSessionsRead: ContinuousClock.Instant?
+  /// Grows at each reading handed to the feed, which drops one arriving after a later one.
+  private var stateRevision = 0
   private var searchIndex: SessionSearchIndex?
-  /// The files joined to the messages sent to phones: the only ones a phone may ask a picture of.
-  private var servedAttachments: Set<String> = []
   /// The last of the phones' folder requests, which the next one waits for.
   private var folderWork: Task<Void, Never>?
   /// The quotas the phones watch (#630); `nil` without usage tracking at all.
@@ -75,16 +78,21 @@ final class CompanionRemoteServer {
   }
 
   /// `incomingFolder` holds the files still on their way, apart from `attachmentsFolder`'s: what
-  /// it holds at launch is a previous run's leftovers, and is deleted.
+  /// it holds at launch is a previous run's leftovers, and is deleted. `send` queues a message to
+  /// a phone and returns at once, in the order it is called, from any actor.
   init(
     appModel: AppModel, macName: String, attachmentsFolder: URL, incomingFolder: URL,
-    send: @escaping @MainActor (String, RemoteMessage) -> Void
+    send: @escaping @Sendable (String, RemoteMessage) -> Void
   ) {
     self.appModel = appModel
-    self.macName = macName
     self.attachmentsFolder = attachmentsFolder
     inbox = RemoteTransferInbox(folder: incomingFolder)
     self.send = send
+    let transcripts = appModel.conversations.transcripts
+    feed = CompanionRemoteFeed(
+      macName: macName, send: send,
+      snapshots: { session in await transcripts?.watch(session) },
+      sessionChanged: { session in await transcripts?.sessionChanged(session) })
     let inbox = inbox
     sweeping = Task {
       while !Task.isCancelled {
@@ -102,11 +110,19 @@ final class CompanionRemoteServer {
     inOrder { await inbox.identify(peer, as: endpointID) }
   }
 
-  /// The link to the companion's agent is gone: no phone's files will ever be named.
+  /// The link to the companion's agent is gone: no phone's files will ever be named, and no
+  /// phone will say it left.
   func linkLost() {
     queuedChunks = [:]
     let inbox = inbox
     inOrder { await inbox.dropAll() }
+    for peer in peers.keys {
+      release(peer)
+      peers[peer]?.web?.stop()
+      quotaFeed?.stop(peer)
+    }
+    peers = [:]
+    stopObservingSessions()
   }
 
   func receive(_ message: RemoteMessage, from peer: String) {
@@ -119,16 +135,14 @@ final class CompanionRemoteServer {
       peers[peer]?.web?.stop()
       quotaFeed?.stop(peer)
       dropTransfers(of: peer)
+      // Welcomed by the feed already, with the sessions it knew.
       peers[peer] = Peer(protocolVersion: version)
-      send(peer, .welcome(protocolVersion: CompanionRemote.protocolVersion, macName: macName))
       observeSessions()
-      send(peer, .sessions(lastSessions))
     case .show(let id):
       guard peers[peer] != nil else { return }
       let sessionID = id.flatMap(UUID.init(uuidString:)).map(SessionID.init(rawValue:))
       release(peer)
       peers[peer]?.shown = sessionID
-      peers[peer]?.conversationRevision += 1
       if let sessionID { follow(sessionID, for: peer) }
     case .send(let id, let text):
       Task {
@@ -165,12 +179,6 @@ final class CompanionRemoteServer {
             sessionID: id, requestID: requestID, sent: result.sent, quoted: result.quoted,
             failure: result.failure))
       }
-    case .prepareReply(let id, let requestID, let sourceID, let excerpt):
-      let entries = peers[peer]?.viewed?.snapshot.entries ?? []
-      let reply =
-        peers[peer]?.shown == Self.sessionID(id)
-        ? CompanionRemoteReply.prepare(sourceID: sourceID, excerpt: excerpt, entries: entries) : nil
-      send(peer, .replyPrepared(sessionID: id, requestID: requestID, reply: reply))
     case .sendReply(let id, let requestID, let text, let files, let reply):
       Task {
         let result = await self.type(
@@ -210,15 +218,6 @@ final class CompanionRemoteServer {
           Self.thumbnail($0)
         }
         send(peer, .folderIconData(path: path, png: png))
-      }
-    case .attachmentImage(let path):
-      // Only a file a conversation sent to a phone joins: never any path a phone names.
-      guard servedAttachments.contains(path) else { return }
-      Task.detached {
-        guard let data = FileManager.default.contents(atPath: path),
-          let jpeg = Self.thumbnail(data, side: 800, type: "public.jpeg")
-        else { return }
-        await self.send(peer, .attachmentData(path: path, jpeg: jpeg))
       }
     case .close(let id):
       guard let appModel, let sessionID = Self.sessionID(id) else { return }
@@ -270,7 +269,8 @@ final class CompanionRemoteServer {
     case .welcome, .sessions, .conversation, .searchResults, .failure, .newSessionOffer, .created,
       .folderListing, .folderNotCreated, .iconData, .webState, .attachmentData, .httpResponse,
       .folderIconData, .quotas, .sessionUsage, .replyPrepared, .replySent, .transferReceived,
-      .transferRefused, .transferredSent:
+      .transferRefused, .transferredSent, .attachmentImage, .prepareReply:
+      // A picture of an attachment, a reply's passage: the feed's to answer.
       break
     }
   }
@@ -282,6 +282,7 @@ final class CompanionRemoteServer {
     peers[peer]?.web?.stop()
     quotaFeed?.stop(peer)
     peers[peer] = nil
+    if peers.isEmpty { stopObservingSessions() }
     Self.logger.notice("\(peer, privacy: .public): gone")
   }
 
@@ -327,38 +328,85 @@ final class CompanionRemoteServer {
     }
   }
 
-  /// The phone no longer shows its conversation: one viewer less.
+  /// The phone no longer shows its conversation: its usage is no longer followed.
   private func release(_ peer: String) {
     usageFeed?.stop(peer)
-    guard let model = peers[peer]?.viewed else { return }
-    model.remoteViewers = max(0, model.remoteViewers - 1)
-    peers[peer]?.viewed = nil
   }
 
   // MARK: - Sessions
 
-  /// Reads the sessions under observation and sends them to every phone at each change.
+  /// The sessions read once, without observing them, for the first phone to say hello to have
+  /// them at once (#919): at launch, once they are loaded, and when the companion is turned on.
+  func primeSessions() {
+    guard !observesSessions, let appModel else { return }
+    hand(Self.macState(of: appModel))
+  }
+
+  /// Reads the sessions under observation and hands them to the feed at each change, at most
+  /// every `sessionsInterval`, until no phone is left.
   private func observeSessions() {
-    guard !sessionsObserved || lastSessions.isEmpty else { return }
-    sessionsObserved = true
-    readSessions()
+    guard !observesSessions else { return }
+    observesSessions = true
+    sessionsGeneration += 1
+    readSessions(generation: sessionsGeneration)
   }
 
-  private func readSessions() {
-    guard let appModel else { return }
-    let sessions = withObservationTracking {
-      Self.remoteSessions(of: appModel)
+  /// The last phone went: nothing reads the sessions until the next one says hello. The feed
+  /// keeps the last list, for that phone to have one at once.
+  private func stopObservingSessions() {
+    observesSessions = false
+    sessionsGeneration += 1
+  }
+
+  private func readSessions(generation: Int) {
+    guard let appModel, observesSessions, generation == sessionsGeneration else { return }
+    lastSessionsRead = .now
+    let state = withObservationTracking {
+      Self.macState(of: appModel)
     } onChange: { [weak self] in
-      Task { @MainActor in self?.readSessions() }
+      Task { @MainActor in self?.sessionsChanged(generation: generation) }
     }
-    sendSessions(sessions)
+    hand(state)
   }
 
-  /// Sends the sessions to every phone, unless they are what was sent last.
-  private func sendSessions(_ sessions: [RemoteSession]) {
-    guard sessions != lastSessions else { return }
-    lastSessions = sessions
-    for peer in peers.keys { send(peer, .sessions(sessions)) }
+  /// Read again once `sessionsInterval` has passed since the last reading: the changes made
+  /// meanwhile come together in it.
+  private func sessionsChanged(generation: Int) {
+    guard observesSessions, generation == sessionsGeneration else { return }
+    let elapsed = lastSessionsRead.map { $0.duration(to: .now) } ?? Self.sessionsInterval
+    let wait = Self.sessionsInterval - elapsed
+    guard wait > .zero else { return readSessions(generation: generation) }
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(for: wait)
+      self?.readSessions(generation: generation)
+    }
+  }
+
+  /// To the feed, which sends the list to every phone unless it is what was sent last.
+  @discardableResult
+  private func hand(_ state: CompanionRemoteFeed.MacState) -> Task<Void, Never> {
+    stateRevision += 1
+    let revision = stateRevision
+    let feed = feed
+    return Task { await feed.publish(state, revision: revision) }
+  }
+
+  /// The sessions, with the request each waits on and its theme: what the phones read that only
+  /// the main actor knows.
+  static func macState(of appModel: AppModel) -> CompanionRemoteFeed.MacState {
+    var state = CompanionRemoteFeed.MacState(sessions: remoteSessions(of: appModel))
+    // Most sessions share a theme: each is made once.
+    var themes: [String?: RemoteTheme] = [:]
+    for session in appModel.sessions {
+      let id = session.id.rawValue.uuidString
+      let theme = themes[session.conversationTheme] ?? theme(of: session, in: appModel)
+      themes[session.conversationTheme] = theme
+      state.themes[id] = theme
+      state.workSessions[id] = session
+      state.requests[id] = appModel.shownActivity(for: session.id)?.requests.first.flatMap(
+        request(of:))
+    }
+    return state
   }
 
   static func remoteSessions(of appModel: AppModel) -> [RemoteSession] {
@@ -423,48 +471,14 @@ final class CompanionRemoteServer {
 
   // MARK: - Conversation
 
-  /// Sends the conversation now and at each change, while the phone shows it.
+  /// Follows the usage of the session the phone shows; its conversation is the feed's, which
+  /// watches its transcripts without the window laying it out (#919).
   private func follow(_ id: SessionID, for peer: String) {
-    guard let appModel, let session = appModel.sessions.first(where: { $0.id == id }) else {
+    guard let appModel, appModel.sessions.contains(where: { $0.id == id }) else {
       send(peer, .failure(.sessionGone))
       return
     }
     if (peers[peer]?.protocolVersion ?? 1) >= 5 { usageFeed?.follow(id, for: peer) }
-    let model = appModel.conversations.show(session)
-    model.remoteViewers += 1
-    peers[peer]?.viewed = model
-    let revision = peers[peer]?.conversationRevision ?? 0
-    sendConversation(of: id, model: model, revision: revision, to: peer)
-  }
-
-  private func sendConversation(
-    of id: SessionID, model: ConversationModel, revision: Int, to peer: String
-  ) {
-    guard let appModel, peers[peer]?.shown == id,
-      peers[peer]?.conversationRevision == revision
-    else { return }
-    let conversation = withObservationTracking {
-      RemoteConversation(
-        sessionID: id.rawValue.uuidString,
-        entries: Self.entries(
-          model.snapshot.entries,
-          replies: CompanionRemote.takesReplies(peers[peer]?.protocolVersion),
-          sources: model.replyLinks.sources, limit: Self.entryLimit),
-        request: appModel.shownActivity(for: id)?.requests.first.flatMap(Self.request(of:)),
-        theme: Self.theme(of: appModel.sessions.first { $0.id == id }, in: appModel))
-    } onChange: { [weak self] in
-      Task { @MainActor in
-        // Coalesced: a generating agent changes the snapshot many times a second.
-        try? await Task.sleep(for: .milliseconds(250))
-        self?.sendConversation(of: id, model: model, revision: revision, to: peer)
-      }
-    }
-    for entry in conversation.entries {
-      if case .user(_, let attachments) = entry.kind {
-        servedAttachments.formUnion(attachments.compactMap(\.path))
-      }
-    }
-    send(peer, .conversation(conversation))
   }
 
   /// The session's theme as the Mac draws it, in both appearances.
@@ -499,7 +513,7 @@ final class CompanionRemoteServer {
   /// `sources` says the entry each reply quotes, by the reply's id: the model's `replyLinks`,
   /// kept up to date as it lays out, so that no push searches the history again. Left out, they
   /// are read from `entries` themselves.
-  static func entries(
+  nonisolated static func entries(
     _ entries: some Sequence<ConversationEntry>, replies: Bool = false,
     sources: [String: String]? = nil, limit: Int? = nil
   ) -> [RemoteEntry] {
@@ -564,7 +578,7 @@ final class CompanionRemoteServer {
     }
   }
 
-  private static func relayed(_ message: RelayedMessage) -> RemoteRelayed {
+  private nonisolated static func relayed(_ message: RelayedMessage) -> RemoteRelayed {
     let coordinator: String? =
       switch message.sender {
       case .application: nil
@@ -574,7 +588,7 @@ final class CompanionRemoteServer {
       coordinator: coordinator, children: message.children, body: message.body)
   }
 
-  static func request(of request: AgentRequest) -> RemoteRequest? {
+  nonisolated static func request(of request: AgentRequest) -> RemoteRequest? {
     let id = request.id.key
     switch request.content {
     case .permission(let permission):
@@ -657,9 +671,12 @@ final class CompanionRemoteServer {
     let model = appModel.conversations.show(session)
     let prepared: RemoteReply?
     if let reply {
+      // Checked against what the phone was shown, which the window may not have laid out.
+      let shown = await feed.entries(of: id, for: peer)
       guard let sourceID = reply.sourceID,
         let checked = CompanionRemoteReply.prepare(
-          sourceID: sourceID, excerpt: reply.excerpt, entries: model.snapshot.entries),
+          sourceID: sourceID, excerpt: reply.excerpt,
+          entries: shown ?? model.latestSnapshot.entries),
         checked == reply
       else {
         abandon()
@@ -828,7 +845,7 @@ final class CompanionRemoteServer {
         })
       // The list with the session first, without waiting for the observation's next turn: the
       // phone opens what it is told was created, and must find it there (#697).
-      sendSessions(Self.remoteSessions(of: appModel))
+      await hand(Self.macState(of: appModel)).value
       send(peer, .created(sessionID: id.rawValue.uuidString))
     } catch CompanionCreationError.noAgent {
       send(peer, .failure(.noAgent))

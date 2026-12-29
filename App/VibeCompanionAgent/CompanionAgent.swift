@@ -190,8 +190,8 @@ final class CompanionAgent {
         sendSoon()
       }
     case .remoteSend(let peer, let message):
-      let echo = self.echo
-      Task { await echo.send(message, to: peer) }
+      // Queued now, in the order the messages came: a task each would leave it to the scheduler.
+      echo.send(message, to: peer)
     case .remoteDrop(let peer):
       let echo = self.echo
       Task { await echo.drop(peer) }

@@ -12,8 +12,12 @@ import VibeUI
 @Suite("The phone's files sent ahead")
 @MainActor
 struct CompanionTransferTests {
-  private final class Phone {
-    var received: [RemoteMessage] = []
+  /// What the phone was sent, from whichever actor sent it.
+  private final class Phone: @unchecked Sendable {
+    private let lock = NSLock()
+    private var messages: [RemoteMessage] = []
+    var received: [RemoteMessage] { lock.withLock { messages } }
+    func receive(_ message: RemoteMessage) { lock.withLock { messages.append(message) } }
   }
 
   private let root: URL
@@ -28,7 +32,7 @@ struct CompanionTransferTests {
       appModel: AppModel(repository: InMemorySessionRepository()), macName: "Mac",
       attachmentsFolder: root.appendingPathComponent("Attachments", isDirectory: true),
       incomingFolder: root.appendingPathComponent("Incoming", isDirectory: true),
-      send: { _, message in phone.received.append(message) })
+      send: { _, message in phone.receive(message) })
     server.receive(
       .hello(protocolVersion: CompanionRemote.protocolVersion, deviceName: "iPhone"), from: "p")
   }
