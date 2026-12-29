@@ -25,8 +25,6 @@ final class CompanionModel {
   var selectedMacID: String?
   /// The Macs this phone removed, until the zone no longer lists them: their folds are not kept.
   private(set) var removedMacIDs: Set<String> = []
-  /// When each of them was removed: one that writes itself again after it is listed again (#932).
-  @ObservationIgnored private var removalDates: [String: Date] = [:]
   /// When the screen last looked at the clock: what "connected" and "seen … ago" are read against.
   private(set) var now = Date()
   private var isStarted = false
@@ -99,7 +97,6 @@ final class CompanionModel {
   func remove(_ mac: CompanionMac) {
     if selectedMacID == mac.installationID { selectedMacID = nil }
     removedMacIDs.insert(mac.installationID)
-    removalDates[mac.installationID] = Date()
     // Off the list at once: the row's destructive swipe has already animated it away, and a list
     // that still holds it until iCloud answers is a list the view no longer agrees with (#932).
     macs.removeAll { $0.installationID == mac.installationID }
@@ -165,14 +162,8 @@ final class CompanionModel {
       RemoteSessionFolds.forget(macID: gone, in: .standard)
     }
     removedMacIDs.formIntersection(listedIDs)
-    // A copy still running writes itself back: listed again once it did, after the removal.
-    for mac in macs where removedMacIDs.contains(mac.installationID) {
-      if let removed = removalDates[mac.installationID], mac.lastSeen > removed {
-        removedMacIDs.remove(mac.installationID)
-      }
-    }
-    removalDates = removalDates.filter { removedMacIDs.contains($0.key) }
-    // One being removed stays off the list until the zone no longer lists it (#932).
+    // One being removed stays off the list until the zone no longer lists it — an update read
+    // before the removal may still come after it (#932). Written back, it is listed anew.
     self.macs =
       macs
       .filter { !removedMacIDs.contains($0.installationID) }
