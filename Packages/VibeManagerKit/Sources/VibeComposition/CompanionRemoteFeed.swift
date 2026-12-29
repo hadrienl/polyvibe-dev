@@ -13,6 +13,11 @@ import VibeDomain
 /// quotes is prepared from it too. The main actor only hands over what it alone knows, read with
 /// the sessions: the list itself, the sessions as it holds them, the request each waits on and its
 /// theme.
+///
+/// Nothing is sent before the transcripts were read to their end (#936): until then the follow
+/// publishes the start of the history, and the phone would fill up from the first message. Then a
+/// phone of protocol 8 is sent the last page, and more as it asks; an older one, the last
+/// `RemoteConversation.legacyWindow` entries.
 actor CompanionRemoteFeed {
   /// What only the main actor knows, read with the sessions.
   struct MacState: Equatable, Sendable {
@@ -24,10 +29,6 @@ actor CompanionRemoteFeed {
     /// The sessions as the application holds them, by session: what a follow is started from.
     var workSessions: [String: WorkSession] = [:]
   }
-
-  /// A conversation's last entries: a long session's whole history would weigh megabytes, and the
-  /// phone shows the end.
-  static let entryLimit = 300
 
   private struct Viewer {
     let sessionID: SessionID
@@ -44,6 +45,12 @@ actor CompanionRemoteFeed {
     var links = ReplyLinks()
     var places: [String: Int] = [:]
     var lastSent: RemoteConversation?
+    /// How many of the last entries the phone is sent (#936): a page, widened as the phone asks
+    /// and as entries are added after the first one it holds, until another conversation is shown.
+    var window: Int
+    /// Whether a snapshot read to the end of the transcripts came: none is sent before. Kept
+    /// afterwards, for a burst the follow reads in several chunks not to hold the phone back.
+    var hasCaughtUp = false
 
     func stop() {
       wake.finish()
@@ -105,6 +112,16 @@ actor CompanionRemoteFeed {
       if let sessionID = id.flatMap(UUID.init(uuidString:)).map(SessionID.init(rawValue:)) {
         view(sessionID, for: peer)
       }
+    case .showEntries(let id, let count):
+      // For the conversation the phone shows, and only that one.
+      guard let viewer = peers[peer]?.viewer, viewer.sessionID.rawValue.uuidString == id else {
+        return
+      }
+      // Never narrower than the window grown as the conversation did: what the phone shows stays.
+      let window = max(viewer.window, RemoteConversation.clamped(count))
+      guard window != viewer.window else { return }
+      peers[peer]?.viewer?.window = window
+      viewer.wake.yield()
     case .prepareReply(let id, let requestID, let sourceID, let excerpt):
       // From the conversation the phone shows, and only that one.
       let reply = entries(of: id, for: peer).flatMap {
@@ -177,7 +194,10 @@ actor CompanionRemoteFeed {
     generation += 1
     let generation = generation
     let (wakes, wake) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    var viewer = Viewer(sessionID: id, generation: generation, wake: wake)
+    let window =
+      CompanionRemote.pagesConversations(peers[peer]?.protocolVersion)
+      ? RemoteConversation.pageSize : RemoteConversation.legacyWindow
+    var viewer = Viewer(sessionID: id, generation: generation, wake: wake, window: window)
     let interval = self.interval
     // One push per pause, whatever came meanwhile: a generating agent changes the conversation
     // many times a second.
@@ -216,23 +236,38 @@ actor CompanionRemoteFeed {
   private func received(_ snapshot: ConversationSnapshot, for peer: String, generation: Int) {
     guard let viewer = peers[peer]?.viewer, viewer.generation == generation else { return }
     peers[peer]?.viewer?.snapshot = snapshot
+    if snapshot.isCaughtUp { peers[peer]?.viewer?.hasCaughtUp = true }
     viewer.wake.yield()
   }
 
   private func push(to peer: String, generation: Int) {
     guard let protocolVersion = peers[peer]?.protocolVersion,
       var viewer = peers[peer]?.viewer, viewer.generation == generation,
-      let snapshot = viewer.snapshot
+      viewer.hasCaughtUp, let snapshot = viewer.snapshot
     else { return }
     let id = viewer.sessionID.rawValue.uuidString
     let replies = CompanionRemote.takesReplies(protocolVersion)
     if replies { Self.link(snapshot.entries, in: &viewer) }
+    let pages = CompanionRemote.pagesConversations(protocolVersion)
+    if pages, let first = viewer.lastSent?.entries.first?.id,
+      let index = snapshot.entries.lastIndex(where: { $0.id == first })
+    {
+      // Anchored on the first entry the phone holds: it grows as the agent writes, rather than
+      // sliding and taking entries from above a reader scrolled up.
+      viewer.window = min(
+        max(viewer.window, snapshot.entries.count - index), RemoteConversation.maximumWindow)
+    }
     let conversation = RemoteConversation(
       sessionID: id,
       entries: CompanionRemoteServer.entries(
         snapshot.entries, replies: replies, sources: viewer.links.sources,
-        limit: Self.entryLimit),
-      request: state?.requests[id], theme: state?.themes[id])
+        limit: viewer.window),
+      request: state?.requests[id], theme: state?.themes[id],
+      window: pages ? viewer.window : nil,
+      // Beyond the most a phone may ask for, none is offered.
+      hasEarlier: pages
+        ? snapshot.entries.count > viewer.window
+          && viewer.window < RemoteConversation.maximumWindow : nil)
     guard conversation != viewer.lastSent else {
       peers[peer]?.viewer = viewer
       return

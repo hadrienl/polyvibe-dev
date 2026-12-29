@@ -143,6 +143,9 @@ final class RemoteChannel {
   private var attempt = 0
   private var conversationFollow = RemoteConversationFollow()
   private var shownSessionID: String? { conversationFollow.sessionID }
+  /// The earlier pages of the conversation shown asked for (#936): read at each scroll near the
+  /// top, drawn by nothing.
+  @ObservationIgnored private var paging = RemoteConversationPaging()
   private var searchToken = 0
   private let deviceName: String
   /// Called with the endpoint's identifier as soon as it is bound, for the pairing record.
@@ -222,6 +225,7 @@ final class RemoteChannel {
     listOwner.forgotten()
     conversation = nil
     conversationFollow = RemoteConversationFollow()
+    paging = RemoteConversationPaging()
     macTellsQuotas = false
     conversationDrafts = [:]
   }
@@ -259,6 +263,8 @@ final class RemoteChannel {
       folderCreations = []
       write(.hello(protocolVersion: CompanionRemote.protocolVersion, deviceName: deviceName))
       if let shownSessionID { write(.show(sessionID: shownSessionID)) }
+      // Shown again from its last page: the earlier pages read are asked again with it (#936).
+      if let resume = paging.resumed() { write(resume) }
       if let webSessionID { write(.showWeb(sessionID: webSessionID)) }
       // A Mac older than protocol 4 skips it without a word.
       if let quotaWatch { write(.watchQuotas(quotaWatch)) }
@@ -376,7 +382,7 @@ final class RemoteChannel {
       .search,
       .newSessionOptions, .createSession, .listFolder, .createFolder, .icon, .interrupt, .showWeb,
       .web, .attachmentImage, .restart, .httpRequest, .folderIcon, .close, .watchQuotas,
-      .fileChunk, .cancelTransfer, .sendTransferred, .sendReplyTransferred:
+      .fileChunk, .cancelTransfer, .sendTransferred, .sendReplyTransferred, .showEntries:
       break
     }
   }
@@ -406,13 +412,24 @@ final class RemoteChannel {
   func show(_ sessionID: String?) {
     if shownSessionID != sessionID { sessionUsage = nil }
     if conversation?.sessionID != sessionID { conversation = nil }
+    paging.show(sessionID)
     write(conversationFollow.show(sessionID))
+  }
+
+  /// Asks the Mac for the page before the first entry of the conversation shown (#936), once: not
+  /// again while it is on its way, nor of a Mac that sends no earlier pages.
+  func showEarlier(_ sessionID: String) {
+    guard sessionID == shownSessionID,
+      let request = paging.earlier(than: conversation, macProtocolVersion: macProtocolVersion)
+    else { return }
+    write(request)
   }
 
   /// Stop the requested watch even if its first conversation frame has not arrived yet.
   func hide(_ sessionID: String) {
     guard let stop = conversationFollow.hide(sessionID) else { return }
     conversation = nil
+    paging.show(nil)
     sessionUsage = nil
     write(stop)
   }

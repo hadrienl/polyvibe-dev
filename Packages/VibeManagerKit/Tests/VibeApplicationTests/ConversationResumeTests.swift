@@ -59,6 +59,9 @@ private actor CountingTail: TranscriptTailing {
   private var continuations: [URL: AsyncStream<TranscriptChunk>.Continuation] = [:]
   private(set) var starts: [URL: [UInt64?]] = [:]
   private(set) var delivered = 0
+  /// How many lines of a file a follow is handed before it is held back, its reading not caught
+  /// up, until `release`: a long file read a chunk at a time.
+  private var heldAt: [URL: Int] = [:]
 
   nonisolated func follow(_ file: URL, from position: TranscriptPosition?) -> AsyncStream<
     TranscriptChunk
@@ -79,20 +82,39 @@ private actor CountingTail: TranscriptTailing {
       continuation.yield(.reset)
       start = 0
     }
+    if let held = heldAt[file] {
+      // Past what is held back, the next chunk is still being read: nothing comes yet.
+      guard start < held else { return }
+      let lines = Array((contents[file] ?? []).prefix(held).dropFirst(start))
+      deliver(lines, of: file, to: continuation, through: held, isCaughtUp: false)
+      return
+    }
     deliver(Array((contents[file] ?? []).dropFirst(start)), of: file, to: continuation)
+  }
+
+  /// The follows of `file` are handed its first `lines` lines at most, until `release`.
+  func hold(_ file: URL, at lines: Int) { heldAt[file] = lines }
+
+  /// What was held back of `file` is handed to the follow under way, which catches up.
+  func release(_ file: URL) {
+    guard let held = heldAt.removeValue(forKey: file), let continuation = continuations[file]
+    else { return }
+    deliver(Array((contents[file] ?? []).dropFirst(held)), of: file, to: continuation)
   }
 
   private func inode(of file: URL) -> UInt64 { inodes[file] ?? 1 }
 
   private func deliver(
-    _ lines: [String], of file: URL, to continuation: AsyncStream<TranscriptChunk>.Continuation
+    _ lines: [String], of file: URL, to continuation: AsyncStream<TranscriptChunk>.Continuation,
+    through offset: Int? = nil, isCaughtUp: Bool = true
   ) {
     delivered += lines.count
     let position = TranscriptPosition(
-      inode: inode(of: file), offset: UInt64(contents[file]?.count ?? 0), fingerprint: Data())
+      inode: inode(of: file), offset: UInt64(offset ?? contents[file]?.count ?? 0),
+      fingerprint: Data())
     continuation.yield(
       .records(
-        lines.map { TranscriptRecord(["line": $0]) }, through: position, isCaughtUp: true))
+        lines.map { TranscriptRecord(["line": $0]) }, through: position, isCaughtUp: isCaughtUp))
   }
 
   func read(_ file: URL) async -> [TranscriptRecord] {
@@ -181,6 +203,39 @@ struct ConversationResumeTests {
     #expect(await tail.starts[file("one")] == [2])
     #expect(await tail.delivered == 1)
     #expect(await follow.parkedSessionIDs == [one.id])
+  }
+
+  @Test(
+    "Resumed before the end of its file, a conversation is caught up only once it read the rest (#936)"
+  )
+  func resumedBeforeTheEnd() async {
+    let tail = CountingTail()
+    let follow = makeFollow(tail)
+    let long = session("long")
+    await tail.write((0..<10).map { "agent:\($0)" }, to: file("long"))
+    await tail.hold(file("long"), at: 4)
+    // Left before the end: put aside at line 4.
+    let first = await self.follow(long, with: follow) { $0.entries.count == 4 }
+    #expect(first.allSatisfy { !$0.isCaughtUp })
+    #expect(await follow.parkedSessionIDs == [long.id])
+
+    let snapshots = Snapshots()
+    let stream = await follow.follow(long)
+    let consumer = Task {
+      for await snapshot in stream { await snapshots.add(snapshot) }
+    }
+    // Going on from line 4, the next chunk still being read: what was read is shown at once,
+    // not caught up.
+    #expect(await eventually { await tail.starts[file("long")] == [nil, 4] })
+    #expect(await eventually { await snapshots.last?.entries.count == 4 })
+    #expect(await snapshots.all.allSatisfy { !$0.isCaughtUp })
+    await tail.release(file("long"))
+    #expect(
+      await eventually {
+        await snapshots.last.map { $0.entries.count == 10 && $0.isCaughtUp } == true
+      })
+    #expect(await snapshots.all.filter(\.isCaughtUp).allSatisfy { $0.entries.count == 10 })
+    consumer.cancel()
   }
 
   @Test("A file replaced meanwhile is read again, what was shown staying until it is")

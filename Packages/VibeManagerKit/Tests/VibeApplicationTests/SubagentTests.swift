@@ -122,6 +122,39 @@ private actor RecordingTail: TranscriptTailing {
     contents[file, default: []].append(contentsOf: lines)
     continuations[file]?.yield(.lines(lines))
   }
+
+  /// Files read once whose first reading stops after their first line, never reaching their end:
+  /// a long transcript put aside before it was read whole.
+  private var cutShort: Set<URL> = []
+  private(set) var readings: [URL: Int] = [:]
+
+  func cutShort(_ file: URL) { cutShort.insert(file) }
+
+  nonisolated func readChunks(_ file: URL) -> AsyncStream<TranscriptChunk> {
+    let (stream, continuation) = AsyncStream<TranscriptChunk>.makeStream()
+    Task { await self.read(file, into: continuation) }
+    return stream
+  }
+
+  private func read(_ file: URL, into continuation: AsyncStream<TranscriptChunk>.Continuation) {
+    opened.append(file)
+    readings[file, default: 0] += 1
+    let lines = (contents[file] ?? []).map(TranscriptRecord.init(text:))
+    if cutShort.remove(file) != nil {
+      // The rest never comes: the stream stays open, as a reading under way does.
+      continuation.yield(.records(Array(lines.prefix(1)), isCaughtUp: false))
+      return
+    }
+    continuation.yield(.records(lines, isCaughtUp: true))
+    continuation.finish()
+  }
+}
+
+/// What a follow published, kept by a task that can be cancelled like a model's.
+private actor Published {
+  private(set) var all: [ConversationSnapshot] = []
+  func add(_ snapshot: ConversationSnapshot) { all.append(snapshot) }
+  var last: ConversationSnapshot? { all.last }
 }
 
 @Suite("Reading sub-agents' transcripts only when they are needed")
@@ -197,6 +230,40 @@ struct SubagentFollowTests {
     #expect(read != nil)
     #expect(run("s1", in: read)?.activity == .unread)
     #expect(await tail.opened.contains(ScriptProvider.transcript("s1")) == false)
+  }
+
+  @Test("A sub-agent read once, put aside before its end, is read again when resumed (#936)")
+  func cutShortIsReadAgain() async throws {
+    let sub = ScriptProvider.transcript("s2")
+    let tail = RecordingTail([root: ["sub:s2:done"], sub: ["tool:Read", "agent:hello"]])
+    await tail.cutShort(sub)
+    let follow = follow(tail)
+    let session = session()
+    await follow.setUnfoldedSubagents(["s2"], for: session.id)
+    let first = Published()
+    let stream = await follow.follow(session)
+    let consumer = Task {
+      for await snapshot in stream { await first.add(snapshot) }
+    }
+    #expect(
+      await eventually { await self.run("s2", in: first.last)?.activityEntries?.count == 1 })
+    #expect(await first.last?.isCaughtUp == false)
+    consumer.cancel()
+    #expect(await eventually { await follow.followCount == 0 })
+
+    let again = Published()
+    let resumed = await follow.follow(session)
+    let resumedConsumer = Task {
+      for await snapshot in resumed { await again.add(snapshot) }
+    }
+    #expect(
+      await eventually {
+        await again.last.map {
+          $0.isCaughtUp && self.run("s2", in: $0)?.activityEntries?.count == 2
+        } == true
+      })
+    #expect(await tail.readings[sub] == 2)
+    resumedConsumer.cancel()
   }
 
   @Test("A sub-agent that is done and has no transcript says so, and is not looked for again")

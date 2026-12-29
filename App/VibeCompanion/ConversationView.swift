@@ -17,6 +17,8 @@ struct ConversationView: View {
   @State private var scrollTarget: String?
   /// Whether the end is followed, and what arrived while the reader was above (#699).
   @State private var following = ConversationFollowing()
+  /// Where the first entry was, for the reader to stay in place when earlier ones come (#936).
+  @State private var topKeeper = ConversationTopKeeper()
   @State private var highlightedID: String?
   @State private var highlightRequest = UUID()
   @State private var returnToID: String?
@@ -193,12 +195,26 @@ struct ConversationView: View {
         .defaultScrollAnchor(.bottom)
         .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, geometry in
           following.read(geometry)
+          topKeeper.geometry = geometry
+          // Within a screen of the top: the page before is asked for, once (#936).
+          if conversation?.hasEarlier == true, topKeeper.isNearTop {
+            channel.showEarlier(sessionID)
+          }
         }
         .onScrollPhaseChange { _, phase in following.scrollPhaseChanged(to: phase) }
         // Keyed on the last entry alone: entries added at the end change it, nothing else does.
         .onChange(of: conversation?.entries.last?.id) { previousLast, _ in
           following.entriesChanged(
             previousLast: previousLast, entries: conversation?.entries.map(\.id) ?? [])
+        }
+        // Earlier entries came in above (#936): the one that was first is put back where it was,
+        // rather than pushed down by them. Not at the end, which the bottom anchor holds.
+        .onChange(of: conversation?.entries.first?.id) { previousFirst, _ in
+          guard let previousFirst, !following.isFollowing,
+            conversation?.entries.dropFirst().contains(where: { $0.id == previousFirst }) == true,
+            let anchor = topKeeper.anchor(of: previousFirst)
+          else { return }
+          proxy.scrollTo(previousFirst, anchor: UnitPoint(x: 0.5, y: anchor))
         }
         // Below the last entry's margin: right at the end, where the anchor follows it again.
         .onChange(of: following.endRequest) { _, request in
@@ -241,7 +257,20 @@ struct ConversationView: View {
       LazyVStack(alignment: .leading, spacing: 10) {
         if conversation == nil {
           ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+        } else if conversation?.hasEarlier == true {
+          // Asked for as the reader comes near it: shown until the earlier entries replace it.
+          ProgressView()
+            .controlSize(.small)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .accessibilityLabel(
+              Text(
+                "Loading earlier messages",
+                comment:
+                  "At the top of a conversation, while its earlier messages come from the Mac (#936)."
+              ))
         }
+        let firstID = conversation?.entries.first?.id
         ForEach(conversation?.entries ?? []) { entry in
           if let day = days.day(opening: entry.id) {
             ConversationDaySeparator(day: day, now: calendarNow, calendar: calendar)
@@ -260,6 +289,13 @@ struct ConversationView: View {
             in: .rect(cornerRadius: 10)
           )
           .id(entry.id)
+          // The first entry's place in the content: where it is put back when earlier ones come.
+          .onGeometryChange(
+            for: CGRect?.self,
+            of: { entry.id == firstID ? $0.frame(in: .named(ConversationTopKeeper.space)) : nil }
+          ) { frame in
+            if let frame { topKeeper.firstFrame = (entry.id, frame) }
+          }
           // Scrolled back to the reply by hand: the way back is no longer needed.
           .onScrollVisibilityChange(threshold: 0.5) { visible in
             if visible, entry.id == returnToID { returnToID = nil }
@@ -269,6 +305,7 @@ struct ConversationView: View {
       }
       .padding(.horizontal, 16)
       .padding(.vertical, 12)
+      .coordinateSpace(.named(ConversationTopKeeper.space))
       // What a jump to the end aims at: the last entry would leave its margin below (#699).
       .overlay(alignment: .bottom) { Color.clear.frame(height: 0).id(ConversationEnd.id) }
     }

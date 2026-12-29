@@ -17,7 +17,9 @@ public enum CompanionRemote {
   /// 7: a message's files go ahead of it, in chunks, and the message names them (#698). A Mac older
   /// than that would skip the chunks without a word: the phone sends it files as before, inline,
   /// 12 MB at most.
-  public static let protocolVersion = 7
+  /// 8: a conversation comes by its last page, and the phone asks for earlier ones (#936). A phone
+  /// older than that is sent the last `RemoteConversation.legacyWindow` entries, as before.
+  public static let protocolVersion = 8
   public static func takesReplies(_ version: Int?) -> Bool { (version ?? 1) >= 6 }
   /// Whether a Mac speaking `version` reads `fileChunk` and `sendTransferred`.
   public static func takesFileTransfers(_ version: Int?) -> Bool { (version ?? 1) >= 7 }
@@ -27,6 +29,9 @@ public enum CompanionRemote {
   public static func takesFolderCreation(_ version: Int?) -> Bool { (version ?? 1) >= 3 }
   /// Whether a Mac speaking `version` reads `watchQuotas`.
   public static func takesQuotas(_ version: Int?) -> Bool { (version ?? 1) >= 4 }
+  /// Whether an end speaking `version` pages the conversation (#936): the Mac reads
+  /// `showEntries`, the phone asks for earlier pages.
+  public static func pagesConversations(_ version: Int?) -> Bool { (version ?? 1) >= 8 }
   /// The channel's protocol, offered at the iroh handshake beside the trials' echo. Unchanged by
   /// `protocolVersion`: both ends read the other's older messages.
   public static let alpn = "vibe-manager/remote/1"
@@ -425,20 +430,49 @@ public struct RemoteTheme: Codable, Hashable, Sendable {
 
 /// A conversation as the phone holds it: its entries, what the agent waits for, if anything, and
 /// the theme it is drawn with.
+///
+/// Its last entries only (#936): a page at first, then as many more pages as the phone asked for
+/// with `showEntries`.
 public struct RemoteConversation: Codable, Hashable, Sendable {
   public var sessionID: String
   public var entries: [RemoteEntry]
   public var request: RemoteRequest?
   public var theme: RemoteTheme?
+  /// How many of the last entries the Mac sends (#936), whether there are that many or not: what
+  /// the phone compares with what it asked for. `nil` from a Mac older than protocol 8.
+  public var window: Int?
+  /// Whether the conversation has entries before `entries` the phone can ask for: never past
+  /// `maximumWindow`. `nil` from a Mac older than protocol 8, which never sends more.
+  public var hasEarlier: Bool?
+
+  /// A first page: what a phone of protocol 8 is sent, until it asks for more.
+  public static let pageSize = 50
+  /// What a phone older than protocol 8 is sent, every time: a long session's whole history would
+  /// weigh megabytes.
+  public static let legacyWindow = 300
+  /// The most entries a phone can ask for: a frame holds 32 MB.
+  public static let maximumWindow = 2000
 
   public init(
     sessionID: String, entries: [RemoteEntry], request: RemoteRequest? = nil,
-    theme: RemoteTheme? = nil
+    theme: RemoteTheme? = nil, window: Int? = nil, hasEarlier: Bool? = nil
   ) {
     self.sessionID = sessionID
     self.entries = entries
     self.request = request
     self.theme = theme
+    self.window = window
+    self.hasEarlier = hasEarlier
+  }
+
+  /// The window a phone asks for after `window`: one page more, within what can be asked.
+  public static func widened(_ window: Int) -> Int {
+    min(max(window, pageSize) + pageSize, maximumWindow)
+  }
+
+  /// `window` within what a phone may ask for: a page at least.
+  public static func clamped(_ window: Int) -> Int {
+    min(max(window, pageSize), maximumWindow)
   }
 }
 
@@ -773,6 +807,10 @@ public enum RemoteMessage: Codable, Equatable, Sendable {
   /// Shows a conversation: the Mac sends it whole, then again at each change, until another is
   /// shown or `nil`.
   case show(sessionID: String?)
+  /// The last `count` entries of the conversation shown rather than its last page (#936), for
+  /// this and every later push, until another is shown. Only to a Mac of protocol 8: an older one
+  /// would skip it without a word.
+  case showEntries(sessionID: String, count: Int)
   case send(sessionID: String, text: String)
   case prepareReply(sessionID: String, requestID: String, sourceID: String, excerpt: String)
   case sendReply(

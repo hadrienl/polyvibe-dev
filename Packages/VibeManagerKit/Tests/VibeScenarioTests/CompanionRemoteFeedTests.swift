@@ -30,11 +30,30 @@ struct CompanionRemoteFeedTests {
       workSessions: [session.rawValue.uuidString: WorkSession(id: session, name: "one")])
   }
 
-  private func snapshot(_ texts: [String]) -> ConversationSnapshot {
-    ConversationSnapshot(
+  private func snapshot(_ texts: [String], caughtUp: Bool = true) -> ConversationSnapshot {
+    var snapshot = ConversationSnapshot(
       entries: texts.enumerated().map { index, text in
         ConversationEntry(id: "e\(index)", content: .agentText(text))
       }, availability: .available)
+    snapshot.isCaughtUp = caughtUp
+    return snapshot
+  }
+
+  /// A conversation of `count` entries, `word 0` first.
+  private func snapshot(count: Int) -> ConversationSnapshot {
+    snapshot((0..<count).map { "word \($0)" })
+  }
+
+  /// A phone of `version` shown the session, its follow at hand.
+  private func shown(version: Int = CompanionRemote.protocolVersion) async -> (
+    CompanionRemoteFeed, AsyncStream<ConversationSnapshot>.Continuation,
+    AsyncStream<RemoteMessage>.Iterator
+  ) {
+    let (feed, follow, messages) = feed(interval: .zero)
+    await feed.publish(known, revision: 1)
+    await feed.receive(.hello(protocolVersion: version, deviceName: "iPhone"), from: "A")
+    await feed.receive(.show(sessionID: session.rawValue.uuidString), from: "A")
+    return (feed, follow, messages.makeAsyncIterator())
   }
 
   /// A feed whose follow is the stream returned, and what it sends.
@@ -192,5 +211,97 @@ struct CompanionRemoteFeedTests {
     // A phone that never said hello is shown nothing.
     await feed.receive(.show(sessionID: session.rawValue.uuidString), from: "B")
     #expect(await feed.shown(by: "B") == nil)
+  }
+
+  @Test("Nothing is sent while the transcripts are first read, from their start (#936)")
+  func catchingUp() async {
+    let (feed, follow, start) = await shown()
+    var iterator = start
+    let id = session.rawValue.uuidString
+    follow.yield(snapshot(["first"], caughtUp: false))
+    // Received, and held back.
+    while await feed.entries(of: id, for: "A") == nil { await Task.yield() }
+    follow.yield(snapshot(["first", "last"]))
+    let (sent, count) = await conversation(from: &iterator)
+    #expect(sent?.entries.map(\.kind) == [.agent("first"), .agent("last")])
+    #expect(count == 1)
+    // Caught up once, a burst read in several chunks is sent as it comes.
+    follow.yield(snapshot(["first", "last", "more"], caughtUp: false))
+    let (more, _) = await conversation(from: &iterator)
+    #expect(more?.entries.count == 3)
+  }
+
+  @Test("A phone of protocol 8 is sent the last page, then a page more each time it asks (#936)")
+  func pages() async {
+    let (feed, follow, start) = await shown()
+    var iterator = start
+    let id = session.rawValue.uuidString
+    follow.yield(snapshot(count: 120))
+    let (first, _) = await conversation(from: &iterator)
+    #expect(first?.entries.count == RemoteConversation.pageSize)
+    #expect(first?.entries.last?.kind == .agent("word 119"))
+    #expect(first?.window == RemoteConversation.pageSize)
+    #expect(first?.hasEarlier == true)
+    // For another conversation: nothing changes.
+    await feed.receive(.showEntries(sessionID: "other", count: 100), from: "A")
+    await feed.receive(.showEntries(sessionID: id, count: 100), from: "A")
+    let (widened, _) = await conversation(from: &iterator)
+    #expect(widened?.entries.count == 100)
+    #expect(widened?.entries.first?.kind == .agent("word 20"))
+    #expect(widened?.window == 100)
+    #expect(widened?.hasEarlier == true)
+    // The window stays widened as the conversation grows, and grows with it.
+    follow.yield(snapshot(count: 121))
+    let (grown, _) = await conversation(from: &iterator)
+    #expect(grown?.entries.count == 101)
+    #expect(grown?.entries.first?.kind == .agent("word 20"))
+    #expect(grown?.entries.last?.kind == .agent("word 120"))
+    #expect(grown?.window == 101)
+    await feed.receive(.showEntries(sessionID: id, count: 150), from: "A")
+    let (whole, _) = await conversation(from: &iterator)
+    #expect(whole?.entries.count == 121)
+    #expect(whole?.hasEarlier == false)
+  }
+
+  @Test("A phone older than protocol 8 is sent the last 300 entries, as before (#936)")
+  func olderPhone() async {
+    // The feed kept: its tasks hold it weakly.
+    let (feed, follow, start) = await shown(version: 7)
+    var iterator = start
+    follow.yield(snapshot(count: 400))
+    let (sent, _) = await conversation(from: &iterator)
+    #expect(sent?.entries.count == RemoteConversation.legacyWindow)
+    #expect(sent?.window == nil)
+    #expect(sent?.hasEarlier == nil)
+    #expect(await feed.shown(by: "A") == session)
+  }
+
+  @Test("Entries the agent adds widen the window rather than slide it from under the reader (#936)")
+  func anchored() async {
+    let (feed, follow, start) = await shown()
+    var iterator = start
+    let id = session.rawValue.uuidString
+    follow.yield(snapshot(count: 60))
+    let (first, _) = await conversation(from: &iterator)
+    #expect(first?.entries.first?.kind == .agent("word 10"))
+    follow.yield(snapshot(count: 62))
+    let (grown, _) = await conversation(from: &iterator)
+    // The first entry the phone holds stays first: nothing above the reader goes.
+    #expect(grown?.entries.first?.kind == .agent("word 10"))
+    #expect(grown?.entries.count == 52)
+    #expect(grown?.window == 52)
+    #expect(grown?.hasEarlier == true)
+    // A request made before the phone saw the window grow narrows nothing.
+    await feed.receive(.showEntries(sessionID: id, count: 51), from: "A")
+    follow.yield(snapshot(count: 63))
+    let (kept, _) = await conversation(from: &iterator)
+    #expect(kept?.entries.first?.kind == .agent("word 10"))
+    #expect(kept?.entries.count == 53)
+    // The page before, asked from the window the phone was sent.
+    await feed.receive(
+      .showEntries(sessionID: id, count: RemoteConversation.widened(53)), from: "A")
+    let (earlier, _) = await conversation(from: &iterator)
+    #expect(earlier?.entries.count == 63)
+    #expect(earlier?.hasEarlier == false)
   }
 }

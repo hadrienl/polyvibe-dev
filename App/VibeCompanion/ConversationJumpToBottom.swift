@@ -88,6 +88,9 @@ final class ConversationFollowing {
     var animated: Bool
   }
 
+  /// Whether the end is followed, read without being observed.
+  var isFollowing: Bool { follower.state.isFollowing }
+
   func read(_ geometry: ScrollGeometry) {
     let reading = ConversationScrollFollower.Reading(
       contentHeight: geometry.contentSize.height, topInset: geometry.contentInsets.top,
@@ -159,5 +162,33 @@ final class ConversationFollowing {
   private func publish() {
     let state = follower.state.jumpToBottom
     if state != jumpToBottom { jumpToBottom = state }
+  }
+}
+
+/// Where the first entry of the conversation was, and where the reader is (#936): what keeps them
+/// in place when earlier entries come in above. Read only when they come, never observed.
+@MainActor
+final class ConversationTopKeeper {
+  /// The coordinate space of the conversation's content.
+  static let space = "conversation.content"
+
+  var geometry: ScrollGeometry?
+  /// The first entry and its frame in the content, as last laid out.
+  var firstFrame: (id: String, frame: CGRect)?
+
+  /// Within a screen of the top of the content.
+  var isNearTop: Bool {
+    guard let geometry else { return false }
+    return geometry.contentOffset.y + geometry.contentInsets.top < geometry.containerSize.height
+  }
+
+  /// The anchor that puts the entry that was first back where it was on screen, `nil` when it
+  /// was not measured.
+  func anchor(of id: String) -> Double? {
+    guard let firstFrame, firstFrame.id == id, let geometry else { return nil }
+    return ConversationPrepend.anchor(
+      rowTop: firstFrame.frame.minY, rowHeight: firstFrame.frame.height,
+      visibleTop: geometry.contentOffset.y + geometry.contentInsets.top,
+      visibleHeight: geometry.containerSize.height)
   }
 }
