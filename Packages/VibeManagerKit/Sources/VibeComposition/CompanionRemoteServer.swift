@@ -269,8 +269,9 @@ final class CompanionRemoteServer {
     case .welcome, .sessions, .conversation, .searchResults, .failure, .newSessionOffer, .created,
       .folderListing, .folderNotCreated, .iconData, .webState, .attachmentData, .httpResponse,
       .folderIconData, .quotas, .sessionUsage, .replyPrepared, .replySent, .transferReceived,
-      .transferRefused, .transferredSent, .attachmentImage, .prepareReply:
-      // A picture of an attachment, a reply's passage: the feed's to answer.
+      .transferRefused, .transferredSent, .attachmentImage, .prepareReply, .showEntries:
+      // A picture of an attachment, a reply's passage, a conversation's window: the feed's to
+      // answer.
       break
     }
   }
