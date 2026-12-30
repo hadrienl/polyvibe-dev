@@ -451,6 +451,9 @@ public final class AppModel {
   public private(set) var pendingRestart: PendingRestart?
   /// A restart that never reached a process.
   public private(set) var restartFailure: RestartFailure?
+  /// The conversations open in another program (#943) still to be told, when several sessions are
+  /// restarted at once: one dialog after the other.
+  private var waitingRestartFailures: [RestartFailure] = []
   /// Sessions whose conversation the agent gave up on within seconds of being handed it.
   ///
   /// Kept, and acted on at the *next* restart rather than announced when it happens. The news
@@ -2119,7 +2122,7 @@ public final class AppModel {
   }
 
   public func dismissRestartFailure() {
-    restartFailure = nil
+    restartFailure = waitingRestartFailures.isEmpty ? nil : waitingRestartFailures.removeFirst()
   }
 
   @discardableResult
@@ -2153,6 +2156,7 @@ public final class AppModel {
     forgetAgentUpdate(id)
 
     if !inBatch { restartFailure = nil }
+    waitingRestartFailures.removeAll { $0.sessionID == id }
     var result = SessionBatchItemResult.done
     // The summary is written from the notes on disk: what was just typed has to be there first.
     // When it cannot be written, the summary takes what the editor holds rather than an older
@@ -2389,9 +2393,14 @@ public final class AppModel {
       else { return }
       resumeRefusals.remove(id)
       let name = sessions.first { $0.id == id }?.name ?? Self.unnamedSession
-      restartFailure = RestartFailure(
+      let failure = RestartFailure(
         sessionName: name, message: ConversationOpenElsewhere.message(sessionName: name),
         suggestion: ConversationOpenElsewhere.suggestion, sessionID: id)
+      if restartFailure == nil {
+        restartFailure = failure
+      } else {
+        waitingRestartFailures.append(failure)
+      }
     }
   }
 
@@ -2853,7 +2862,8 @@ public final class AppModel {
     }
   }
 
-  private func beginRestore(_ intent: SessionRestoreIntent) async {
+  /// Internal rather than private for the tests.
+  func beginRestore(_ intent: SessionRestoreIntent) async {
     guard let restoreSessions, !intent.isEmpty else { return }
     restoreReport = nil
     restoration = Restoration(
@@ -2883,6 +2893,9 @@ public final class AppModel {
   private func note(_ progress: SessionRestoreProgress) {
     switch progress {
     case .started(let id, let name, let index, let total):
+      // A conversation open in another program is told at launch too (#943), where that program
+      // may have started first. Long past the probation: no other end is taken for a refusal.
+      if !HostPlatform.isMac, resumeAttempts[id] == nil { resumeAttempts[id] = .distantPast }
       restoration = Restoration(
         total: total,
         completed: index - 1,
@@ -2905,6 +2918,10 @@ public final class AppModel {
   func finishRestore(with outcomes: [SessionRestoreOutcome]) async {
     restoration = nil
     restoreTask = nil
+    for outcome in outcomes
+    where !outcome.didRestart && resumeAttempts[outcome.sessionID] == .distantPast {
+      resumeAttempts[outcome.sessionID] = nil
+    }
     // The dialogs of the starts held back meanwhile come together.
     requestsDidChange()
     for session in sessions where activity(for: session.id)?.requests.isEmpty == false {

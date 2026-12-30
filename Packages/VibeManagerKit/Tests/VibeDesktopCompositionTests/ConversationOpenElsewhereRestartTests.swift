@@ -22,22 +22,27 @@ struct ConversationOpenElsewhereRestartTests {
     let folder: URL
     let agent: RefusingAgent
     let model: AppModel
-    let session: WorkSession
+    let sessions: [WorkSession]
+    var session: WorkSession { sessions[0] }
   }
 
-  private func workspace(saying text: String) async throws -> Workspace {
+  private func workspace(
+    saying text: String, names: [String] = ["Webhook"]
+  ) async throws -> Workspace {
     let folder = FileManager.default.temporaryDirectory
       .appendingPathComponent("VibeOpenElsewhere-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let session = WorkSession(
-      name: "Webhook",
-      agent: SessionAgentConfiguration(providerID: "codex", resumeIdentifier: "0199-kept"),
-      status: .closed, createdAt: Date(timeIntervalSince1970: 1_699_000_000),
-      updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
-      closedAt: Date(timeIntervalSince1970: 1_700_000_000),
-      repositories: [RepositoryContext(path: folder.path)])
+    let sessions = names.map { name in
+      WorkSession(
+        name: name,
+        agent: SessionAgentConfiguration(providerID: "codex", resumeIdentifier: "0199-kept"),
+        status: .closed, createdAt: Date(timeIntervalSince1970: 1_699_000_000),
+        updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        closedAt: Date(timeIntervalSince1970: 1_700_000_000),
+        repositories: [RepositoryContext(path: folder.path)])
+    }
     let agent = try RefusingAgent(saying: text, in: folder)
-    let store = OneSession(session)
+    let store = Store(sessions)
     let agents = OneAgent(agent: agent)
     let launcher = SessionLauncher(
       supervisor: PTYTerminalSupervisor(), repository: store, agents: agents,
@@ -51,7 +56,7 @@ struct ConversationOpenElsewhereRestartTests {
         releaseSaid: {}),
       platform: .desktop(DesktopHooks()))
     await model.reload()
-    return Workspace(folder: folder, agent: agent, model: model, session: session)
+    return Workspace(folder: folder, agent: agent, model: model, sessions: sessions)
   }
 
   private func wait(_ condition: () -> Bool) async throws {
@@ -84,8 +89,36 @@ struct ConversationOpenElsewhereRestartTests {
         await workspace.agent.resumed.identifiers == Array(repeating: "0199-kept", count: attempt))
       questions.answer(0, to: question)
       #expect(model.restartFailure == nil)
-      try await wait { model.sessions.first?.status == .closed }
+      try await wait { model.launcher?.isRunning(id) == false }
     }
+  }
+
+  @Test("Restarted together or resumed at launch, each session is told, one after the other")
+  func several() async throws {
+    let names = ["First", "Second"]
+    let workspace = try await workspace(saying: Self.refusal, names: names)
+    defer { try? FileManager.default.removeItem(at: workspace.folder) }
+    let model = workspace.model
+    let ids = workspace.sessions.map(\.id)
+
+    func told() async throws -> Set<String> {
+      var told: Set<String> = []
+      while told.count < names.count {
+        try await wait { model.restartFailure != nil }
+        told.insert(try #require(model.restartFailure).sessionName)
+        model.dismissRestartFailure()
+      }
+      #expect(model.restartFailure == nil)
+      #expect(model.resumeRefusals.isEmpty)
+      return told
+    }
+
+    for id in ids { #expect(await model.restartInBatch(id) == .done) }
+    #expect(try await told() == Set(names))
+
+    try await wait { ids.allSatisfy { model.launcher?.isRunning($0) == false } }
+    await model.beginRestore(SessionRestoreIntent(sessionIDs: ids))
+    #expect(try await told() == Set(names))
   }
 
   @Test("A conversation the agent no longer has is still remembered as refused, and not announced")
@@ -171,11 +204,14 @@ private struct OneAgent: AgentProviderResolving {
   }
 }
 
-private actor OneSession: SessionRepository {
-  private var stored: WorkSession
+private actor Store: SessionRepository {
+  private var stored: [WorkSession]
 
-  init(_ session: WorkSession) { stored = session }
-  func sessions() -> [WorkSession] { [stored] }
-  func session(id: SessionID) -> WorkSession? { stored.id == id ? stored : nil }
-  func save(_ session: WorkSession) { stored = session }
+  init(_ sessions: [WorkSession]) { stored = sessions }
+  func sessions() -> [WorkSession] { stored }
+  func session(id: SessionID) -> WorkSession? { stored.first { $0.id == id } }
+  func save(_ session: WorkSession) {
+    guard let place = stored.firstIndex(where: { $0.id == session.id }) else { return }
+    stored[place] = session
+  }
 }

@@ -422,9 +422,11 @@ public final class TerminalPaneModel {
     await session?.write(bytes)
   }
 
-  /// What the pane keeps of input a view sends to the process itself (#504).
-  package func noteInput(_ bytes: [UInt8]) {
-    hasReceivedInput = true
+  /// What the pane keeps of input a view sends to the process itself (#504). What the terminal
+  /// answers of itself is typed by nobody: an agent asks it questions as soon as it starts, before
+  /// it can refuse its conversation (#943).
+  package func noteInput(_ bytes: [UInt8], isReply: Bool = false) {
+    if !isReply { hasReceivedInput = true }
     onUserInput?(bytes)
   }
 
