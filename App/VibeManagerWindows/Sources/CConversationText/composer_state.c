@@ -250,11 +250,19 @@ static void settle(GdkFrameClock *clock, GtkWidget *text) {
   GtkAdjustment *place = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(text));
   if (!place || !gtk_widget_get_mapped(text) || gtk_widget_get_height(text) <= 0) return;
   if (gtk_text_buffer_get_char_count(buffer) == 0) return;
+  // What depends on its width is set before the drawing too: told once the application is idle, it
+  // was drawn for the width before for as long.
+  int width = gtk_widget_get_width(text);
+  gboolean widened = width != GPOINTER_TO_INT(g_object_get_data(G_OBJECT(text), "polyvibe-width"));
+  if (widened) {
+    g_object_set_data(G_OBJECT(text), "polyvibe-width", GINT_TO_POINTER(width));
+    g_signal_emit_by_name(text, POLYVIBE_TEXT_WIDENS);
+  }
   GtkTextIter first;
   int top = 0, height = 0;
   gtk_text_buffer_get_start_iter(buffer, &first);
   gtk_text_view_get_line_yrange(view, &first, &top, &height);
-  if (height == 0) {
+  if (height == 0 || widened) {
     // Not for ever: each try asks for a frame.
     int tries = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(text), "polyvibe-settles"));
     if (tries >= 8) return;
@@ -290,6 +298,9 @@ static void settle_unrealized(GtkWidget *text, gpointer data) {
 
 void polyvibe_text_settles(void *widget) {
   if (!GTK_IS_TEXT_VIEW(widget)) return;
+  if (!g_signal_lookup(POLYVIBE_TEXT_WIDENS, GTK_TYPE_TEXT_VIEW))
+    g_signal_new(POLYVIBE_TEXT_WIDENS, GTK_TYPE_TEXT_VIEW, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+                 G_TYPE_NONE, 0);
   g_signal_connect(widget, "realize", G_CALLBACK(settle_realized), NULL);
   g_signal_connect(widget, "unrealize", G_CALLBACK(settle_unrealized), NULL);
   if (gtk_widget_get_realized(widget)) settle_realized(widget, NULL);

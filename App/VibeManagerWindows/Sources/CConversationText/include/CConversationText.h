@@ -148,6 +148,8 @@ void polyvibe_editor_follow(void *widget, PolyvibeEditorHeight told, void *conte
 /// Once a text in its scrolled window: the room it scrolls in is always the one it has. GTK leaves it
 /// as it was when the text changes size while it is scrolling.
 void polyvibe_text_keeps_page(void *widget);
+/// The signal of a text that settles: it has another width, and is not drawn yet.
+#define POLYVIBE_TEXT_WIDENS "polyvibe-widens"
 /// A text shorter than its page, never scrolled, is whole from its first frame on.
 void polyvibe_text_settles(void *widget);
 /// The scrolled window a field is in: it goes up and down only, and Tab does not stop at it.
