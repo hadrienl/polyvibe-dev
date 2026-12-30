@@ -113,7 +113,8 @@
       // The day too, for another day's.
       let day: Date.FormatStyle.DateStyle =
         Calendar.current.isDateInToday(date) ? .omitted : .abbreviated
-      return "\(who) · \(date.formatted(date: day, time: .shortened))"
+      let style = Date.FormatStyle(date: day, time: .shortened, locale: ConversationDates.locale)
+      return "\(who) · \(date.formatted(style))"
     }
 
     /// What happened, on one line: for a bookmark or a message, the start of its message.
