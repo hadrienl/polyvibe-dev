@@ -94,7 +94,7 @@ while ($clock.Elapsed.TotalMinutes -lt 9 -and $launch -lt 4) {
     Set-Content "$t\end.cdb" @(".logopen $Output\stack-$launch.txt", 'sxd *', 'sxe -c ".echo ACCESS; .lastevent; lm vm Microsoft_UI_Xaml; r; k 120; gn" av', 'sxe -c ".echo FASTFAIL; .lastevent; k 120; gn" sbo', 'sxe -c ".echo ILLEGAL; .lastevent; k 120; gn" ii', 'bp ntdll!RtlExitUserProcess ".echo EXIT; k 60; gc"', 'g')
     $d = Start-Process $cdb -PassThru -NoNewWindow -RedirectStandardOutput "$Output\cdb-$launch.txt" -ArgumentList '-p', $app.Id, '-y', $sym, '-cf', "$t\end.cdb"; Start-Sleep 20
   }
-  foreach  $panel = [IntPtr]::Zero; $seen = @{}
+  $panel = [IntPtr]::Zero; $seen = @{}
   foreach ($round in 1..14) {
     [void][G]::SetForegroundWindow($aside); foreach ($i in 1..30) { Start-Sleep -Milliseconds 100; $panel = [G]::Panel($app.Id); if ($panel -ne [IntPtr]::Zero) { break } }
     if ($app.HasExited) { "launch $launch round $round ended when the application went behind"; break }
@@ -103,16 +103,16 @@ while ($clock.Elapsed.TotalMinutes -lt 9 -and $launch -lt 4) {
       $seen["$panel"] = 1; Start-Sleep -Milliseconds 700
       if ($launch -eq 1 -and $round -eq 1) { $b = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$Output\panel.png"); $g.Dispose(); $b.Dispose() }
       $r = New-Object G+R; [void][G]::GetWindowRect($panel, [ref]$r)
-      $how = ('button', 'message', 'command')[$round % 3]
-      if ($how -eq 'button') { [G]::Click($r.Rr - 28, $r.T + 14) } elseif ($how -eq 'message') { [void][G]::PostMessageW($panel, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } else { [void][G]::PostMessageW($panel, 0x112, [IntPtr]0xF060, [IntPtr]::Zero) }
-      Start-Sleep -Milliseconds 900; "launch $launch round $round closed by $how`: still a window $([G]::IsWindow($panel)), visible $([G]::IsWindowVisible($panel)), application ended $($app.HasExited)"
+      $by = ('button', 'message', 'command')[$round % 3]
+      if ($by -eq 'button') { [G]::Click($r.Rr - 28, $r.T + 14) } elseif ($by -eq 'message') { [void][G]::PostMessageW($panel, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } else { [void][G]::PostMessageW($panel, 0x112, [IntPtr]0xF060, [IntPtr]::Zero) }
+      Start-Sleep -Milliseconds 900; "launch $launch round $round closed by $by`: still a window $([G]::IsWindow($panel)), visible $([G]::IsWindowVisible($panel)), application ended $($app.HasExited)"
     }
     if ($app.HasExited) { "launch $launch round $round ended when the panel was closed"; break }
     Theme ($round % 2); Start-Sleep -Milliseconds 900; if ($app.HasExited) { "launch $launch round $round ended when the theme changed"; break }
     [void][G]::SetForegroundWindow($main); Start-Sleep -Milliseconds 900; if ($app.HasExited) { "launch $launch round $round ended when the application came back"; break }
   }
   "launch $launch panels seen $($seen.Count)"
-leep 6; "launch $launch rounds $round ended $($app.HasExited) code $(if ($app.HasExited) { '{0:x}' -f $app.ExitCode }) at $([int]$clock.Elapsed.TotalSeconds) s"
+  Start-Sleep 6; "launch $launch rounds $round ended $($app.HasExited) code $(if ($app.HasExited) { '{0:x}' -f $app.ExitCode }) at $([int]$clock.Elapsed.TotalSeconds) s"
   if ($d) { Stop-Process -Id $d.Id -Force -ErrorAction SilentlyContinue }; Get-Process Polyvibe* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 2
 }
 "dumps: $(Get-ChildItem $dumps | ForEach-Object { "$($_.Name) $([int]($_.Length / 1MB)) MB" })"
