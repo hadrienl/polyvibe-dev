@@ -41,7 +41,8 @@ struct ConversationPicturesTests {
       Issue.record("The image is not shown")
       return
     }
-    #expect([picture.width, picture.height] == [200, 100])
+    #expect(picture.width == 200)
+    #expect(picture.height == 100)
     let copy = try #require(picture.file)
     #expect(FileManager.default.fileExists(atPath: copy.path))
     pictures.keep([])
