@@ -41,6 +41,8 @@
       var narrowWeb: Layout?
       var narrowSession: Layout?
       var wide: Layout?
+      /// What the window's button of the web view says (#918), as the panel closes and opens.
+      var button: [String] = []
       var questions: [String] = []
       var captures: [String] = []
       var pictureBytes = 0
@@ -131,15 +133,28 @@
       await until("the sign-in window closes") { browser.allTabs.count == before }
       content.tabsAfterSignIn = browser.allTabs.count
 
+      // Side by side whatever the screen's size: in turn, the button swaps and closes nothing.
+      if desktop.arrangement != .beside {
+        content.waiting = "wide"
+        write()
+        await until("there is room for both") { desktop.arrangement == .beside }
+        content.waiting = nil
+        write()
+      }
+
       // The panel closed, then opened again: the page is back in it.
       // Its tab is brought to the front: a window that closes leaves it to the tab after.
       browser.activate(sign.id)
       model.toggleWebView()
       await until("the panel closes") { !desktop.content.isShown }
       try? await Task.sleep(for: .seconds(1))
+      content.button.append(WebViewButton.titleForProof)
       model.toggleWebView()
       await until("the page is back with the panel") { sign.page?.isOnScreen == true }
       content.pageBack = sign.page?.isOnScreen == true
+      content.button.append(WebViewButton.titleForProof)
+
+      await agentOpens(desktop, in: first.id, back: sign)
 
       await narrowThenWide(panel, tab: sign)
 
@@ -168,6 +183,22 @@
       content.otherProjectCookie = await text(elsewhere, "document.cookie")
       // Cookies are written to the disk a little after they are set.
       try? await Task.sleep(for: .seconds(2))
+    }
+
+    /// A page an agent opens brings the closed panel back, and the window's button says so (#918).
+    private func agentOpens(
+      _ desktop: DesktopWebPanel, in id: SessionID, back tab: BrowserTabModel
+    ) async {
+      let model = desktop.model
+      model.toggleWebView()
+      await until("the panel closes again") { !desktop.content.isShown }
+      let opened = desktop.workspace.open(page("two"), in: id, openedBy: .agent)
+      await until("the agent's page opens the panel") { desktop.content.isShown }
+      try? await Task.sleep(for: .seconds(1))
+      content.button.append(WebViewButton.titleForProof)
+      desktop.workspace.close(opened.id, in: id)
+      desktop.workspace.browser(for: id).activate(tab.id)
+      await until("the page is in front again") { tab.page?.isOnScreen == true }
     }
 
     /// The window made too narrow for both, then wide again, by the script that waits for it: the

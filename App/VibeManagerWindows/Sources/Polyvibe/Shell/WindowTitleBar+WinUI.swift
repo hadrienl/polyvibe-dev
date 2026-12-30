@@ -163,32 +163,34 @@
     var openSettings: @MainActor () -> Void
   }
 
-  /// The main window's title bar: the sidebar's button, the menus, Open Quickly and the settings,
-  /// on one row with the window's own buttons.
+  /// The main window's title bar: the sidebar's button, the menus, Open Quickly, the web view's
+  /// button (#918) and the settings, on one row with the window's own buttons.
   struct ShellTitleBar: WinUIElementRepresentable {
     @MainActor
     final class Coordinator {
       let sidebar = WinUI.Button()
       let search = WinUI.Button()
       let settings = WinUI.Button()
+      let web = WinUI.Button()
+      var webView: WebViewButton?
       let searchWords = WinUI.TextBlock()
       let searchKeys = WinUI.TextBlock()
       var glyphs: [WinUI.TextBlock] = []
     }
 
     /// Below it, Open Quickly is its icon alone.
-    private static let wideEnough = 900.0
+    private static let wideEnough = 944.0
     private static let searchWidth = 260.0
 
     let parts: TitleBarParts
-    let menus: ShellMenus
+    let shell: Shell
     let latest: Latest<ShellTitleBarContent>
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeWinUIElement(context: Context) -> WinUI.Grid {
       let coordinator = context.coordinator
-      let menu = ShellMenuBar.make(menus: menus)
+      let menu = ShellMenuBar.make(menus: shell.menus)
       menu.verticalAlignment = .center
 
       icon(.sidebar, in: coordinator.sidebar, coordinator) { [latest] in
@@ -202,9 +204,15 @@
       name(coordinator.settings, SettingsForm.windowTitle.string)
 
       fillSearch(coordinator)
-      parts.arrange(
-        leading: [coordinator.sidebar, menu],
-        trailing: [coordinator.search, coordinator.settings])
+      var trailing: [WinUI.FrameworkElement] = [coordinator.search, coordinator.settings]
+      if shell.web != nil {
+        let model = shell.environment.appModel
+        icon(.web, in: coordinator.web, coordinator) { model.toggleWebView() }
+        coordinator.web.margin = WinUI.Thickness(left: 4, top: 0, right: 0, bottom: 0)
+        coordinator.webView = WebViewButton(coordinator.web, shell: shell)
+        trailing.insert(coordinator.web, at: 1)
+      }
+      parts.arrange(leading: [coordinator.sidebar, menu], trailing: trailing)
       parts.root.sizeChanged.addHandler { [coordinator] _, args in
         MainActor.assumeIsolated {
           guard let args else { return }
@@ -282,7 +290,9 @@
       let isDark = context.environment.colorScheme == .dark
       name(
         coordinator.sidebar, DesktopMenus.sidebarTitle(isShown: latest.value.isSidebarShown))
-      for button in [coordinator.sidebar, coordinator.settings] { NativeLook.makeSubtle(button) }
+      for button in [coordinator.sidebar, coordinator.web, coordinator.settings] {
+        NativeLook.makeSubtle(button)
+      }
       let text = WinUI.SolidColorBrush(NativeLook.textColor(isDark: isDark))
       let faded = WinUI.SolidColorBrush(NativePalette.color(.secondary, isDark: isDark))
       for glyph in coordinator.glyphs { glyph.foreground = text }

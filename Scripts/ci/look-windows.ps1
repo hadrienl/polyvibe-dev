@@ -167,17 +167,53 @@ function Save-Window([string] $Name, [string] $Title) {
   "OK: $Name"
 }
 
+# The application in another language. Those of a runner cannot be changed: its English is replaced.
+function Copy-Translated([string] $Language) {
+  $folder = Join-Path $work "Polyvibe-$Language"
+  $copy = Join-Path $folder (Split-Path -Leaf $Executable)
+  if (Test-Path $copy) { return $copy }
+  Copy-Item -Recurse (Split-Path $Executable) $folder
+  Get-ChildItem $folder -Filter "Vibe*.$Language.json" | ForEach-Object {
+    Copy-Item -Force $_.FullName ($_.FullName -replace "\.$Language\.json$", '.en.json')
+  }
+  $copy
+}
+# The title bar in a language whose menus are long, at a width where they have little room: the web
+# view's button (#918) keeps its place before the settings' and the window's own buttons.
+function Save-LongLanguage([string] $Language, [int] $Width) {
+  $script:reportPath = Join-Path $work "report-narrow-$Language.json"
+  $env:VIBE_DATA_DIRECTORY = Join-Path $work 'light-6'
+  $env:POLYVIBE_CREATION_REPORT = $reportPath
+  $script:process = Start-Process (Copy-Translated $Language) -PassThru -RedirectStandardOutput (Join-Path $Output 'app.log') -RedirectStandardError (Join-Path $Output 'app.err.log')
+  $null = $process.Handle
+  Expect "the sessions are shown, $Language" { param($r) $r.sessions -eq 6 } 240
+  Ask 'select Session 5'
+  Expect "the web view's button, $Language" { param($r) $r.webButton -and $r.webButton -notlike '*Web View*' }
+  Ask "size ${Width}x640"
+  try { Expect "the window is $Width wide, $Language" { param($r) $r.windowWidth -eq $Width } 20 } catch {
+    if ($process.HasExited) { throw }
+    $script:problems += "$_"
+    $script:problems[-1]
+  }
+  Save-Window "narrow-$Language"
+  $r = Get-Content $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  $point = @($r.webButtonPoint)
+  $right = if ($point.Count -eq 2) { $point[0] - $r.windowPoint[0] + 20 } else { [double]::PositiveInfinity }
+  # The settings' button and its margins, 48 points, and the window's three, 46 each.
+  $said = "the web view's button ends at $right of $($r.windowWidth), $Language"
+  if ($right -gt $r.windowWidth - 48 - 138 + 1) {
+    $script:problems += "FAILED: pushed towards the window's buttons, $said"
+    $script:problems[-1]
+  } else { "OK: $said" }
+  Stop-Process -Id $process.Id -Force
+  $process.WaitForExit()
+}
+
 # The names of the sidebar's columns, whole: in the height asked for before anything was drawn, and as
 # drawn. The application is started at each scale, as a user has it: resized, it lays them out again.
 # 175 % is the most Windows gives a screen of 1920 by 1080.
 function Test-Columns {
-  $french = Join-Path $work 'Polyvibe-fr'
-  Copy-Item -Recurse (Split-Path $Executable) $french
-  # The languages of a runner cannot be changed: its English is replaced.
-  Get-ChildItem $french -Filter 'Vibe*.fr.json' | ForEach-Object {
-    Copy-Item -Force $_.FullName ($_.FullName -replace '\.fr\.json$', '.en.json')
-  }
-  $executables = [ordered]@{ en = $Executable; fr = (Join-Path $french (Split-Path -Leaf $Executable)) }
+  $executables = [ordered]@{ en = $Executable; fr = (Copy-Translated 'fr') }
   $expected = @{ en = 'In Progress'; fr = 'En cours' }
   $env:VIBE_DATA_DIRECTORY = Join-Path $work 'light-6'
   foreach ($step in 0..3) {
@@ -392,6 +428,11 @@ try {
       Assert-Stack $process "every window, $sessions sessions, $mode"
       Stop-Process -Id $process.Id -Force
       $process.WaitForExit()
+    }
+    if ($mode -eq 'light') {
+      Save-LongLanguage 'uk' 760
+      # The least width at which Open Quickly keeps its words (`ShellTitleBar.wideEnough`).
+      Save-LongLanguage 'fr' 944
     }
     Save-SessionScreens $mode
     Assert-Stack $process "the screens of a session, $mode"

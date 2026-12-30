@@ -54,7 +54,7 @@
             titleBarContent.value = Self.titleBarContent(shell) { [openWindow] in
               openWindow(id: "settings")
             }
-          ShellTitleBar(parts: titleBar, menus: shell.menus, latest: titleBarContent)
+          ShellTitleBar(parts: titleBar, shell: shell, latest: titleBarContent)
         #endif
         ShellColumns(shell.sidebarColumn) {
           VStack(spacing: 0) {

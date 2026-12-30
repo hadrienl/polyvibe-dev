@@ -119,6 +119,11 @@
           [
             "columns": columns,
             "bareBand": bareBand,
+            // The title bar's button of the web view (#918): what it says, where it is, and what is
+            // shown.
+            "webButton": WebViewButton.titleForProof,
+            "webButtonPoint": WebViewButton.pointForProof(in: screen.window),
+            "webShown": Shell.shared.web.map { String(describing: $0.arrangement.value) } ?? "",
             "webInTurn": Shell.shared.web?.arrangement.value == .inTurn(showsWeb: true),
             "stage": screen.showsQuickOpen.value ? "quickOpen" : name(of: screen.stage.value),
             "canCreate": model.newSessionModel?.canSubmit ?? false,
