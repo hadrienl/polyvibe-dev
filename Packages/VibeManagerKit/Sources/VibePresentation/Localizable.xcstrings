@@ -17576,7 +17576,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La conversation de « %@ » est ouverte dans un autre programme."
+            "value" : "La conversation de « %@ » est ouverte dans un autre programme."
           }
         },
         "hi" : {
@@ -17677,7 +17677,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quittez complètement ce programme, par exemple l’application ChatGPT, qui peut rester dans la zone de notification. Relancez ensuite la session : sa conversation est intacte."
+            "value" : "Quittez complètement ce programme, par exemple l’application ChatGPT, qui peut rester dans la zone de notification. Relancez ensuite la session : sa conversation est intacte."
           }
         },
         "hi" : {

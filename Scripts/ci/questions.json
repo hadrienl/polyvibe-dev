@@ -198,8 +198,8 @@
   },
   {
     "language": "fr-open-elsewhere",
-    "title": "La conversation de « Polyvibe » est ouverte dans un autre programme.",
-    "message": "Quittez complètement ce programme, par exemple l’application ChatGPT, qui peut rester dans la zone de notification. Relancez ensuite la session : sa conversation est intacte.",
+    "title": "La conversation de « Polyvibe » est ouverte dans un autre programme.",
+    "message": "Quittez complètement ce programme, par exemple l’application ChatGPT, qui peut rester dans la zone de notification. Relancez ensuite la session : sa conversation est intacte.",
     "answers": [
       "OK"
     ]
