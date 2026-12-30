@@ -135,6 +135,8 @@
       // Beside the session, or in the browser when no session is shown, as on the Mac.
       if model.isWebViewAvailable {
         model.openInWebView(url.absoluteString)
+        // In front of the session where the two are in turn, or the page would open out of sight.
+        model.showWebView()
       } else {
         ExternalOpening.open(url)
       }

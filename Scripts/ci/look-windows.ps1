@@ -431,8 +431,8 @@ try {
     }
     if ($mode -eq 'light') {
       Save-LongLanguage 'uk' 760
-      # The least width at which Open Quickly keeps its words (`ShellTitleBar.wideEnough`).
-      Save-LongLanguage 'fr' 944
+      # Little more than Open Quickly needs to keep its words beside French menus (`ShellTitleBar.fit`).
+      Save-LongLanguage 'fr' 960
     }
     Save-SessionScreens $mode
     Assert-Stack $process "the screens of a session, $mode"

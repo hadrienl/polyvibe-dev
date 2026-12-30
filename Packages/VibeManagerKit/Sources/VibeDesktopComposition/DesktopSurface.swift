@@ -163,6 +163,11 @@ enum GnomeStyle {
       headerbar button:hover, headerbar menubutton > button:hover { background: \(ink(7)); }
       headerbar button:active, headerbar menubutton > button:active,
       headerbar menubutton > button:checked { background: \(ink(16)); }
+      headerbar popover button {
+        background: \(ink(10)); min-width: 16px; min-height: 24px; padding: 5px 10px; margin: 0;
+      }
+      headerbar popover button:hover { background: \(ink(15)); }
+      headerbar popover button:active { background: \(ink(30)); }
       windowcontrols > button, windowcontrols > button:hover, windowcontrols > button:active {
         background: none; min-width: 24px; min-height: 24px; padding: 0 3px; margin: 11px 0;
       }

@@ -182,7 +182,7 @@
       var glyphs: [WinUI.TextBlock] = []
     }
 
-    /// Below it, Open Quickly is its icon alone.
+    /// Below it, Open Quickly is its icon alone; above it too, without the room for its words.
     private static let wideEnough = 944.0
     private static let searchWidth = 260.0
 
@@ -313,7 +313,7 @@
       let webShown: WinUI.Visibility = room >= web ? .visible : .collapsed
       if coordinator.web.visibility != webShown { coordinator.web.visibility = webShown }
 
-      let isWide = width >= wideEnough
+      let isWide = width >= wideEnough && room >= searchWidth + web
       let words: WinUI.Visibility = isWide ? .visible : .collapsed
       guard coordinator.searchWords.visibility != words else { return }
       coordinator.searchWords.visibility = words
