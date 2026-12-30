@@ -118,9 +118,16 @@
         SetWindowLongPtrW(
           handle, GWL_EXSTYLE, style | LONG_PTR(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW))
       }
+      // Hidden, not closed: it comes back with the next request. Whichever way it is asked to close
+      // (see `WindowPlacement.interceptClose`): closed for good, its next update ended the
+      // application.
+      WindowPlacement.holdClose(of: window) { [weak self] in
+        guard let self else { return false }
+        self.onClosed?()
+        return true
+      }
       window.appWindow.closing.addHandler { [weak self] _, args in
         MainActor.assumeIsolated {
-          // Hidden, not closed: it comes back with the next request.
           args?.cancel = true
           self?.onClosed?()
         }
@@ -167,6 +174,9 @@
       guard let handle = window.getHWND(), !IsWindowVisible(handle) else { return }
       place(handle)
       dress()
+      // Hidden by its close button, it was never told that the pointer had left it, and the button
+      // stayed red (as in `SettingsPresence.show`).
+      SendMessageW(handle, UINT(WM_NCMOUSELEAVE), 0, 0)
       try? window.appWindow.show(false)
       // HWND_TOPMOST, a cast in C that Swift does not import.
       SetWindowPos(
