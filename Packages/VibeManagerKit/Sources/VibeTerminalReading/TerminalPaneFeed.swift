@@ -493,8 +493,9 @@ public final class TerminalPaneFeed: TerminalViewSource {
     guard !isReplaying, !bytes.isEmpty, let session = pane.session else { return }
     // Typed by the user: nothing is typed over it meanwhile (#352). What the terminal answers the
     // program of itself is not the user's (#411).
-    if !isAnswer, !TerminalReply.isReply(bytes) { pane.noteKeyboardInput() }
-    pane.noteInput(bytes)
+    let isReply = isAnswer || TerminalReply.isReply(bytes)
+    if !isReply { pane.noteKeyboardInput() }
+    pane.noteInput(bytes, isReply: isReply)
     commands.yield(.write(bytes, session))
   }
 

@@ -616,6 +616,17 @@ struct TerminalPaneFeedTests {
     #expect(harness.pane.lastKeyboardInputAt != nil)
   }
 
+  @Test("What the terminal answers of itself is not input the process received (#943)")
+  func answersAreNotInput() async {
+    let harness = await Harness.make()
+    await harness.session.print("\u{1B}[6n")
+    await harness.waitUntil { await harness.session.cursorReports > 0 }
+    #expect(!harness.pane.hasReceivedInput)
+    harness.feed.screen.insert(text: "a")
+    await harness.waitUntil { harness.pane.hasReceivedInput }
+    #expect(harness.pane.hasReceivedInput)
+  }
+
   @Test("A panel's block sizes the process while it is shown, then gives its size back (#219)")
   func mirror() async {
     let harness = await Harness.make()

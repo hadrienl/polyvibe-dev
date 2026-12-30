@@ -179,5 +179,29 @@
       "全部停止並安裝",
       "稍後"
     ]
+  },
+  {
+    "language": "de-open-elsewhere",
+    "title": "Die Unterhaltung von „Polyvibe“ ist in einem anderen Programm geöffnet.",
+    "message": "Beenden Sie dieses Programm vollständig, zum Beispiel die ChatGPT-App, die im Infobereich weiterlaufen kann. Starten Sie dann die Sitzung neu: Ihre Unterhaltung ist unversehrt.",
+    "answers": [
+      "OK"
+    ]
+  },
+  {
+    "language": "en-open-elsewhere",
+    "title": "The conversation of “Polyvibe” is open in another program.",
+    "message": "Quit that program completely, for example the ChatGPT app, which can stay in the notification area. Then restart the session: its conversation is intact.",
+    "answers": [
+      "OK"
+    ]
+  },
+  {
+    "language": "fr-open-elsewhere",
+    "title": "La conversation de « Polyvibe » est ouverte dans un autre programme.",
+    "message": "Quittez complètement ce programme, par exemple l’application ChatGPT, qui peut rester dans la zone de notification. Relancez ensuite la session : sa conversation est intacte.",
+    "answers": [
+      "OK"
+    ]
   }
 ]

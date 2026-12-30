@@ -299,16 +299,17 @@
         #expect(duration > 0.8)
       }
       func heard(_ text: String, _ language: SpeechLanguage) async throws -> String {
-        let wave = try await piper.synthesize(text, language: language)
+        let wave = try await piper.synthesize(text, language: language, varies: false)
         let heard = try await WhisperTests.transcriber().transcribe(
           wave.resampledForWhisper, with: WhisperTests.variant, language: language.code, prompt: "")
         print("SPEECH piper \(language) understood: \(heard)")
         return heard
       }
+      // Said the same way each time: as it usually speaks, Piper never says a sentence twice alike,
+      // and Whisper misheard some of its readings.
       WhisperTests.expectEnglish(
         try await heard("Ask not what your country can do for you.", .english))
-      // Everyday words: Piper never says a sentence twice the same way, and Whisper lost the rare
-      // ones of a fable in some of its readings.
+      // Everyday words: Whisper lost the rare ones of a fable.
       WhisperTests.expectFrench(
         try await heard(
           "Bonjour, demain matin nous irons au marché acheter du pain et des pommes.", .french),
