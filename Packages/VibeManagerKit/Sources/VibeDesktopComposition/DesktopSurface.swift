@@ -161,6 +161,7 @@ enum GnomeStyle {
         background: \(ink(7)); font-weight: normal; min-width: 260px; min-height: 32px;
         padding: 0 12px;
       }
+      headerbar button.polyvibe-requests { padding: 0 10px; }
       headerbar button.polyvibe-quick-open:hover { background: \(ink(10)); }
       headerbar button.polyvibe-quick-open:active { background: \(ink(16)); }
       headerbar button:hover, headerbar menubutton > button:hover { background: \(ink(7)); }

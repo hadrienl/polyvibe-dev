@@ -41,6 +41,7 @@
           gtk_box_append(row.cast(GtkBox.self), part)
         }
         gtk_button_set_child(widget.cast(GtkButton.self), row)
+        gtk_widget_add_css_class(widget, "polyvibe-requests")
         gtk_widget_set_visible(widget, 0)
         GtkSignals.onVoid(UnsafeMutableRawPointer(widget), "clicked") { [weak model] in
           model?.focusRequestPalette()
@@ -77,6 +78,9 @@
           gtk_label_set_text(OpaquePointer(words), state.title)
           gtk_widget_set_tooltip_text(widget, state.title)
           NativeAccessibility.setLabel(state.title, of: widget)
+        } else {
+          // The key is let go elsewhere.
+          isPressed = false
         }
         gtk_widget_set_visible(widget, state.isShown ? 1 : 0)
       }
@@ -92,8 +96,9 @@
       private let words = WinUI.TextBlock()
       private var current: RequestsButtonState?
       private var isCompact = false
+      private var isPressed = false
       /// Called when its words changed: the title bar shares its room again.
-      var resized: @MainActor () -> Void = {}
+      var resized: (@MainActor () -> Void)?
 
       init(_ native: WinUI.Button, model: AppModel) {
         self.native = native
@@ -109,8 +114,18 @@
         native.padding = WinUI.Thickness(left: 10, top: 0, right: 10, bottom: 0)
         native.verticalAlignment = .center
         native.visibility = .collapsed
-        native.click.addHandler { [weak model] _, _ in
-          MainActor.assumeIsolated { Self.onceKeysAreUp { model?.focusRequestPalette() } }
+        native.click.addHandler { [weak self, weak model] _, _ in
+          MainActor.assumeIsolated {
+            // A key held presses it again and again.
+            guard let self, !self.isPressed else { return }
+            self.isPressed = true
+            Self.onceKeysAreUp { [weak self] in
+              guard let self else { return }
+              self.isPressed = false
+              // Answered elsewhere meanwhile, the keyboard would go to another request.
+              if self.isShown { model?.focusRequestPalette() }
+            }
+          }
         }
         watch(model)
       }
@@ -139,7 +154,7 @@
         }
         write()
         native.visibility = state.isShown ? .visible : .collapsed
-        resized()
+        resized?()
       }
 
       /// Its count alone, where its words would push the other buttons away.
