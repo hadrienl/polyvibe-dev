@@ -118,9 +118,16 @@
         SetWindowLongPtrW(
           handle, GWL_EXSTYLE, style | LONG_PTR(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW))
       }
+      // Hidden, not closed: it comes back with the next request. Whichever way it is asked to close
+      // (see `WindowPlacement.interceptClose`): closed for good, its next update ended the
+      // application.
+      WindowPlacement.holdClose(of: window) { [weak self] in
+        guard let self else { return false }
+        self.onClosed?()
+        return true
+      }
       window.appWindow.closing.addHandler { [weak self] _, args in
         MainActor.assumeIsolated {
-          // Hidden, not closed: it comes back with the next request.
           args?.cancel = true
           self?.onClosed?()
         }

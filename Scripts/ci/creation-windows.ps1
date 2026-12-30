@@ -21,6 +21,10 @@ public static extern System.IntPtr FindWindowW(string name, string title);
 [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
 public static extern System.IntPtr GetWindowLongPtr(System.IntPtr window, int index);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool IsWindow(System.IntPtr window);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool PostMessageW(System.IntPtr window, uint message, System.IntPtr wParam, System.IntPtr lParam);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetCursorPos(int x, int y);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool ClientToScreen(System.IntPtr window, int[] point);
@@ -358,6 +362,21 @@ try {
   # 20,000 characters, 50 or 500 sessions, the panel turned on once or five times. It depends on the
   # moment: not seen with two seconds between the two. Its cause is not known (#897).
   Assert-Stack $process 'drafts, sessions launched and requests, over 500 sessions' -Percent 30
+
+  # Closed, the panel is hidden and comes back with the next request, whichever way it is asked to:
+  # WM_CLOSE 0x10, as another program does, WM_SYSCOMMAND 0x112 with SC_CLOSE 0xF060, as its menu does.
+  foreach ($way in @(@('a message', 0x10, 0), @('its menu', 0x112, 0xF060))) {
+    Ask 'ask Background'
+    $null = Expect 'the panel shows a request' { param($r) $r.panel -and @($r.panelAnswer).Count -eq 2 }
+    [PolyvibeCreation.Native]::PostMessageW($panel, $way[1], [IntPtr] $way[2], [IntPtr]::Zero) | Out-Null
+    $null = Expect "closed by $($way[0]), it leaves the screen" { param($r) -not $r.panel }
+    if (-not [PolyvibeCreation.Native]::IsWindow($panel)) { Stop-Proof "closed by $($way[0]), its window is gone" }
+    Ask 'allow first'
+    $null = Expect 'the request is answered, the panel closed' { param($r) @($r.cards).Count -eq 0 }
+  }
+  Ask 'ask Background'
+  $null = Expect 'the panel comes back with the next request' {
+    param($r) $r.panel -and @($r.panelAnswer).Count -eq 2 }
 } finally {
   [PolyvibeCreation.Native]::SystemParametersInfoW(0x1043, 0, [IntPtr] $animated, 0) | Out-Null
   foreach ($started in @($other, $process)) {
