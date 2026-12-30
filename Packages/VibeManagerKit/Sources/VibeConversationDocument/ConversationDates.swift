@@ -4,12 +4,12 @@ import Foundation
 /// `MessageTime` and `DaySeparator` (#458).
 public enum ConversationDates {
   /// Outside Apple's platforms, Foundation's current locale is English whatever the system's is:
-  /// the dates are written in the language of the texts around them.
+  /// the dates are written in the language of the texts around them, as the user's region does.
   public static var locale: Locale {
     #if canImport(Darwin)
       .current
     #else
-      Locale(identifier: PortableLocalization.systemLanguage)
+      PortableLocalization.systemLocale
     #endif
   }
 

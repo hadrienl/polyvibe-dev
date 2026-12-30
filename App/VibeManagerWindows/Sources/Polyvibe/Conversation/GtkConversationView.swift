@@ -1240,7 +1240,10 @@
               pressed.button.command == code.command
             else { return }
             guard runs else { return copy(code.code) }
-            if code.canRun, let command = code.command { perform(.runCommand(command)) }
+            // Greyed when pressed, it stays so until the next press.
+            if pressed.button.canRun, code.canRun, let command = code.command {
+              perform(.runCommand(command))
+            }
             return
           }
           if let block = markedBlock(atX: x, y: y) {

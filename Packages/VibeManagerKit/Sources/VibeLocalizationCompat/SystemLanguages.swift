@@ -54,6 +54,16 @@
       return fallback
     }
 
+    /// The first of `preferred` that reads in `language`, one of `available`, and names a region:
+    /// `en-GB` for `en`. `language` itself when none does.
+    static func regional(
+      _ language: String, for preferred: [String], among available: Set<String>
+    ) -> String {
+      preferred.map(normalized).first {
+        $0.contains("-") && match($0, among: available) == language
+      } ?? language
+    }
+
     /// `fr-FR` for `fr_FR.UTF-8@euro`: a POSIX locale written as a language tag.
     static func normalized(_ name: String) -> String {
       let tag = name.prefix { $0 != "." && $0 != "@" }

@@ -164,6 +164,19 @@
   struct SystemLanguagesTests {
     static let available: Set<String> = ["en", "fr", "pt-BR", "zh-Hans", "zh-Hant", "de"]
 
+    @Test("Dates keep the region the system asks for the language in (#913)")
+    func region() {
+      func regional(_ language: String, _ preferred: [String]) -> String {
+        LanguageMatching.regional(language, for: preferred, among: Self.available)
+      }
+      #expect(regional("en", ["en_GB.UTF-8"]) == "en-GB")
+      #expect(regional("fr", ["fr", "fr_CA.UTF-8"]) == "fr-CA")
+      #expect(regional("fr", ["fr", "en_US.UTF-8"]) == "fr")
+      #expect(regional("zh-Hant", ["zh-CN", "zh-TW"]) == "zh-TW")
+      #expect(regional("en", ["el-GR"]) == "en")
+      #expect(regional("en", []) == "en")
+    }
+
     @Test("LANGUAGE comes first, then LC_ALL, LC_MESSAGES and LANG")
     func posixOrder() {
       #expect(SystemLanguages.posix(["LANG": "fr_FR.UTF-8"]) == ["fr_FR.UTF-8"])

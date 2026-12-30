@@ -38,6 +38,9 @@
     private let wayToEnd = WinUI.Button()
     private let wayToEndWords = WinUI.TextBlock()
     private let wayToEndGlyph = NativeLook.glyph(.down, size: 12)
+    /// Under the pointer. WinUI looks its resources up once: their colours follow the theme.
+    private let wayToEndFill = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+    private let wayToEndStroke = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
     /// The messages it says came meanwhile; `nil` while it is hidden.
     private(set) var unseen: Int?
 
@@ -413,6 +416,13 @@
       wayToEnd.click.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.driver?.goToEnd() }
       }
+      // WinUI's own, under the pointer, would let the lines read through.
+      if let resources = wayToEnd.resources {
+        for state in ["PointerOver", "Pressed"] {
+          _ = resources.insert("ButtonBackground\(state)", wayToEndFill)
+          _ = resources.insert("ButtonBorderBrush\(state)", wayToEndStroke)
+        }
+      }
       dressWayToEnd()
     }
 
@@ -424,12 +434,8 @@
       wayToEnd.borderThickness = WinUI.Thickness(left: 1, top: 1, right: 1, bottom: 1)
       wayToEndGlyph.foreground = elements.brush(theme.text)
       wayToEndWords.foreground = elements.brush(theme.text)
-      // WinUI's own, under the pointer, would let those lines through.
-      guard let resources = wayToEnd.resources else { return }
-      for state in ["PointerOver", "Pressed"] {
-        _ = resources.insert("ButtonBackground\(state)", elements.brush(theme.raised))
-        _ = resources.insert("ButtonBorderBrush\(state)", elements.brush(theme.accent))
-      }
+      wayToEndFill.color = NativeLook.color(theme.raised)
+      wayToEndStroke.color = NativeLook.color(theme.accent)
     }
 
     func showWayToEnd(_ unseen: Int?) {
