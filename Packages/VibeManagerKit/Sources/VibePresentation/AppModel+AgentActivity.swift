@@ -32,6 +32,7 @@ extension AppModel {
           self.activityDidChange(
             update.sessionID, from: previous.map(Self.withoutPendingReviews),
             to: Self.withoutPendingReviews(state), isReplayed: update.isReplayed)
+          self.forgetStartupGuess(of: previous, goneFrom: state)
           self.readStartupDialog(of: state, previous: previous)
         }
         self.conversations.activityChanged(
@@ -105,6 +106,18 @@ extension AppModel {
       self?.readStartupGuesses.remove(id)
       self?.requestsDidChange()
       self?.shownActivityChanged(id.sessionID)
+    }
+  }
+
+  /// The dialog of a start is no longer known to be on screen once its request is gone. At once, not
+  /// at the next reading of its screen: the silence of the hooks may bring the very same request in
+  /// between, whose card would show for a dialog just answered (#915).
+  func forgetStartupGuess(of previous: AgentActivityState?, goneFrom state: AgentActivityState) {
+    for request in previous?.requests ?? []
+    where readStartupGuesses.contains(request.id)
+      && !state.requests.contains(where: { $0.id == request.id })
+    {
+      readStartupGuesses.remove(request.id)
     }
   }
 
