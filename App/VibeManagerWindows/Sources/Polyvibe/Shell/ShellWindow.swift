@@ -52,30 +52,14 @@
           let _ = sidebarFrame.value.isShown
           let _ =
             titleBarContent.value = Self.titleBarContent(shell) { [openWindow] in
-              openWindow(id: "settings")
+              SettingsPresence.shared.open { openWindow(id: "settings") }
             }
           ShellTitleBar(parts: titleBar, shell: shell, latest: titleBarContent)
         #endif
         ShellColumns(shell.sidebarColumn) {
-          VStack(spacing: 0) {
-            SidebarView(shell: shell)
-            RequestPaletteView(requests: shell.creation.requests, palette: shell.creation.palette)
-          }
+          sidebar
         } detail: {
-          VStack(spacing: 0) {
-            SessionStageView(sections: shell.stages)
-            CreationStage(shell.creation) {
-              ShellDetail(
-                model: shell.environment.appModel, welcome: shell.welcome,
-                session: shell.selectedSession,
-                composer: shell.composer,
-                conversation: shell.conversation,
-                requests: shell.creation, themes: shell.themePair, inspector: shell.inspector,
-                terminals: shell.terminals,
-                web: shell.web)
-            }
-          }
-          .surface(.content)
+          detail
         }
       }
       .inspect(.onCreate) { content in
@@ -99,12 +83,38 @@
       .onAppear {
         let openWindow = openWindow
         let openSettings: @MainActor () -> Void = {
-          shell.environment.diagnostics.step("ui.settingsOpened") { openWindow(id: "settings") }
+          shell.environment.diagnostics.step("ui.settingsOpened") {
+            SettingsPresence.shared.open { openWindow(id: "settings") }
+          }
         }
         shell.openSettings = openSettings
         shell.creation.screen.openSettings = openSettings
         shell.start()
       }
+    }
+
+    private var sidebar: some View {
+      VStack(spacing: 0) {
+        SidebarView(shell: shell)
+        RequestPaletteView(requests: shell.creation.requests, palette: shell.creation.palette)
+      }
+    }
+
+    private var detail: some View {
+      VStack(spacing: 0) {
+        SessionStageView(sections: shell.stages)
+        CreationStage(shell.creation) {
+          ShellDetail(
+            model: shell.environment.appModel, welcome: shell.welcome,
+            session: shell.selectedSession,
+            composer: shell.composer,
+            conversation: shell.conversation,
+            requests: shell.creation, themes: shell.themePair, inspector: shell.inspector,
+            terminals: shell.terminals,
+            web: shell.web)
+        }
+      }
+      .surface(.content)
     }
   }
 
