@@ -48,10 +48,19 @@
       #else
         let wrapped = -1
       #endif
+      #if os(Windows)
+        // What the pointer is over for WinUI: a script clicks once it is where it was sent.
+        let isOverRun = (native.runButton as? WinUI.Button)?.isPointerOver ?? false
+        let isOverWayToEnd = (native.wayToEndButton as? WinUI.Button)?.isPointerOver ?? false
+      #else
+        let (isOverRun, isOverWayToEnd) = (false, false)
+      #endif
       // Apart from the others: the compiler takes its time over a long literal.
       let passages: [String: Any] = [
         "pictures": native.drawnPictures,
         "wrappedCells": wrapped,
+        "runHovered": isOverRun,
+        "wayToEndHovered": isOverWayToEnd,
         "passagePoint": middle(native.passagePoint),
         "marked": screen.reader.shown.last { $0.mark != nil }?.marked.sorted() ?? [],
       ]
