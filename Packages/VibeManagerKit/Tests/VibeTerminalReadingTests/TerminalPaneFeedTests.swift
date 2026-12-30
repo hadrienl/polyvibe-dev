@@ -705,6 +705,42 @@ struct TerminalPaneFeedTests {
     #expect(folders == ["/tmp/project"])
   }
 
+  @Test(
+    "Made taller, then drawn again from the top by a Windows console, its history is kept (#915)",
+    arguments: [40, 60])
+  func tallerConsole(columns: Int) async {
+    let harness = await Harness.make(consoleErasesScreen: true)
+    let feed = harness.feed
+    feed.resize(columns: 40, rows: 4)
+    let written = (1...9).map { "line \($0)" }
+    await harness.session.print(written.joined(separator: "\r\n") + "\r\n$")
+    await harness.waitUntil { harness.text.hasSuffix("$") }
+    feed.resize(columns: columns, rows: 10)
+    #expect(harness.text == "line 7\nline 8\nline 9\n$")
+    #expect(feed.screen.terminal.buffer.y == 3)
+    #expect(feed.screen.terminal.buffer.x == 1)
+    // The console's own screen: what it held, then the rows it gained.
+    await harness.session.print(
+      "\u{1B}[Hline 7\u{1B}[K\r\nline 8\u{1B}[K\r\nline 9\u{1B}[K\r\n$\u{1B}[K"
+        + String(repeating: "\r\n\u{1B}[K", count: 6) + "\u{1B}[4;2Hdone")
+    await harness.waitUntil { harness.text.contains("done") }
+    let kept = String(decoding: feed.screen.terminal.getBufferAsData() as Data, as: UTF8.self)
+      .split(separator: "\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+    #expect(kept == written + ["$done"])
+  }
+
+  @Test("A Windows console made taller while its history is read shows the same lines (#915)")
+  func tallerConsoleScrolledUp() {
+    let screen = TerminalScreen(columns: 40, rows: 4, scrollback: 100)
+    screen.feed(Array((1...20).map { "line \($0)" }.joined(separator: "\r\n").utf8)[...])
+    screen.scroll(lines: -10)
+    let shown = screen.terminal.buffer.yDisp
+    screen.resize(columns: 40, rows: 8, growsFromBottom: true)
+    #expect(shown == 6)
+    #expect(screen.terminal.buffer.yDisp == shown)
+  }
+
   // The Mac's sequence is left as it was (#504).
   #if !os(macOS)
     @Test(

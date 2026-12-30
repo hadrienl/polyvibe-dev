@@ -2587,6 +2587,12 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   screen: a shell's prompt drawn for 64 columns reached a screen of 74, and the next one erased the
   output above it. What is past that turn, or reaches the application after the size has changed, can
   still land wrong.
+- **Under Windows, a terminal grows from its bottom (#915):** made taller, SwiftTerm takes lines back
+  from the history to the top of the screen. A Windows console does not know them: it draws its own
+  screen again from the top, and erased them for good — each time the drawer grew, or gave its height
+  to a card and took it back. They go back to the history at once, the new rows blank under the
+  others. Not while a program holds the other screen (`vim`), whose history cannot be reached then,
+  nor for a line unfolded by a wider terminal, which takes as many back.
 - **Every agent has its feed from its launch,** shown or not: a program that asks its terminal
   where the cursor is waits for the answer, and nobody answered it before on Windows and Linux. The
   drawer's feeds last while its session is selected, as the Mac mounts one drawer.
