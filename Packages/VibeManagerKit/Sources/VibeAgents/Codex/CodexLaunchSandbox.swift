@@ -152,8 +152,7 @@ struct CodexHeldProfile {
           guard path[1] == ":workspace_roots", path.count < 3 || !Self.isInHome(path[2]) else {
             continue
           }
-          // Codex starts with no path relative to the folder there.
-          guard Self.isInHome(keys[1]) || Self.isAbsolute(keys[1]) else { return nil }
+          guard Self.holdsLimits(keys[1]) else { return nil }
           let here: [String] = ["filesystem", keys[1]] + Array(path.dropFirst(2))
           guard said.values[here] == nil || said.values[here] == "deny", !said.meets(here) else {
             return nil
@@ -180,6 +179,9 @@ struct CodexHeldProfile {
       if let own = said.values[keys] {
         held.set(keys, own)
       } else if said.meets(keys) {
+        return nil
+      } else if access == "deny", held.meets(keys) {
+        // Forbidden whole by the project, where the user's word was just said again in part.
         return nil
       } else if access == "true" {
         held.set(keys, "false")
@@ -254,14 +256,28 @@ struct CodexHeldProfile {
     }
   }
 
-  private static func isInHome(_ path: String) -> Bool {
-    path == "~" || path.hasPrefix("~/") || path.hasPrefix("~\\")
+  #if os(Windows)
+    static let isOnWindows = true
+  #else
+    static let isOnWindows = false
+  #endif
+
+  /// `~\` is the home folder under Windows only: elsewhere it begins an ordinary name.
+  static func isInHome(_ path: String, onWindows: Bool = isOnWindows) -> Bool {
+    path == "~" || path.hasPrefix("~/") || onWindows && path.hasPrefix("~\\")
   }
 
-  /// On any system: the drive of a Windows path, or its share, counts.
-  private static func isAbsolute(_ path: String) -> Bool {
-    path.hasPrefix("/") || path.hasPrefix("\\\\")
-      || path.first?.isLetter == true && [":/", ":\\"].contains(String(path.dropFirst().prefix(2)))
+  /// Whether Codex takes this folder as the base of what is forbidden in it: absolute on this
+  /// system or in the home folder, as 0.153 reads them already, and with nothing it would read as
+  /// a pattern. It refuses to start on another, or forbids something else.
+  static func holdsLimits(_ folder: String, onWindows: Bool = isOnWindows) -> Bool {
+    guard !folder.contains(where: { "[]*?{}".contains($0) }) else { return false }
+    if folder == "~" || folder.hasPrefix("~/") { return onWindows || !folder.contains("\\") }
+    guard onWindows else { return folder.hasPrefix("/") && !folder.contains("\\") }
+    let drive = folder.prefix(3)
+    return folder.hasPrefix("\\\\")
+      || drive.first.map { $0.isASCII && $0.isLetter } == true
+        && [":/", ":\\"].contains(String(drive.dropFirst()))
   }
 
   /// Whether a right to write stays in the workspace, without what Codex protects there, and the

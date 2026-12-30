@@ -2870,7 +2870,10 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   a sandbox set to read-only, as `--approve-for-me` has it. A permission profile of the user's keeps
   its name, and so what it forbids to read; what it writes past the workspace or in the folders
   Codex protects there (`.git`, `.codex`, `.agents`, `.aws`), and the network, are taken back by
-  naming it again with `-c permissions.<name>={…}`. No profile is made up: 0.179 refuses to resume a
+  naming it again with `-c permissions.<name>={…}`. What is forbidden in every folder of the
+  workspace follows a folder taken out of it; when it cannot — a relative folder, one whose name
+  Codex would read as a pattern, limits under the former name `:project_roots` — the profile is not
+  kept. No profile is made up: 0.179 refuses to resume a
   conversation whose profile it does not find. The name is kept rather than a copy: what the user
   changes in that profile during the session counts from the next `/new`, but for what was taken
   back. Without a profile it is Codex's `:workspace`, without what `[sandbox_workspace_write]` adds;

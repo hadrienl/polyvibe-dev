@@ -138,8 +138,8 @@ struct CodexLaunchSandboxTests {
         "{'filesystem'={'~/other'={'**/.env'=\"deny\"}},'workspace_roots'={'~/other'=false}}"
       ),
       (
-        "[permissions.dev.workspace_roots]\n\"/other\" = true\n[permissions.dev.filesystem.\":workspace_roots\"]\n\"~notes\" = \"deny\"\n\"~/mail\" = \"deny\"",
-        "{'filesystem'={'/other'={'~notes'=\"deny\"}},'workspace_roots'={'/other'=false}}"
+        "[permissions.dev.workspace_roots]\n\"~/other\" = true\n[permissions.dev.filesystem.\":workspace_roots\"]\n\"~notes\" = \"deny\"\n\"~/mail\" = \"deny\"",
+        "{'filesystem'={'~/other'={'~notes'=\"deny\"}},'workspace_roots'={'~/other'=false}}"
       ),
       (
         "[permissions.dev.workspace_roots]\n\"../other\" = true",
@@ -155,6 +155,31 @@ struct CodexLaunchSandboxTests {
         sandbox(user: [select + text])
           == CodexLaunchSandbox(options: ["permissions.dev=" + held, named]), "\(text)")
     }
+  }
+
+  @Test("What is forbidden follows a folder only where Codex reads it as that very folder")
+  func foldersHoldingLimits() {
+    for folder in ["~", "~/other", "~/a b"] {
+      for onWindows in [true, false] {
+        #expect(CodexHeldProfile.holdsLimits(folder, onWindows: onWindows), "\(folder)")
+      }
+    }
+    for folder in ["C:\\Work", "d:/Work", #"\\server\share"#, "~/a\\b"] {
+      #expect(CodexHeldProfile.holdsLimits(folder, onWindows: true), "\(folder)")
+      #expect(!CodexHeldProfile.holdsLimits(folder, onWindows: false), "\(folder)")
+    }
+    #expect(CodexHeldProfile.holdsLimits("/other", onWindows: false))
+    #expect(!CodexHeldProfile.holdsLimits("/other", onWindows: true))
+    for folder in [
+      "", "other", "../other", "~other", "~\\other", "C:", "C:other", "//server/share\\a",
+      "/app/[id]", "~/a*", "~/a?", "~/{a}", "C:\\[id]",
+    ] {
+      for onWindows in [true, false] {
+        #expect(!CodexHeldProfile.holdsLimits(folder, onWindows: onWindows), "\(folder)")
+      }
+    }
+    #expect(CodexHeldProfile.isInHome("~\\mail", onWindows: true))
+    #expect(!CodexHeldProfile.isInHome("~\\mail", onWindows: false))
   }
 
   @Test("Read-only, the user's profile keeps what it forbids to read")
@@ -185,6 +210,7 @@ struct CodexLaunchSandboxTests {
       "[permissions.dev]\nextends = \"dev\"", "[permissions.dev]\nnew_right = true",
       "[permissions.dev.filesystem]\n\"/a\" = \"execute\"",
       "[permissions.dev.workspace_roots]\n\"../other\" = true\n[permissions.dev.filesystem.\":workspace_roots\"]\n\".env\" = \"deny\"",
+      "[permissions.dev.workspace_roots]\n\"~/[id]\" = true\n[permissions.dev.filesystem.\":workspace_roots\"]\n\".env\" = \"deny\"",
       "[permissions.dev.workspace_roots]\n\"/other\" = true\n[permissions.dev.filesystem.\":project_roots\"]\n\".env\" = \"deny\"",
       "[permissions.dev.filesystem]\n\"/\\u0061\" = \"deny\"",
       "[permissions.dev.filesystem]\n\"/a&b\" = \"write\"", "list = [ # never closed",
@@ -221,6 +247,12 @@ struct CodexLaunchSandboxTests {
     ] {
       #expect(sandbox(user: [own], project: [text]) == lost, "\(text)")
     }
+    // Forbidden whole by the project, in part by the user in every folder of the workspace.
+    let roots =
+      select
+      + "[permissions.dev.workspace_roots]\n\"~/other\" = true\n[permissions.dev.filesystem.\":workspace_roots\"]\n\"**/.env\" = \"deny\""
+    let whole = "[permissions.dev.filesystem]\n\"~/other\" = \"deny\""
+    #expect(sandbox(user: [roots], project: [whole]) == lost)
     // The strongest file is the one followed, as Codex does.
     #expect(sandbox(user: [#"default_permissions = ":workspace""#, own]) == .workspace)
     #expect(sandbox(user: ["model = \"gpt-5.2\"", own]) == CodexLaunchSandbox(options: [named]))
