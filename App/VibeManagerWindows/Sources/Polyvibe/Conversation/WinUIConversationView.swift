@@ -500,7 +500,7 @@
           let place = try? image.transformToVisual(scrollViewer)
             .transformPoint(WindowsFoundation.Point(x: 0, y: 0))
         else { return false }
-        return place.y < 0
+        return Double(place.y) + scrollViewer.verticalOffset < offset
       }
       let first = staysAtEnd || !isOver ? nil : rows().first { $0.top >= offset }
       change()

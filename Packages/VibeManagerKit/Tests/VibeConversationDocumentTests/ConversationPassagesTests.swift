@@ -97,6 +97,9 @@ struct ConversationPassagesTests {
     #expect(passages(ofPrompt: "```\na\n  \nb\n```") == [0, 0, 1])
     // Code within a line is no fence.
     #expect(passages(ofPrompt: "```x```\n\nOne\n\nTwo") == [0, 1, 2])
+    // Code opened on the line of a list's marker.
+    let item = passages(ofPrompt: "- ```\n  a\n  ```\n\nOne\n\nTwo")
+    #expect(item.suffix(2) == [1, 2])
   }
 
   @Test("A tool has no passage: its bookmark is its own")

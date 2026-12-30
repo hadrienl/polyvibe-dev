@@ -94,7 +94,11 @@ public enum ConversationPassages {
 
   /// The fence of the code open after a line: closed by one as long, of the same sign, alone.
   private static func fence(after line: Substring, in open: Substring?) -> Substring? {
-    let words = line.drop(while: \.isWhitespace)
+    var words = line.drop(while: \.isWhitespace)
+    // Code may open an item of a list, on the line of its marker.
+    if open == nil, let marker = words.prefixMatch(of: /(?:[-*+]|[0-9]{1,9}[.)])\s+/) {
+      words = words[marker.range.upperBound...]
+    }
     guard let sign = words.first, sign == "`" || sign == "~" else { return open }
     let signs = words.prefix { $0 == sign }
     let rest = words.dropFirst(signs.count)
