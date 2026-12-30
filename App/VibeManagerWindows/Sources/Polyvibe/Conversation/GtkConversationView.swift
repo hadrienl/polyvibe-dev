@@ -1594,7 +1594,7 @@
 
     /// A selection, with the whole of the rows drawn as cells it touches: they are shown selected
     /// whole, whatever part of their hidden words the pointer took.
-    private func wholeRows(_ range: Range<Int>) -> Range<Int> {
+    private func wholeRows(_ range: Swift.Range<Int>) -> Swift.Range<Int> {
       var (lower, upper) = (range.lowerBound, range.upperBound)
       var start = 0
       for (index, length) in lengths.enumerated() {

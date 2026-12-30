@@ -91,7 +91,12 @@ struct ConversationPassagesTests {
   func typed() {
     #expect(passages(ofPrompt: "- a\n- b\n- c") == [0, 0, 0])
     #expect(passages(ofPrompt: "One\n\n- a\n- b\n\nTwo") == [0, 1, 1, 2])
-    #expect(passages(ofPrompt: "See\n\n```\na\n\nb\n```\n\nEnd") == [0, 1, 2, 2, 3])
+    #expect(passages(ofPrompt: "See\n\n```\na\n\nb\n```\n\nEnd") == [0, 1, 1, 2, 3])
+    // Several blank lines, or one of spaces, cut once.
+    #expect(passages(ofPrompt: "```\na\n\n\nb\n\nc\n```") == [0, 0, 0, 1, 1, 2])
+    #expect(passages(ofPrompt: "```\na\n  \nb\n```") == [0, 0, 1])
+    // Code within a line is no fence.
+    #expect(passages(ofPrompt: "```x```\n\nOne\n\nTwo") == [0, 1, 2])
   }
 
   @Test("A tool has no passage: its bookmark is its own")

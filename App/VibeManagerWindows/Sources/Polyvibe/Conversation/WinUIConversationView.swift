@@ -72,9 +72,9 @@
       page.children.append(offer)
       page.children.append(wayToEnd)
       elements.perform = { [weak self] in self?.perform($0) }
-      elements.keepingPlace = { [weak self] change in
+      elements.keepingPlace = { [weak self] images, change in
         guard let self else { return change() }
-        self.keepPlace(during: change)
+        self.keepPlace(of: images, during: change)
       }
       // The first theme applied is often the one it starts with, which `applyTheme` skips.
       dressPage()
@@ -491,10 +491,18 @@
     }
 
     /// An image over the reader takes another height than the room kept for it: the first message
-    /// that starts in what is shown stays where it is. A page at its end stays there by itself.
-    private func keepPlace(during change: () -> Void) {
+    /// that starts in what is shown stays where it is. One lower moves nothing read, and a page at
+    /// its end stays there by itself.
+    private func keepPlace(of images: [WinUI.FrameworkElement], during change: () -> Void) {
       let offset = currentOffset
-      let first = staysAtEnd ? nil : rows().first { $0.top >= offset }
+      let isOver = images.contains { image in
+        guard
+          let place = try? image.transformToVisual(scrollViewer)
+            .transformPoint(WindowsFoundation.Point(x: 0, y: 0))
+        else { return false }
+        return place.y < 0
+      }
+      let first = staysAtEnd || !isOver ? nil : rows().first { $0.top >= offset }
       change()
       guard let first else { return }
       try? scrollViewer.updateLayout()

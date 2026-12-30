@@ -51,6 +51,12 @@
       var pictures: [(attachment: MessageAttachment, room: WinUI.Button)] = []
       /// The places of the passages, for the size the message had: read again once it has another.
       var places: (width: Double, height: Double, tops: [PassagePlace])?
+
+      /// A passage may be several paragraphs: it starts at the first.
+      func start(_ passage: Int?, at element: WinUI.FrameworkElement, _ run: WinUI.Run?) {
+        guard let passage, passages[passage] == nil else { return }
+        passages[passage] = (element, run)
+      }
     }
 
     /// How far under the top of its block a passage is, and the height of its first line.
@@ -307,7 +313,7 @@
         }
         writer.start()
         writer.write(line.spans)
-        if let passage = line.passage { message.passages[passage] = (block, writer.first) }
+        message.start(line.passage, at: block, writer.first)
       }
       writer.finish()
       register(block, in: message)
@@ -506,7 +512,7 @@
           if index > 0 { writer.breakLine() }
           writer.start(isEmpty: line.text.isEmpty)
           writer.write(line.spans, isInCode: true)
-          if let passage = line.passage { message.passages[passage] = (block, writer.first) }
+          message.start(line.passage, at: block, writer.first)
         }
         register(block, in: message)
         let band = WinUI.Border()
@@ -622,7 +628,7 @@
       let box = card(nil, radius: theme.layout.innerRadius)
       if fits { box.horizontalAlignment = .left }
       box.child = grid
-      if let passage = rows.first?.passage { message.passages[passage] = (box, nil) }
+      message.start(rows.first?.passage, at: box, nil)
       return box
     }
 
@@ -741,15 +747,15 @@
       room.content = image
     }
 
-    /// Makes a change to the height of images, and keeps what is read where it is.
-    var keepingPlace: (() -> Void) -> Void = { $0() }
+    /// Makes a change to the height of these images, and keeps what is read where it is.
+    var keepingPlace: ([WinUI.FrameworkElement], () -> Void) -> Void = { $1() }
 
     private func pictureChanged(_ key: String) {
       let changed = drawn.values.flatMap(\.pictures).filter {
         ConversationPictures.key(of: $0.attachment) == key
       }
       guard !changed.isEmpty else { return }
-      keepingPlace {
+      keepingPlace(changed.map(\.room)) {
         for (attachment, room) in changed { fill(room, with: attachment) }
       }
     }

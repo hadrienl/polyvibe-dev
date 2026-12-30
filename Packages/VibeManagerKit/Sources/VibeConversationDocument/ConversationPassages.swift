@@ -38,30 +38,32 @@ public enum ConversationPassages {
     render: (String) -> [ConversationParagraph]
   ) {
     var parts: [String] = []
-    var isApart = true
+    /// The blank lines over each part.
+    var gaps: [Int] = []
+    var blanks = 0
     for line in source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
       if line.allSatisfy(\.isWhitespace) {
-        isApart = true
-      } else if isApart {
+        blanks += 1
+      } else if blanks > 0 || parts.isEmpty {
         parts.append(String(line))
-        isApart = false
+        gaps.append(blanks)
+        blanks = 0
       } else {
         parts[parts.count - 1] += "\n" + line
       }
     }
     // Code with a blank line in it is several parts, and one piece of Markdown.
     var pieces: [(first: Int, last: Int, text: String)] = []
-    var isInCode = false
+    var fence: Substring?
     for (index, part) in parts.enumerated() {
-      if isInCode, let last = pieces.indices.last {
+      if fence != nil, let last = pieces.indices.last {
         pieces[last].last = index
-        pieces[last].text += "\n\n" + part
+        pieces[last].text += String(repeating: "\n", count: gaps[index] + 1) + part
       } else {
         pieces.append((index, index, part))
       }
       for line in part.split(separator: "\n") {
-        let words = line.drop(while: \.isWhitespace)
-        if words.hasPrefix("```") || words.hasPrefix("~~~") { isInCode.toggle() }
+        fence = Self.fence(after: line, in: fence)
       }
     }
     var numbers: [Int] = []
@@ -70,8 +72,15 @@ public enum ConversationPassages {
     } else {
       for piece in pieces {
         var part = piece.first
+        var isApart = false
         for paragraph in render(piece.text) {
-          if paragraph.text.isEmpty { part = min(part + 1, piece.last) }
+          // Several blank lines of code cut once, as anywhere.
+          if paragraph.isCode, paragraph.text.allSatisfy(\.isWhitespace) {
+            isApart = true
+          } else if isApart {
+            part = min(part + 1, piece.last)
+            isApart = false
+          }
           numbers.append(part)
         }
       }
@@ -81,6 +90,21 @@ public enum ConversationPassages {
       paragraphs[index].passage =
         numbers.count == paragraphs.count ? numbers[index] : min(index, max(parts.count - 1, 0))
     }
+  }
+
+  /// The fence of the code open after a line: closed by one as long, of the same sign, alone.
+  private static func fence(after line: Substring, in open: Substring?) -> Substring? {
+    let words = line.drop(while: \.isWhitespace)
+    guard let sign = words.first, sign == "`" || sign == "~" else { return open }
+    let signs = words.prefix { $0 == sign }
+    let rest = words.dropFirst(signs.count)
+    if let open {
+      let closes =
+        open.first == sign && signs.count >= open.count && rest.allSatisfy(\.isWhitespace)
+      return closes ? nil : open
+    }
+    // Code within a line opens nothing.
+    return signs.count >= 3 && (sign == "~" || !rest.contains("`")) ? signs : nil
   }
 
   /// The passages of a block unfolded, for the model: where each is in the message, and its words.
