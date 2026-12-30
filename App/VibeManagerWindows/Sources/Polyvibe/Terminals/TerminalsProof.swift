@@ -293,14 +293,31 @@
       func text() -> String {
         model.selectedDrawer?.activeTerminalID.map { screen.buffer(of: .side($0)) } ?? ""
       }
+      var isAnswered = false
       return [
         fits(screen),
         // The stand-in leaves no conversation to resume: the session is opened again by hand, and
         // its drawer comes back with it.
+        // The stand-in asks something as it starts, and the drawer gives way to its card (#915):
+        // answered, it leaves the drawer its height, which must be the one kept. Not before the
+        // silence of its hooks is over: nothing else is guessed of the start after it.
         Step(name: "restored", act: {}) {
           reopen(in: model)
-          return model.isDrawerShown && model.selectedDrawer?.terminals.count == 2
-            && text().contains(marker)
+          guard let id = model.selectedSessionID else { return false }
+          let agent = ShownTerminal.agent(id)
+          let shown = screen.text(of: agent).trimmingCharacters(in: .whitespacesAndNewlines)
+          guard isAnswered else {
+            if shown.hasSuffix("Esc to cancel"), model.conversationRequest != nil,
+              model.activity(for: id)?.source == .inferred
+            {
+              screen.type("\u{1B}", in: agent)
+              isAnswered = true
+            }
+            return false
+          }
+          return shown.hasSuffix("PROOF-AGENT closed") && model.conversationRequest == nil
+            && model.isDrawerShown && model.selectedDrawer?.terminals.count == 2
+            && text().contains(marker) && abs(screen.shownHeight - Self.height) < 1
         },
       ]
     }
