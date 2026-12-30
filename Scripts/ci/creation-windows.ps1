@@ -25,6 +25,10 @@ public static extern bool IsWindow(System.IntPtr window);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool PostMessageW(System.IntPtr window, uint message, System.IntPtr wParam, System.IntPtr lParam);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern System.IntPtr SendMessageW(System.IntPtr window, uint message, System.IntPtr wParam, System.IntPtr lParam);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool GetWindowRect(System.IntPtr window, int[] frame);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool SetCursorPos(int x, int y);
 [System.Runtime.InteropServices.DllImport("user32.dll")]
 public static extern bool ClientToScreen(System.IntPtr window, int[] point);
@@ -364,19 +368,41 @@ try {
   Assert-Stack $process 'drafts, sessions launched and requests, over 500 sessions' -Percent 30
 
   # Closed, the panel is hidden and comes back with the next request, whichever way it is asked to:
-  # WM_CLOSE 0x10, as another program does, WM_SYSCOMMAND 0x112 with SC_CLOSE 0xF060, as its menu does.
-  foreach ($way in @(@('a message', 0x10, 0), @('its menu', 0x112, 0xF060))) {
+  # WM_CLOSE 0x10, as another program does, WM_SYSCOMMAND 0x112 with SC_CLOSE 0xF060, as its menu does,
+  # and a click on its close button (#950).
+  foreach ($way in 'a message', 'its menu', 'its button') {
     Ask 'ask Background'
     $null = Expect 'the panel shows a request' { param($r) $r.panel -and @($r.panelAnswer).Count -eq 2 }
-    [PolyvibeCreation.Native]::PostMessageW($panel, $way[1], [IntPtr] $way[2], [IntPtr]::Zero) | Out-Null
-    $null = Expect "closed by $($way[0]), it leaves the screen" { param($r) -not $r.panel }
-    if (-not [PolyvibeCreation.Native]::IsWindow($panel)) { Stop-Proof "closed by $($way[0]), its window is gone" }
+    switch ($way) {
+      'a message' { [PolyvibeCreation.Native]::PostMessageW($panel, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
+      'its menu' { [PolyvibeCreation.Native]::PostMessageW($panel, 0x112, [IntPtr] 0xF060, [IntPtr]::Zero) | Out-Null }
+      'its button' {
+        # Once the panel has its size, which follows the request.
+        Start-Sleep -Seconds 1
+        $frame = [int[]] @(0, 0, 0, 0)
+        [PolyvibeCreation.Native]::GetWindowRect($panel, $frame) | Out-Null
+        $x = $frame[2] - 28
+        $y = $frame[1] + 14
+        # WM_NCHITTEST 0x84, HTCLOSE 20.
+        $part = [PolyvibeCreation.Native]::SendMessageW($panel, 0x84, [IntPtr]::Zero, [IntPtr] ($y * 65536 + $x)).ToInt64()
+        if ($part -ne 20) { Stop-Proof "the panel's close button is not at $x, $y (part $part)" }
+        [PolyvibeCreation.Native]::SetCursorPos($x, $y) | Out-Null
+        Start-Sleep -Milliseconds 300
+        [PolyvibeCreation.Native]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+        [PolyvibeCreation.Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+      }
+    }
+    $null = Expect "closed by $way, it leaves the screen" { param($r) -not $r.panel }
+    if (-not [PolyvibeCreation.Native]::IsWindow($panel)) { Stop-Proof "closed by $way, its window is gone" }
+    [PolyvibeCreation.Native]::SetCursorPos(10, 10) | Out-Null
     Ask 'allow first'
     $null = Expect 'the request is answered, the panel closed' { param($r) @($r.cards).Count -eq 0 }
   }
   Ask 'ask Background'
   $null = Expect 'the panel comes back with the next request' {
     param($r) $r.panel -and @($r.panelAnswer).Count -eq 2 }
+  Start-Sleep -Seconds 1
+  Save-Screen 'panel-back'
 } finally {
   [PolyvibeCreation.Native]::SystemParametersInfoW(0x1043, 0, [IntPtr] $animated, 0) | Out-Null
   foreach ($started in @($other, $process)) {
