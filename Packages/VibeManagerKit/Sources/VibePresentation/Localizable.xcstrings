@@ -17552,6 +17552,208 @@
         }
       }
     },
+    "The conversation of “%@” is open in another program." : {
+      "comment" : "A session's name. Its agent refused to resume the conversation.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "محادثة «%@» مفتوحة في برنامج آخر."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Unterhaltung von „%@“ ist in einem anderen Programm geöffnet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La conversación de “%@” está abierta en otro programa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La conversation de « %@ » est ouverte dans un autre programme."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” की बातचीत किसी दूसरे प्रोग्राम में खुली है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La conversazione di “%@” è aperta in un altro programma."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」の会話は別のプログラムで開かれています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 대화가 다른 프로그램에서 열려 있습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het gesprek van ‘%@’ is geopend in een ander programma."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmowa sesji „%@” jest otwarta w innym programie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conversa de “%@” está aberta em outro programa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Беседа сессии «%@» открыта в другой программе."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” oturumunun konuşması başka bir programda açık."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Розмова сеансу «%@» відкрита в іншій програмі."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”的对话已在另一个程序中打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」的對話已在另一個程式中開啟。"
+          }
+        }
+      }
+    },
+    "Quit that program completely, for example the ChatGPT app, which can stay in the notification area. Then restart the session: its conversation is intact." : {
+      "comment" : "Under: The conversation of “%@” is open in another program.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أغلق ذلك البرنامج تمامًا، مثل تطبيق ChatGPT الذي قد يبقى في منطقة الإعلام. ثم أعد تشغيل الجلسة: محادثتها سليمة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beenden Sie dieses Programm vollständig, zum Beispiel die ChatGPT-App, die im Infobereich weiterlaufen kann. Starten Sie dann die Sitzung neu: Ihre Unterhaltung ist unversehrt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cierre ese programa por completo, por ejemplo la aplicación ChatGPT, que puede seguir en el área de notificación. Después, reinicie la sesión: su conversación está intacta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quittez complètement ce programme, par exemple l’application ChatGPT, qui peut rester dans la zone de notification. Relancez ensuite la session : sa conversation est intacte."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "उस प्रोग्राम को पूरी तरह बंद करें, जैसे ChatGPT ऐप, जो सूचना क्षेत्र में चलता रह सकता है। फिर सेशन फिर से शुरू करें: इसकी बातचीत सुरक्षित है।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiudi del tutto quel programma, per esempio l’app ChatGPT, che può restare nell’area di notifica. Poi riavvia la sessione: la sua conversazione è intatta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "そのプログラムを完全に終了してください。たとえばChatGPTアプリは通知領域に残っていることがあります。その後、セッションを再起動してください。会話はそのまま残っています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "해당 프로그램을 완전히 종료하십시오. 예를 들어 ChatGPT 앱은 알림 영역에 남아 있을 수 있습니다. 그런 다음 세션을 재시작하십시오. 대화는 그대로 있습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sluit dat programma volledig af, bijvoorbeeld de ChatGPT-app, die in het systeemvak actief kan blijven. Herstart daarna de sessie: het gesprek is intact."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamknij całkowicie ten program, na przykład aplikację ChatGPT, która może pozostać w obszarze powiadomień. Następnie uruchom sesję ponownie: jej rozmowa jest nienaruszona."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encerre esse programa por completo, por exemplo o app ChatGPT, que pode continuar na área de notificação. Depois, reinicie a sessão: a conversa está intacta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Полностью закройте эту программу, например приложение ChatGPT, которое может оставаться в области уведомлений. Затем перезапустите сессию: её беседа не пострадала."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O programdan tamamen çıkın; örneğin ChatGPT uygulaması bildirim alanında çalışmaya devam edebilir. Ardından oturumu yeniden başlatın: konuşması olduğu gibi duruyor."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повністю закрийте цю програму, наприклад застосунок ChatGPT, який може залишатися в області сповіщень. Потім перезапустіть сеанс: його розмова неушкоджена."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请完全退出该程序，例如 ChatGPT 应用，它可能仍留在通知区域。然后重新启动会话：其对话完好无损。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請完全結束該程式，例如 ChatGPT App，它可能仍留在通知區域。然後重新啟動工作階段：其對話完好無損。"
+          }
+        }
+      }
+    },
     "The conversation continues with the agent's default model." : {
       "localizations" : {
         "ar" : {

@@ -180,6 +180,9 @@ and a stale refusal would skip the resume of an identifier that has since been r
 persisted either — a lock left behind by a killed CLI is usually gone by the next launch, and a
 session refused today deserves one more honest try tomorrow.
 
+On Windows and Linux, a conversation refused because another program holds it open is announced, and
+is not a refusal (#943, ADR 0047).
+
 Two endings are never a refused resume, whatever they exit with: one the user typed into
 (`TerminalPaneModel.hasReceivedInput` — an agent that refused its conversation exits before a key
 is pressed) and one this application killed itself (`wasStoppedOnPurpose` — that is Close

@@ -2335,11 +2335,11 @@ public final class AppModel {
   private func noteProcessDidFinish(_ id: SessionID, state: TerminalProcessState) {
     guard let startedAt = resumeAttempts[id] else { return }
     resumeAttempts[id] = nil
-    guard clock.now().timeIntervalSince(startedAt) < Self.resumeProbation else {
-      // Out of the window: an agent that was worked in and quit, which is not this offer's
-      // business.
-      return
-    }
+    let isQuick = clock.now().timeIntervalSince(startedAt) < Self.resumeProbation
+    // Out of the window: an agent that was worked in and quit, which is not this offer's business.
+    // Outside the Mac what it printed is read all the same (#943): a slow computer can take longer
+    // to be refused.
+    guard isQuick || !HostPlatform.isMac else { return }
     if let pane = launcher?.pane(for: id) {
       // An agent somebody typed into resumed its conversation perfectly well, and an agent this
       // application killed was answering Close, not refusing anything. Either way the exit says
@@ -2369,7 +2369,30 @@ public final class AppModel {
       // Not an ending at all, so there is nothing to judge.
       return
     }
-    resumeRefusals.insert(id)
+    if isQuick { resumeRefusals.insert(id) }
+    if !HostPlatform.isMac { explainConversationOpenElsewhere(id) }
+  }
+
+  /// Says that a conversation refused because another program holds it open is (#943): it is whole,
+  /// so the next restart resumes it rather than offering a new one with a summary.
+  ///
+  /// Nothing is relaunched, no program is stopped, and Codex's lock is left alone: only the user
+  /// can tell what the other program is in the middle of.
+  private func explainConversationOpenElsewhere(_ id: SessionID) {
+    guard let launcher, let terminal = launcher.pane(for: id)?.session else { return }
+    Task { [weak self] in
+      let lines = launcher.lastLines(
+        of: await terminal.history().bytes, count: ConversationOpenElsewhere.lineCount)
+      // Restarted while its output was read: that process has its own say.
+      guard let self, launcher.pane(for: id)?.session === terminal,
+        ConversationOpenElsewhere.isSaid(in: lines)
+      else { return }
+      resumeRefusals.remove(id)
+      let name = sessions.first { $0.id == id }?.name ?? Self.unnamedSession
+      restartFailure = RestartFailure(
+        sessionName: name, message: ConversationOpenElsewhere.message(sessionName: name),
+        suggestion: ConversationOpenElsewhere.suggestion, sessionID: id)
+    }
   }
 
   // MARK: - Switching agent

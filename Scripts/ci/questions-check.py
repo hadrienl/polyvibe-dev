@@ -21,4 +21,4 @@ if question.get("isUnwrapped") and system == "windows":
     print(f"OK: {language}, WinUI's own dialog cuts {len(reading['cut'])} answer(s), and it is seen")
 else:
     assert not reading["cut"], f"{language}: cut, {ascii(reading['cut'])}"
-    print(f"OK: {language}, the three answers are whole")
+    print(f"OK: {language}, every answer is whole")

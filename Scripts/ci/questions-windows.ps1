@@ -1,6 +1,7 @@
 # A question with answers as long as those before an update, in the 17 languages, in the real window
 # (#849): each answer must be whole in its button (`QuestionsProof`). WinUI's own dialog comes first,
-# whose cut answers the measure must see. Each is screenshotted.
+# whose cut answers the measure must see; last, the refusal of a conversation open in another program
+# (#943). Each is screenshotted.
 param([Parameter(Mandatory)] [string] $Executable, [Parameter(Mandatory)] [string] $Output)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing

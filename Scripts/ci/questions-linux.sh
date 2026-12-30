@@ -1,7 +1,8 @@
 #!/bin/bash
 # A question with answers as long as those before an update, in the 17 languages, in the real window
 # under Xvfb (#849): each answer must be whole in its button, in a dialog a small screen has room for
-# (`QuestionsProof`). Each is screenshotted.
+# (`QuestionsProof`); then the refusal of a conversation open in another program (#943). Each is
+# screenshotted.
 #
 # Usage: questions-linux.sh <Polyvibe executable> <output folder>
 set -euo pipefail
