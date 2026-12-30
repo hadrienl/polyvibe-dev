@@ -16251,7 +16251,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Polyvibe n’a pas pu garder les permissions définies dans la configuration de %@, la vôtre ou celle de ce projet. Cette session est en lecture seule, mais peut lire des fichiers qu’elles interdisent. Pour les garder, choisissez « Réglage de la CLI » si cet agent le propose, puis relancez la session."
+            "value" : "Polyvibe n’a pas pu garder les permissions définies dans la configuration de %@, la vôtre ou celle de ce projet. Cette session est en lecture seule, mais peut lire des fichiers qu’elles interdisent. Pour les garder, choisissez « Réglage de la CLI » si cet agent le propose, puis relancez la session."
           }
         },
         "hi" : {
