@@ -570,6 +570,8 @@ public actor TrackAgentActivity {
     if tracked.state.requests.first?.id == named {
       // On screen, and no other request can be: whatever doubt came before is lifted.
       tracked.state.isFirstRequestUncertain = false
+      // Of this one only: which comes after it is read off the screen in turn (#915).
+      if tracked.state.heldRequestCount > 1 { tracked.state.isOutOfOrder = true }
     }
     sessions[id.sessionID] = tracked
     changed(id.sessionID, from: previous)
@@ -613,9 +615,10 @@ public actor TrackAgentActivity {
   }
 
   /// The dialog `text` shows is that of one request alone, not the first's or not known to be: it
-  /// goes first, to be answered from its card (#915). Codex shows the last asked of those that wait, and draws one
-  /// whose review came late after others. One set aside comes back for a command only, which is the
-  /// same as another that reads the same; two patches of the same files are not.
+  /// goes first, to be answered from its card (#915). Codex shows the last asked of those that
+  /// wait, and draws one whose review came late after others. One set aside comes back for a
+  /// command only, which is the same as another that reads the same; two patches of the same files
+  /// are not.
   /// `before` is read before the log was caught up with, as in `dialogOnScreen`. Nothing is typed.
   @discardableResult
   public func nameDialogOnScreen(

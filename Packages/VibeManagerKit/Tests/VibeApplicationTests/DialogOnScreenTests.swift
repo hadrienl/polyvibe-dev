@@ -871,8 +871,9 @@ struct DialogOnScreenTests {
   }
 
   @Test(
-    "Three long commands, quoted in part: after the first, the next is read off the screen (#915)")
-  func longCommandsAtOnce() async {
+    "Three long commands, quoted in part: after the first, the next is read off the screen (#915)",
+    arguments: [true, false])
+  func longCommandsAtOnce(isNamedAhead: Bool) async {
     let fixture = Fixture()
     await fixture.start()
     let first = await fixture.ask("touch alpha")
@@ -880,7 +881,8 @@ struct DialogOnScreenTests {
     let third = await fixture.ask("touch alps")
     for _ in 0..<3 { await fixture.tracker.terminalNotification(fixture.id, "start:touch alp") }
     await fixture.screen.show("$ touch alpha")
-    #expect(await fixture.answer.nameDialog(in: fixture.id))
+    // Named by the watch, or by the answer itself.
+    if isNamedAhead { #expect(await fixture.answer.nameDialog(in: fixture.id)) }
     #expect(await fixture.answer(.allowOnce, to: first) == .sent)
     #expect(await fixture.answering(second) == .inTerminalOnly(.uncertain))
     await fixture.screen.show("$ touch alps")
