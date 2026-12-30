@@ -281,7 +281,12 @@
     }
 
     /// Cancelled, the program is stopped.
-    func synthesize(_ text: String, language: SpeechLanguage) async throws -> WaveFile {
+    ///
+    /// - Parameter varies: `false` for a test: without its noise, Piper says a sentence the same way
+    ///   each time.
+    func synthesize(
+      _ text: String, language: SpeechLanguage, varies: Bool = true
+    ) async throws -> WaveFile {
       guard let python, programSize(python) != nil else { throw Failure.noPython }
       guard let voice = PiperRelease.voices[language], isInstalled(voice) else {
         throw Failure.noVoice
@@ -300,7 +305,7 @@
             [
               programFolder(python).path, "--model", file(voice.model).path, "--config",
               file(voice.configuration).path, "--output-raw",
-            ]),
+            ] + (varies ? [] : ["--noise-scale", "0", "--noise-w-scale", "0"])),
           environment: environment, workingDirectoryPath: directory.path,
           // A passage takes a second or two; a processor at its limit, much more.
           timeout: .seconds(120), outputByteLimit: 1 << 26,
