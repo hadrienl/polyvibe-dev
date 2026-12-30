@@ -197,4 +197,7 @@ void polyvibe_panel_hide(void *window);
 /// Runs Swift's main actor as soon as it has something to do, from GTK's main loop (#497). Once.
 void polyvibe_main_queue_serve(void);
 
+/// No tooltip once the pointer has left the application's windows (#928). Once.
+void polyvibe_tooltips_follow_pointer(void);
+
 #endif
