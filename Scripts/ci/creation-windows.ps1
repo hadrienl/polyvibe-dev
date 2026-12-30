@@ -240,7 +240,9 @@ try {
   Send '%+(0)'
   $null = Expect 'the sidebar is back' { param($r) $r.sidebarShown }
   Ask 'size 760x640'
-  $null = Expect 'the window is narrow again' { param($r) $r.windowWidth -eq 760 }
+  # As before the web view: the session's own content then widens it, to 797 points in English, and the
+  # report may miss the 760 in between.
+  $null = Expect 'the window is narrow again' { param($r) $r.windowWidth -ge 760 -and $r.windowWidth -lt 860 }
 
   Ask 'ask Background'
   $null = Expect 'a request of the session in the background is in the palette' {
