@@ -95,30 +95,37 @@ struct ConversationOpenElsewhereRestartTests {
 
   @Test("Restarted together or resumed at launch, each session is told, one after the other")
   func several() async throws {
-    let names = ["First", "Second"]
+    // The same name: each is a question of its own all the same.
+    let names = ["Webhook", "Webhook"]
     let workspace = try await workspace(saying: Self.refusal, names: names)
     defer { try? FileManager.default.removeItem(at: workspace.folder) }
     let model = workspace.model
     let ids = workspace.sessions.map(\.id)
 
-    func told() async throws -> Set<String> {
-      var told: Set<String> = []
+    let questions = WindowQuestions(model: model, sidebar: SidebarPresentation(model: model))
+
+    func told() async throws -> Set<SessionID> {
+      var told: Set<SessionID> = []
+      var asked: Set<String> = []
       while told.count < names.count {
         try await wait { model.restartFailure != nil }
-        told.insert(try #require(model.restartFailure).sessionName)
-        model.dismissRestartFailure()
+        told.insert(try #require(model.restartFailure?.sessionID))
+        let question = try #require(questions.current)
+        asked.insert(question.id)
+        questions.answer(0, to: question)
       }
+      #expect(asked.count == names.count)
       #expect(model.restartFailure == nil)
       #expect(model.resumeRefusals.isEmpty)
       return told
     }
 
     for id in ids { #expect(await model.restartInBatch(id) == .done) }
-    #expect(try await told() == Set(names))
+    #expect(try await told() == Set(ids))
 
     try await wait { ids.allSatisfy { model.launcher?.isRunning($0) == false } }
     await model.beginRestore(SessionRestoreIntent(sessionIDs: ids))
-    #expect(try await told() == Set(names))
+    #expect(try await told() == Set(ids))
   }
 
   @Test("A conversation the agent no longer has is still remembered as refused, and not announced")

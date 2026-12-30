@@ -2155,8 +2155,8 @@ public final class AppModel {
     // Whatever restarts it, the next process runs the build installed now.
     forgetAgentUpdate(id)
 
-    if !inBatch { restartFailure = nil }
     waitingRestartFailures.removeAll { $0.sessionID == id }
+    if !inBatch { dismissRestartFailure() }
     var result = SessionBatchItemResult.done
     // The summary is written from the notes on disk: what was just typed has to be there first.
     // When it cannot be written, the summary takes what the editor holds rather than an older

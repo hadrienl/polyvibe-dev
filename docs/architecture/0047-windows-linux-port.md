@@ -2836,9 +2836,9 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   program and restart, one session after the other. An agent somebody typed into is left out; what
   the terminal answers of itself no longer counts as typing (`TerminalPaneModel.noteInput`). The
   session does not enter `resumeRefusals` (ADR 0010): its next restart resumes the same
-  conversation. Nothing is relaunched, no program is stopped, the lock is not touched. The program is not named: what holds
-  the lock is a `codex.exe`, not the application that started it. The Mac keeps ADR 0010's rule
-  alone, and offers a new conversation with a summary.
+  conversation. Nothing is relaunched, no program is stopped, the lock is not touched. The program
+  is not named: what holds the lock is a `codex.exe`, not the application that started it. The Mac
+  keeps ADR 0010's rule alone, and offers a new conversation with a summary.
 - **Codex's consent** is a stage of the main area (#497). Codex starts once it is answered; closing
   the application answers "undecided".
 - **Proof:** `DesktopAgentsTests` composes the application for real, on Windows and Linux, with

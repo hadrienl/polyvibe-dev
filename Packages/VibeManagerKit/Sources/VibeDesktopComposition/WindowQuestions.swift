@@ -334,9 +334,11 @@ public final class WindowQuestions {
   private var restartFailure: Entry? {
     guard let failure = model.restartFailure else { return nil }
     let model = model
+    // The session, not its name alone: two of the same name are two questions, one after the other.
+    let session = failure.sessionID.map { "\($0)" } ?? failure.sessionName
     return Entry(
       question: WindowQuestion(
-        id: "restart-\(failure.sessionName)", title: failure.message,
+        id: "restart-\(session)", title: failure.message,
         message: failure.suggestion ?? "", answers: [QuestionWording.ok]),
       perform: [{ _ in model.dismissRestartFailure() }])
   }
