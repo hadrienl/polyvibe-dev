@@ -37,6 +37,12 @@ pids+=($!)
 
 fail() {
   import -window root "$output/failed.png"
+  # What the stand-in agents reported: whether a request was ever asked (#915).
+  local log
+  for log in "$work"/requests-*/AgentActivity/*.log; do
+    [[ -f "$log" ]] || continue
+    cp "$log" "$output/agent-$(basename "${log%/AgentActivity/*}")-$(basename "$log")" || true
+  done
   tail -40 "$output/app.log" "$output"/app-session-*.log "$output"/app-requests-*.log 2>/dev/null || true
   echo "FAILED: $1"
   exit 1

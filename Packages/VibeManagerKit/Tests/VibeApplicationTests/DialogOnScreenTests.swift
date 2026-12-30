@@ -299,6 +299,38 @@ struct DialogOnScreenTests {
     #expect(await !fixture.tracker.waitsOnStartupDialog(guessed.id))
   }
 
+  /// The screen of Codex 0.180 under Windows (`trust_directory.rs`).
+  @Test("A question of the start is read off the screen, a resumed conversation is not (#915)")
+  func startupDialogDrawn() async throws {
+    let trust = """
+        Folder access
+        C:\\Example\\Project
+
+        Trust this folder? Codex can read, edit, and run files here,
+        subject to your permission settings.
+
+      › 1. Trust and continue
+        2. Quit
+
+        enter continue and create sandbox · esc quit
+      """
+    let resumed = "› 1. Fix the bug\n  2. Add tests\n\n• Done."
+    let fixture = Fixture()
+    await fixture.tracker.processStarted(fixture.id, decoder: CodexLikeDecoder())
+    // The conversation restored, its prompt not drawn yet, then drawn: nothing waits.
+    for screen in ["", "Resuming…", resumed, resumed + "\n\n› ", trust + "\n› "] {
+      #expect(await !fixture.tracker.startupDialogDrawn(screen, in: fixture.id), "\(screen)")
+    }
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.isEmpty == true)
+    #expect(await fixture.tracker.showsStartupDialog(trust, in: fixture.id))
+    #expect(await fixture.tracker.startupDialogDrawn(trust, in: fixture.id))
+    let asked = await fixture.tracker.state(for: fixture.id)?.requests ?? []
+    #expect(asked.map(\.id.key) == ["startup"])
+    // Read again: the same request, not another.
+    #expect(await !fixture.tracker.startupDialogDrawn(trust, in: fixture.id))
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests == asked)
+  }
+
   @Test("A start that drew no dialog waits on none: the guess shows once one is (#474)")
   func startStillDrawing() async throws {
     let clock = TestClock(t1)

@@ -126,6 +126,25 @@ struct StartupDialogRequestsTests {
     #expect(model.pendingRequests.count == 1)
   }
 
+  @Test("Answered, then guessed again by the silence of the hooks: no card until it is read (#915)")
+  func guessedAgainOnceAnswered() async {
+    let (model, subject) = await model()
+    let id = AgentRequestID(sessionID: subject.id, key: "startup")
+    let asked = waiting(subject.id, on: .startup)
+    model.activityCells.set(asked, for: subject.id)
+    model.readStartupGuesses.insert(id)
+    // Still there: its card stays.
+    model.forgetStartupGuess(of: asked, goneFrom: asked)
+    #expect(model.pendingRequests.count == 1)
+    let answered = AgentActivityState(source: .inferred)
+    model.activityCells.set(answered, for: subject.id)
+    model.forgetStartupGuess(of: asked, goneFrom: answered)
+    model.activityCells.set(asked, for: subject.id)
+    #expect(model.pendingRequests.isEmpty)
+    model.readStartupGuesses.insert(id)
+    #expect(model.pendingRequests.count == 1)
+  }
+
   @Test("A guess no card shows waits on no one, in the sidebar or on the phone (#474)")
   func guessNotWaitingUntilShown() async {
     let (model, subject) = await model()

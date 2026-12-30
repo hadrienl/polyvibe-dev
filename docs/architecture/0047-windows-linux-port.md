@@ -2616,6 +2616,12 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   screen: a shell's prompt drawn for 64 columns reached a screen of 74, and the next one erased the
   output above it. What is past that turn, or reaches the application after the size has changed, can
   still land wrong.
+- **Under Windows, a terminal grows from its bottom (#915):** made taller, SwiftTerm takes lines back
+  from the history to the top of the screen. A Windows console does not know them: it draws its own
+  screen again from the top, and erased them for good — each time the drawer grew, or gave its height
+  to a card and took it back. They go back to the history at once, the new rows blank under the
+  others. Not while a program holds the other screen (`vim`), whose history cannot be reached then,
+  nor for a line unfolded by a wider terminal, which takes as many back.
 - **Every agent has its feed from its launch,** shown or not: a program that asks its terminal
   where the cursor is waits for the answer, and nobody answered it before on Windows and Linux. The
   drawer's feeds last while its session is selected, as the Mac mounts one drawer.
@@ -2787,8 +2793,18 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   in a row (`AgentPanelRecognition.waitsForUser`), with no request known, stands as a request answered
   in the terminal only. The sidebar, the notifications and the card follow it as any other. It goes
   with the dialog, or as soon as the hooks report a request. Nothing is typed. A panel
-  that came while the user looked at the agent's terminal is said in the conversation only. The Mac
-  does not run this watch.
+  that came while the user looked at the agent's terminal is said in the conversation only. A request
+  Codex reported and whose dialog is not told to be its own stays hidden, and does not hold this
+  back. The diagnostics keep it (`dialog.unreported`, #915): where the dialog was left — a card, the
+  terminal, the card of the agent's start, or a panel the application holds open, which may be the
+  dialog itself — and whether a request was hidden, never a word of it. Only a card taken away is
+  noted (`dialog.unreportedGone`). The Mac does not run this watch.
+- **A question of the agent's start (#915)** was said only after the ten seconds of silence its hooks
+  are given. The same watch reads it: three readings in a row that end on a dialog over the
+  keys that take and leave it, no prompt at rest, bring that very request at once, taken away as it
+  was: by the prompt at rest, the key that answers it, or the hooks' first word. The agent still
+  starts, its composer closed. Answered, the same words left on screen by an agent slow to draw are
+  not asked again for ten seconds.
 - **The size a hidden terminal is read at.** An agent whose terminal was never shown was read at
   300 × 120, wider than its pseudoterminal. ConPTY ends a line by filling the last column: read
   wider, `1. Yes` and `2. No` ran into one line, no dialog of the real Codex 0.180 and Claude Code

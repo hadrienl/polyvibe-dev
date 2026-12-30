@@ -182,6 +182,7 @@ struct StandInAgent {
     if message.hasPrefix("remember") { writeTranscript(message) }
     for line in message.components(separatedBy: "\n") {
       if line.hasPrefix("ask ") { ask(String(line.dropFirst(4))) }
+      if line.hasPrefix("reword ") { ask(String(line.dropFirst(7)), drawnAs: "reworded") }
       if line == "menu" { showUnknownMenu() }
       guard let start = line.range(of: "call ")?.upperBound else { continue }
       let call = line[start...].split(separator: " ", maxSplits: 1).map(String.init)
@@ -201,17 +202,18 @@ struct StandInAgent {
   }
 
   /// A command to allow, reported then drawn as each CLI draws it; the key it is answered with.
-  private func ask(_ command: String) {
+  /// Drawn as `drawn`, the dialog is one no report names (#915).
+  private func ask(_ command: String, drawnAs drawn: String? = nil) {
     report("PermissionRequest", ["tool_name": "Bash", "tool_input": ["command": command]])
     let dialog =
       isCodex
       ? [
-        "  Would you like to run the following command?", "  $ \(command)", "",
+        "  Would you like to run the following command?", "  $ \(drawn ?? command)", "",
         "› 1. Yes, proceed (y)", "  2. No, and tell Codex what to do differently (esc)", "",
         "  Press enter to confirm or esc to cancel",
       ]
       : [
-        " Bash command", "", "   \(command)", "", " Do you want to proceed?", " ❯ 1. Yes",
+        " Bash command", "", "   \(drawn ?? command)", "", " Do you want to proceed?", " ❯ 1. Yes",
         "   2. No", "", " Esc to cancel · Tab to amend",
       ]
     say("\u{1B}[2J\u{1B}[H" + dialog.joined(separator: "\r\n") + "\r\n")

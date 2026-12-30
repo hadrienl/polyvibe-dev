@@ -413,6 +413,37 @@ struct SettledRequestsTests {
     #expect(feed(.promptSubmitted(byUser: true), to: state).requests.isEmpty)
   }
 
+  @Test("A dialog read as the agent starts waits at once: the guess of the silence, no second one")
+  func startupDialogDrawn() {
+    func reduce(_ event: AgentActivityInput, _ state: AgentActivityState, after seconds: Double)
+      -> AgentActivityState
+    {
+      AgentActivityMachine.reduce(
+        state, event,
+        context: AgentActivityContext(
+          now: start.addingTimeInterval(seconds), isVisible: false,
+          requestID: AgentRequestID(sessionID: session, key: "tick")))
+    }
+    let started = AgentActivityState(activity: .idle, source: .unconfirmed(since: start))
+    let drawn = reduce(.startupDialogDrawn, started, after: 4)
+    #expect(drawn.requests.map(\.id) == [AgentRequestID(sessionID: session, key: "startup")])
+    #expect(drawn.activity == .awaitingUser(.approval))
+    let guessed = reduce(.tick, started, after: 11)
+    #expect(guessed.requests.map(\.id) == drawn.requests.map(\.id))
+    #expect(guessed.requests.map(\.content) == drawn.requests.map(\.content))
+    // Answered, the agent still starts: its composer stays closed until its hooks speak.
+    #expect(drawn.source == started.source)
+    let answered = reduce(.userInput([0x0D]), drawn, after: 5)
+    #expect(answered.requests.isEmpty && answered.source == started.source)
+    let later = reduce(.tick, drawn, after: 11)
+    #expect(later.requests == drawn.requests)
+    #expect(reduce(.startupDialogDrawn, later, after: 12).requests == drawn.requests)
+    #expect(feed(.channelConfirmed, to: drawn).requests.isEmpty)
+    // Hooks that spoke: no start is held any more.
+    let confirmed = feed(.channelConfirmed, to: started)
+    #expect(reduce(.startupDialogDrawn, confirmed, after: 4).requests.isEmpty)
+  }
+
   @Test("Hooks silent past their delay: a startup dialog is most likely waiting, until they speak")
   func startup() {
     let started = AgentActivityState(

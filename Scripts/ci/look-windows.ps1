@@ -446,6 +446,11 @@ try {
   Test-Columns
   if ($problems) { throw ($problems -join "`n") }
 } catch {
+  # What the stand-in agents reported: whether a request was ever asked (#915).
+  Get-ChildItem (Join-Path $work 'requests-*\AgentActivity\*.log') -ErrorAction SilentlyContinue | ForEach-Object {
+    $mode = $_.Directory.Parent.Name
+    Copy-Item $_.FullName (Join-Path $Output "agent-$mode-$($_.Name)") -ErrorAction SilentlyContinue
+  }
   Write-Crash
   throw
 } finally {

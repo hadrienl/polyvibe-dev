@@ -84,6 +84,8 @@ public enum AgentActivityInput: Hashable, Sendable {
   case userInput([UInt8])
   /// Polyvibe typed the answer to this request into the terminal (#40).
   case answerSent(AgentRequestID)
+  /// The screen of an agent still starting ends on a dialog (#915).
+  case startupDialogDrawn
   /// Time passed: the deadlines the state is waiting on are checked.
   case tick
 }
@@ -225,21 +227,19 @@ public enum AgentActivityMachine {
         next.awaitNextStartupDialog(after: prompt, context: context)
       }
 
+    case .startupDialogDrawn:
+      // Read before the hooks' silence says it: the same guess, sooner, never a second one. The
+      // agent still starts: once answered, another dialog may follow, and nothing is to be typed
+      // before its hooks speak or their time is up.
+      guard case .unconfirmed = next.source else { break }
+      next.guessStartupDialog(context: context)
+
     case .tick:
       if case .unconfirmed(let since) = next.source,
         context.now.timeIntervalSince(since) >= confirmationTimeout.seconds
       {
         next.source = .inferred
-        // Hooks that stay silent are held back by a dialog of the CLI's start, most likely: the
-        // user is told there is one to answer (#273). The first word of the hooks takes it away.
-        if next.requests.isEmpty {
-          next.enqueue(
-            AgentRequestNotice(
-              content: .inTerminal(AgentTerminalPrompt(kind: .startup, message: nil)),
-              reference: AgentToolReference(tool: nil), isShown: true, key: "startup"),
-            kind: .approval, tool: nil, context: context)
-          if !next.requests.isEmpty { next.activity = .awaitingUser(.approval) }
-        }
+        next.guessStartupDialog(context: context)
       }
       if !next.isStructured, next.activity == .working,
         let last = next.lastOutputAt ?? next.lastUserInputAt,
@@ -666,6 +666,18 @@ extension AgentActivityState {
     } else {
       requests.append(request)
     }
+  }
+
+  /// A dialog of the CLI's start holds its hooks back, most likely: the user is told there is one
+  /// to answer (#273). The first word of the hooks takes it away.
+  mutating func guessStartupDialog(context: AgentActivityContext) {
+    guard requests.isEmpty else { return }
+    enqueue(
+      AgentRequestNotice(
+        content: .inTerminal(AgentTerminalPrompt(kind: .startup, message: nil)),
+        reference: AgentToolReference(tool: nil), isShown: true, key: "startup"),
+      kind: .approval, tool: nil, context: context)
+    if !requests.isEmpty { activity = .awaitingUser(.approval) }
   }
 
   /// A dialog of the start read off the screen was answered, the hooks still silent: another may

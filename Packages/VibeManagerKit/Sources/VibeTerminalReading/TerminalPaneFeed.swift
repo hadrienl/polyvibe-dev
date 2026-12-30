@@ -101,6 +101,8 @@ public final class TerminalPaneFeed: TerminalViewSource {
 
   private let onMain: OnMain
   private let suspensionDelay: Duration
+  /// Whether the process runs in a Windows console: it draws its own screen, from the top, and
+  /// knows nothing of what is above it.
   private let consoleErasesScreen: Bool
   private let commands: AsyncStream<Command>.Continuation
 
@@ -435,7 +437,8 @@ public final class TerminalPaneFeed: TerminalViewSource {
     if keptSize != nil {
       keptSize = size
     } else {
-      screen.resize(columns: size.columns, rows: size.rows)
+      screen.resize(
+        columns: size.columns, rows: size.rows, growsFromBottom: consoleErasesScreen)
     }
   }
 
@@ -452,7 +455,7 @@ public final class TerminalPaneFeed: TerminalViewSource {
     let own = ownSize
     keptSize = size == nil ? nil : own
     let next = size ?? own
-    screen.resize(columns: next.columns, rows: next.rows)
+    screen.resize(columns: next.columns, rows: next.rows, growsFromBottom: consoleErasesScreen)
   }
 
   /// Whether a view measured the terminal: until then its size is nobody's.

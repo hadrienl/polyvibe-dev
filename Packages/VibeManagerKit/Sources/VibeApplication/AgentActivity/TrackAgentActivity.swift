@@ -717,6 +717,37 @@ public actor TrackAgentActivity {
     .startup, .update, .trust, .imports,
   ]
 
+  /// Whether the screen of an agent still starting ends on a dialog: one its keymap knows, or
+  /// options numbered over the keys that take and leave them, or words over the keys that confirm
+  /// them — and no prompt at rest. A message of a resumed conversation may start as an option does,
+  /// `› 1. Fix the bug`: without such keys under it, it is none.
+  public func showsStartupDialog(_ text: String, in id: SessionID) -> Bool {
+    guard let state = sessions[id]?.state, case .unconfirmed = state.source,
+      let keymap = sessions[id]?.decoder?.answerKeymap, !keymap.showsPromptAtRest(onScreen: text)
+    else { return false }
+    return keymap.startupDialog(onScreen: text) != nil
+      || AgentPanelRecognition.awaitsConfirmation(screen: text)
+      || (AgentDialogScreen(screen: text) != nil
+        && AgentPanelRecognition.waitsForUser(screen: text))
+  }
+
+  /// The dialog `showsStartupDialog` read holds the start: the request its hooks' silence would
+  /// bring after `confirmationTimeout` comes now, the very same (#915). `false` when the agent
+  /// spoke meanwhile, or waits on something else.
+  @discardableResult
+  public func startupDialogDrawn(_ text: String, in id: SessionID) -> Bool {
+    guard showsStartupDialog(text, in: id), var tracked = sessions[id],
+      tracked.state.requests.isEmpty
+    else { return false }
+    let previous = tracked.state
+    tracked.state = reduce(
+      tracked.state, .startupDialogDrawn, for: id,
+      requestID: AgentRequestID(sessionID: id, key: "tick"))
+    sessions[id] = tracked
+    changed(id, from: previous)
+    return true
+  }
+
   /// The dialog a session's start waits on, read off its screen: one the keymap answers — an
   /// update offered, a folder to trust, external imports to allow — takes the place of the
   /// request that only guessed a dialog is there; the prompt at rest says there is none, or none

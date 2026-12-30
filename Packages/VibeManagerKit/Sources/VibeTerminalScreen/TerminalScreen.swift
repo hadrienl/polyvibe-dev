@@ -118,12 +118,31 @@ public final class TerminalScreen {
     applyTheme()
   }
 
-  public func resize(columns: Int, rows: Int) {
+  /// Made taller, the emulator takes lines back from the history to fill its top. With
+  /// `growsFromBottom` they stay there, and the new rows are blank, under the others: a Windows
+  /// console knows nothing of that history, draws its own screen again from the top, and would
+  /// erase them for good (#915).
+  public func resize(columns: Int, rows: Int, growsFromBottom: Bool = false) {
     guard columns > 0, rows > 0, columns != terminal.cols || rows != terminal.rows else { return }
+    if growsFromBottom, rows > terminal.rows { addRowsAtBottom(rows - terminal.rows) }
     terminal.resize(cols: columns, rows: rows)
     selection.active = false
     linkHighlight = []
     needsDisplay = true
+  }
+
+  /// The height alone, before any change of width, which folds the lines anew.
+  private func addRowsAtBottom(_ count: Int) {
+    let history = terminal.lineCount - terminal.rows
+    let shown = terminal.buffer.yDisp
+    terminal.resize(cols: terminal.cols, rows: terminal.rows + count)
+    let taken = history - (terminal.lineCount - terminal.rows)
+    guard taken > 0 else { return }
+    for _ in 0..<taken { terminal.scroll() }
+    terminal.buffer.y = max(0, terminal.buffer.y - taken)
+    terminal.buffer.savedY = max(0, terminal.buffer.savedY - taken)
+    // Scrolled up by the user, it still shows the same lines.
+    if shown < history { terminal.buffer.yDisp = shown }
   }
 
   /// What the view draws now. Reading it clears `needsDisplay`.
