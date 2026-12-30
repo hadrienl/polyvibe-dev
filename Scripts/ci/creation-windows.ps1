@@ -405,6 +405,12 @@ try {
     param($r) $r.panel -and @($r.panelAnswer).Count -eq 2 }
   Start-Sleep -Seconds 1
   Save-Screen 'panel-back'
+  # The pointer is elsewhere: its close button is not the red of one pointed at.
+  $bitmap = New-Object System.Drawing.Bitmap (Join-Path $Output 'creation-panel-back.png')
+  $colour = $bitmap.GetPixel($x - 12, $y - 8)
+  $bitmap.Dispose()
+  if ($colour.R -gt 180 -and $colour.G -lt 90) { Stop-Proof "the panel's close button stayed red ($colour)" }
+  'OK: its close button is at rest'
 } finally {
   [PolyvibeCreation.Native]::SystemParametersInfoW(0x1043, 0, [IntPtr] $animated, 0) | Out-Null
   foreach ($started in @($other, $process)) {

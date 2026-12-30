@@ -174,6 +174,9 @@
       guard let handle = window.getHWND(), !IsWindowVisible(handle) else { return }
       place(handle)
       dress()
+      // Hidden by its close button, it was never told that the pointer had left it, and the button
+      // stayed red (as in `SettingsPresence.show`).
+      SendMessageW(handle, UINT(WM_NCMOUSELEAVE), 0, 0)
       try? window.appWindow.show(false)
       // HWND_TOPMOST, a cast in C that Swift does not import.
       SetWindowPos(
