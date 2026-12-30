@@ -175,13 +175,20 @@ struct CodexHeldProfile {
       guard keys.first == "filesystem" || keys.first == "workspace_roots",
         case .some(.some(let access)) = Self.access(keys, setting.value)
       else { return nil }
+      guard !held.meets(keys) else { return nil }
+      if access == "deny" {
+        // What a project forbids holds over what the user reads. Said of every folder of the
+        // workspace, it is not carried to one taken out of it.
+        let isEverywhere = [":workspace_roots", ":project_roots"].contains(keys[1])
+        guard !said.meets(keys), !isEverywhere || !said.values.values.contains("true")
+        else { return nil }
+        held.set(keys, "deny")
+        continue
+      }
       if held.values[keys] != nil { continue }
       if let own = said.values[keys] {
         held.set(keys, own)
       } else if said.meets(keys) {
-        return nil
-      } else if access == "deny", held.meets(keys) {
-        // Forbidden whole by the project, where the user's word was just said again in part.
         return nil
       } else if access == "true" {
         held.set(keys, "false")

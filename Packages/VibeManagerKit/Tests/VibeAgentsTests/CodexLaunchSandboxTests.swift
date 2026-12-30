@@ -253,6 +253,33 @@ struct CodexLaunchSandboxTests {
       + "[permissions.dev.workspace_roots]\n\"~/other\" = true\n[permissions.dev.filesystem.\":workspace_roots\"]\n\"**/.env\" = \"deny\""
     let whole = "[permissions.dev.filesystem]\n\"~/other\" = \"deny\""
     #expect(sandbox(user: [roots], project: [whole]) == lost)
+    let everywhere = "[permissions.dev.filesystem.\":workspace_roots\"]\n\"secret\" = \"deny\""
+    #expect(sandbox(user: [roots], project: [everywhere]) == lost)
+    #expect(
+      sandbox(user: [own], project: [everywhere])
+        == CodexLaunchSandbox(options: [
+          "permissions.dev={'filesystem'={':workspace_roots'={'secret'=\"deny\"}}}", named,
+        ]))
+    // What it forbids holds over what the user reads or writes there.
+    for right in ["read", "write"] {
+      #expect(
+        sandbox(
+          user: [select + "[permissions.dev.filesystem]\n\"/b\" = \"\(right)\""],
+          project: ["[permissions.dev.filesystem]\n\"/b\" = \"deny\""])
+          == CodexLaunchSandbox(options: [
+            "permissions.dev={'filesystem'={'/b'=\"deny\"}}", named,
+          ]), "\(right)")
+    }
+    // Forbidden whole, then opened in part, in either order.
+    let based =
+      select + "[permissions.dev]\nextends = \"base\"\n[permissions.base]\ndescription = \"\""
+    let parts = [
+      "[permissions.dev.filesystem]\n\"/x\" = \"deny\"\n",
+      "[permissions.base.filesystem.\"/x\"]\n\"a\" = \"read\"\n",
+    ]
+    for text in [parts.joined(), parts.reversed().joined()] {
+      #expect(sandbox(user: [based], project: [text]) == lost, "\(text)")
+    }
     // The strongest file is the one followed, as Codex does.
     #expect(sandbox(user: [#"default_permissions = ":workspace""#, own]) == .workspace)
     #expect(sandbox(user: ["model = \"gpt-5.2\"", own]) == CodexLaunchSandbox(options: [named]))
