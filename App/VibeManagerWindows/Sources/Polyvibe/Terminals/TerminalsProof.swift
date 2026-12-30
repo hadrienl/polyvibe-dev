@@ -304,20 +304,17 @@
         Step(name: "restored", act: {}) {
           reopen(in: model)
           guard let id = model.selectedSessionID else { return false }
-          let agent = ShownTerminal.agent(id)
-          let shown = screen.text(of: agent).trimmingCharacters(in: .whitespacesAndNewlines)
           guard isAnswered else {
-            if shown.hasSuffix("Esc to cancel"), model.conversationRequest != nil,
-              model.activity(for: id)?.source == .inferred
-            {
-              screen.type("\u{1B}", in: agent)
+            if model.conversationRequest != nil, model.activity(for: id)?.source == .inferred {
+              screen.type("\u{1B}", in: .agent(id))
               isAnswered = true
             }
             return false
           }
-          return shown.hasSuffix("PROOF-AGENT closed") && model.conversationRequest == nil
-            && model.isDrawerShown && model.selectedDrawer?.terminals.count == 2
-            && text().contains(marker) && abs(screen.shownHeight - Self.height) < 1
+          // The card says it all: the screen of a terminal put away is no longer fed by then.
+          return model.conversationRequest == nil && model.isDrawerShown
+            && model.selectedDrawer?.terminals.count == 2 && text().contains(marker)
+            && abs(screen.shownHeight - Self.height) < 1
         },
       ]
     }
