@@ -78,14 +78,12 @@
         self.window = window
         tell(isShown: true)
         let hide: @MainActor () -> Bool = { [weak self, weak window] in
+          guard let self, let shown = window?.appWindow else { return false }
+          // First: a question over the window goes while it is still on screen.
+          if self.isShown { onHide() }
           // Not hidden: closed as it would have been.
-          guard let self, let shown = window?.appWindow, (try? shown.hide()) != nil else {
-            return false
-          }
-          if self.isShown {
-            self.tell(isShown: false)
-            onHide()
-          }
+          guard (try? shown.hide()) != nil else { return false }
+          self.tell(isShown: false)
           return true
         }
         WindowPlacement.holdClose(of: window, hide)
