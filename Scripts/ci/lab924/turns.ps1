@@ -26,6 +26,7 @@ public static class G {
   public static int Owner(IntPtr w) { uint p; GetWindowThreadProcessId(w, out p); return (int)p; }
   // Alt+F4, only ever to a window of the program looked at.
   public static bool CloseByKeys(IntPtr w, int process) { if (GetForegroundWindow() != w || Owner(w) != process) return false; Keys(0x12, 0x73); return true; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string n);
   public static double Now() { return (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency; }
   public static void Keys(params int[] keys) {
     foreach (int k in keys) keybd_event((byte)k, (byte)MapVirtualKeyW((uint)k, 0), 0, UIntPtr.Zero);
@@ -70,7 +71,9 @@ function Open-Settings {
 # The settings window in front, or zero after five seconds.
 function Wait-Settings { $c = [Diagnostics.Stopwatch]::StartNew(); while ($c.ElapsedMilliseconds -lt 5000) { $w = [G]::GetForegroundWindow(); if ($w -ne $main -and $w -ne [IntPtr]::Zero -and [G]::IsWindowVisible($w) -and [G]::Owner($w) -eq $app.Id) { return $w }; Start-Sleep -Milliseconds 20 }; return [IntPtr]::Zero }
 $rows = New-Object Collections.Generic.List[string]; $turn = 0
-$other = Start-Process cmd.exe -PassThru -ArgumentList '/k', 'title other'; Start-Sleep 2; $other.Refresh(); $aside = $other.MainWindowHandle
+$other = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', '"Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = \"other924\"; [Windows.Forms.Application]::Run($f)"'
+$aside = [IntPtr]::Zero; foreach ($i in 1..60) { Start-Sleep -Milliseconds 250; $aside = [G]::FindWindowW([NullString]::Value, 'other924'); if ($aside -ne [IntPtr]::Zero) { break } }
+if ($aside -eq [IntPtr]::Zero) { throw 'no other window' }; [void][G]::ShowWindow($aside, 5)
 [void][G]::SetWindowPos($aside, [IntPtr]::Zero, 1500, 850, 300, 150, 0x14)
 foreach ($which in 'warm', 'before', 'after', 'after', 'before', 'before', 'after') {
   $turn++; $root = "$t\s\$turn"; $null = New-Item -ItemType Directory -Force "$root\work"; Theme 1
@@ -86,8 +89,8 @@ foreach ($which in 'warm', 'before', 'after', 'after', 'before', 'before', 'afte
   }
   function Everyday([string] $State) {
     foreach ($i in 1..2) { Paced $State 'theme' { Theme 0 } 1800; Paced $State 'theme' { Theme 1 } 1800 }
-    foreach ($i in 1..3) { Paced $State 'away-and-back' { [void][G]::SetForegroundWindow($aside); Start-Sleep -Milliseconds 400; [void][G]::SetForegroundWindow($main) } 700 }
-    foreach ($i in 1..2) { Paced $State 'text-size' { [G]::Keys(0x11, 0xBB) } 1000; Paced $State 'text-size' { [G]::Keys(0x11, 0x30) } 1000 }
+    foreach ($i in 1..3) { Paced $State 'away-and-back' { [void][G]::SetForegroundWindow($aside); Start-Sleep -Milliseconds 400; if ([G]::GetForegroundWindow() -ne $aside) { $rows.Add("$which`t$turn`t$State`taway-and-back`tNOT AWAY") }; [void][G]::SetForegroundWindow($main) } 700 }
+    foreach ($i in 1..2) { Paced $State 'text-size' { [G]::Keys(0x11, 0x6B) } 1000; Paced $State 'text-size' { [G]::Keys(0x11, 0x30) } 1000 }
     foreach ($k in 1, 2, 3, 1) { Paced $State 'switch' { [G]::Keys(0x11, 0x30 + $k) } }
     foreach ($i in 1..2) { Paced $State 'rest' { } 1500 }
   }
@@ -108,6 +111,7 @@ foreach ($which in 'warm', 'before', 'after', 'after', 'before', 'before', 'afte
       $r = [G]::Look({ Open-Settings }, 0, 0, 1900, 1000, 2200); $rows.Add("$which`t$turn`t$State`t$name`tpixels`t$([int]$r[0])`t$([int]$r[1])"); Close-Settings $State $name (Wait-Settings) }
     foreach ($i in 1..$Timed) { Paced $State 'settings-again' { Open-Settings } 1600; Close-Settings $State 'settings-again' (Wait-Settings) }
   }
+  if ($which -eq 'warm') { foreach ($k in 0xBB, 0x6B) { [G]::Keys(0x11, 0x31); Start-Sleep 1; $r = [G]::Look({ [G]::Keys(0x11, $k) }, 300, 100, 1200, 800, 1500); "text size, key $($k): first $([int]$r[0]) last $([int]$r[1])"; [G]::Keys(0x11, 0x30); Start-Sleep 1 } }
   if ($which -ne 'warm') { Everyday 'never-opened'; Resizes 'never-opened' 3 }
   Openings 'quiet' 3 3
   if ($which -ne 'warm') {

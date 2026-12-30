@@ -104,9 +104,12 @@
       }
 
       private static func show(_ window: NativeWindow) {
+        guard let hwnd = window.getHWND() else { return }
+        // Hidden by its close button, it was never told that the pointer had left it: the button
+        // stayed red, whatever was done in the window next.
+        SendMessageW(hwnd, UINT(WM_NCMOUSELEAVE), 0, 0)
         try? window.appWindow?.show()
         // Hidden while it was minimised.
-        guard let hwnd = window.getHWND() else { return }
         if IsIconic(hwnd) { ShowWindow(hwnd, SW_RESTORE) }
         // Its screen is gone.
         if MonitorFromWindow(hwnd, DWORD(MONITOR_DEFAULTTONULL)) == nil {

@@ -93,7 +93,7 @@ foreach ($which in 'before', 'after') {
     if ($which -eq 'before') { $names.Add($Name) }
   }
   # Always at the same place: a new window takes another at each opening.
-  function Settings([int] $Width = 960, [int] $Height = 790) { Open-Settings; $script:w = Wait-Settings; if ($w -eq [IntPtr]::Zero) { "$which NOT OPENED"; return }; Start-Sleep -Milliseconds 700; [void][G]::SetWindowPos($w, [IntPtr]::Zero, 420, 120, $Width, $Height, 0x14); Start-Sleep -Milliseconds 500 }
+  function Settings([int] $Width = 960, [int] $Height = 790) { Open-Settings; $script:w = Wait-Settings; if ($w -eq [IntPtr]::Zero) { Open-Settings; $script:w = Wait-Settings }; if ($w -eq [IntPtr]::Zero) { "$which NOT OPENED"; return }; Start-Sleep -Milliseconds 700; [void][G]::SetWindowPos($w, [IntPtr]::Zero, 420, 120, $Width, $Height, 0x14); Start-Sleep -Milliseconds 500 }
   function Page([int] $Y) { [G]::Click(420 + 95, 120 + $Y); Start-Sleep -Milliseconds 800 }
   function Leave {
     # In turn with the keyboard, the button and a message.
@@ -101,6 +101,7 @@ foreach ($which in 'before', 'after') {
     if ($left % 3 -eq 1) { if (-not [G]::CloseByKeys($w, $app.Id)) { "$which NOT IN FRONT" } } elseif ($left % 3 -eq 2) { $r = New-Object G+R; [void][G]::GetWindowRect($w, [ref]$r); [G]::Click($r.Rr - 31, $r.T + 23) } else { [void][G]::PostMessageW($w, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
     Start-Sleep -Milliseconds 900; if ($app.HasExited) { throw "$which ended when Settings was closed ($left)" }; if ([G]::IsWindowVisible($w)) { "$which NOT CLOSED ($left)" }; [void][G]::SetForegroundWindow($main); Start-Sleep -Milliseconds 300 }
   Copy-Item -Recurse "$t\p\data" "$t\p\data-$which"; Open "$t\p\data-$which"
+  [G]::Keys(0x11, 0x33); Start-Sleep 2
   Settings; Shot 'settings'; Leave; Shot 'settings-left'; Settings; Shot 'settings-again'
   $pages = [ordered]@{ conversation = 115; badges = 151; notifications = 187; claude = 255; codex = 291; web = 395; templates = 431; coordination = 467; worktrees = 503; voice = 539; archive = 575; privacy = 611; updates = 647; general = 79 }
   foreach ($p in $pages.Keys) { Page $pages[$p]; Shot "page-$p" 700; Leave; Settings; Shot "page-$p-again" 700 }
@@ -108,7 +109,7 @@ foreach ($which in 'before', 'after') {
   Page 115; [void][G]::SetCursorPos(1000, 500); foreach ($i in 1..6) { [G]::Wheel(-240); Start-Sleep -Milliseconds 80 }; Shot 'scrolled'; Leave; Settings; Shot 'scrolled-again'; Page 79
   # What changes while it is closed: the theme, the size of the text.
   Leave; Theme 0; Start-Sleep 2; Settings; Shot 'dark-again'; Page 115; Shot 'dark-conversation'; Leave
-  [G]::Keys(0x11, 0xBB); [G]::Keys(0x11, 0xBB); Theme 1; Start-Sleep 2; Settings; Shot 'larger-text'; Leave; [G]::Keys(0x11, 0x30); Start-Sleep 1; Settings; Shot 'usual-text'; Page 79
+  [G]::Keys(0x11, 0x6B); [G]::Keys(0x11, 0x6B); Theme 1; Start-Sleep 2; Settings; Shot 'larger-text'; Leave; [G]::Keys(0x11, 0x30); Start-Sleep 1; Settings; Shot 'usual-text'; Page 79
   # Sizes of Settings, kept or not by the next opening: the same one is asked again.
   [void][G]::SetWindowPos($w, [IntPtr]::Zero, 420, 120, 620, 480, 0x14); Shot 'settings-small'; [void][G]::SetWindowPos($w, [IntPtr]::Zero, 420, 120, 1300, 850, 0x14); Shot 'settings-large'; Leave
   # Closed right after it was opened, then opened: nothing may be left behind.
