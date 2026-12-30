@@ -191,8 +191,13 @@
       if change.kind == .replaced || (wasAtEnd && opens) {
         send(to: .end)
       } else if wasAtEnd, change.kind != .start {
-        // Not held there: the reader may go up between two changes of an answer.
-        showEndMark()
+        if change.blocks.contains(where: { !$0.pictures.isEmpty }) {
+          // Held there: an image read before the page has scrolled lays its message out again.
+          send(to: .end)
+        } else {
+          // Not held there: the reader may go up between two changes of an answer.
+          showEndMark()
+        }
       } else if let anchor {
         scroll(to: anchor.moved(by: change, lengths: lengths))
       }

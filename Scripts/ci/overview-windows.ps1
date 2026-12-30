@@ -154,7 +154,8 @@ function Test-Overview {
     (Join-Path $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY 'mock-overview.jsonl'),
     [System.IO.File]::ReadAllText($more))
   $null = Expect 'the image is shown, the page at its end' {
-    param($r, $o) $o.pictures -eq 1 -and $o.progress -gt 99 -and $o.passagePoint.Count -eq 2 }
+    param($r, $o) $o.pictures -eq 1 -and $o.progress -gt 99 -and $o.passagePoint.Count -eq 2 -and
+    $o.passagePoint[1] -gt $o.area[1] -and $o.passagePoint[1] -lt $o.area[3] }
   Save-Screen 'picture'
   Move-To 'passagePoint'
   Save-Screen 'offer'

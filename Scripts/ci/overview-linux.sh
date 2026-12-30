@@ -155,7 +155,7 @@ shot back
 /usr/bin/python3 "$scripts/overview_conversation.py" picture \
   >>"$work/transcripts/mock-overview.jsonl"
 expect "the image is shown and the table's cells wrap, the page at its end" \
-  "o['pictures'] == 1 and o['wrappedCells'] >= 9 and o['progress'] > 99 and o['passagePoint']"
+  "o['pictures'] == 1 and o['wrappedCells'] >= 9 and o['progress'] > 99 and o['area'][1] < o['passagePoint'][1] < o['area'][3]"
 shot picture
 at passagePoint
 shot offer

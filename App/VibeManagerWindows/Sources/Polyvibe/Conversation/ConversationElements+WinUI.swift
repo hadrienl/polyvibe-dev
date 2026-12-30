@@ -604,9 +604,13 @@
       }
       // As wide as its words when they fit on a line, else shared by how much each column says.
       let fits = lengths.reduce(0, +) < 80
+      // A narrow column keeps the width of its words, as on the Mac: shared, it would cut one.
+      let narrow = lengths.filter { $0 <= 16 }
+      let keepsNarrow = narrow.count < lengths.count && narrow.reduce(0, +) <= 40
       for length in lengths {
         grid.columnDefinitions.append(
-          fits ? Self.column(1, .auto) : Self.column(Double(min(max(length, 8), 48)), .star))
+          fits || (keepsNarrow && length <= 16)
+            ? Self.column(1, .auto) : Self.column(Double(min(max(length, 8), 48)), .star))
       }
       for (index, row) in cells.enumerated() {
         let definition = WinUI.RowDefinition()

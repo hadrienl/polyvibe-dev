@@ -304,6 +304,7 @@ public final class ConversationReader {
         text = builder.block(block, day: day)
       }
       // Not in what is kept: a bookmark set or taken away writes its block alone.
+      text.marked = []
       if !usesMarks {
         text.mark = nil
       } else if model.isBookmarked(block) {
