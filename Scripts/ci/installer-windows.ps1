@@ -176,7 +176,9 @@ function Hold([string] $File, [string] $Name, [switch] $ForGood) {
       'held'
       $deadline = (Get-Date).AddMinutes(3)
       while ((Get-Date) -lt $deadline) {
-        if (-not $ForGood -and (Select-String -Path $Log -SimpleMatch "Held: $File" -Quiet -ErrorAction SilentlyContinue)) { break }
+        # The installer makes its log after the file is held.
+        if (-not $ForGood -and (Test-Path $Log) -and
+          (Select-String -Path $Log -SimpleMatch "Held: $File" -Quiet)) { break }
         Start-Sleep -Milliseconds 100
       }
       Start-Sleep -Seconds 2
