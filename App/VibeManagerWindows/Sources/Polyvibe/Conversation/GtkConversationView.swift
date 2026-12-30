@@ -53,6 +53,8 @@
     /// short of the one wanted.
     private var sent: (to: Destination, until: ContinuousClock.Instant)?
     private static let settlingTime = Duration.milliseconds(500)
+    /// Until when a page scrolled to its end may still be on its way there, without being held.
+    private var nearsEnd: ContinuousClock.Instant?
     private var tellsRows = false
 
     private let text: Gtk.TextView
@@ -717,7 +719,8 @@
         blocks[index].pictures.contains { ConversationPictures.key(of: $0) == key }
       }
       guard !changed.isEmpty else { return }
-      let wasAtEnd = staysAtEnd
+      let isNearing = destination == nil && nearsEnd.map { ContinuousClock.now < $0 } == true
+      let wasAtEnd = staysAtEnd || isNearing
       let anchor = wasAtEnd || destination != nil ? nil : topAnchor()
       let caret = caretAnchors()
       for index in changed { replace(index..<index + 1, with: [blocks[index]]) }
@@ -1299,7 +1302,16 @@
       tellRows()
     }
 
-    private func showEndMark() { gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1) }
+    private func showEndMark() {
+      nearsEnd = ContinuousClock.now + .milliseconds(300)
+      gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1)
+    }
+
+    /// The reader scrolls: the page is no longer sent anywhere.
+    private func letGo() {
+      sent = nil
+      nearsEnd = nil
+    }
 
     private func reachDestination() {
       switch destination {
@@ -1700,13 +1712,13 @@
       if let wheel = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL) {
         gtk_event_controller_set_propagation_phase(wheel, GTK_PHASE_CAPTURE)
         GtkSignals.onScroll(UnsafeMutableRawPointer(wheel), "scroll") { [weak self] _, _ in
-          self?.sent = nil
+          self?.letGo()
           return false
         }
         gtk_widget_add_controller(scrolled.widgetPointer, wheel)
       }
       NativeInput.observeKeys(of: text) { [weak self] key in
-        self?.sent = nil
+        self?.letGo()
         guard let self, key.name == .enter, key.isPlain, let action = self.actionAtCaret() else {
           return false
         }
@@ -1832,7 +1844,7 @@
     }
 
     func scroll(by distance: Double) {
-      sent = nil
+      letGo()
       gtk_adjustment_set_value(adjustment, gtk_adjustment_get_value(adjustment) + distance)
     }
 

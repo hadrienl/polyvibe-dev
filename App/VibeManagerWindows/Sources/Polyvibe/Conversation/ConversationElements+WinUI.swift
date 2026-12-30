@@ -606,7 +606,9 @@
       let fits = lengths.reduce(0, +) < 80
       // A narrow column keeps the width of its words, as on the Mac: shared, it would cut one.
       let narrow = lengths.filter { $0 <= 16 }
-      let keepsNarrow = narrow.count < lengths.count && narrow.reduce(0, +) <= 40
+      // The sides of a cell count for four letters: the long columns keep most of the room.
+      let keepsNarrow =
+        narrow.count < lengths.count && narrow.reduce(0) { $0 + $1 + 4 } <= 52
       for length in lengths {
         grid.columnDefinitions.append(
           fits || (keepsNarrow && length <= 16)
