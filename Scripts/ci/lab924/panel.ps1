@@ -103,7 +103,7 @@ while ($clock.Elapsed.TotalMinutes -lt 9 -and $launch -lt 4) {
       $seen["$panel"] = 1; Start-Sleep -Milliseconds 700
       if ($launch -eq 1 -and $round -eq 1) { $b = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$Output\panel.png"); $g.Dispose(); $b.Dispose() }
       $r = New-Object G+R; [void][G]::GetWindowRect($panel, [ref]$r)
-      $by = ('button', 'message', 'command')[$round % 3]
+      $by = ('message', 'button', 'command', 'button')[$launch % 4]
       if ($by -eq 'button') { [G]::Click($r.Rr - 28, $r.T + 14) } elseif ($by -eq 'message') { [void][G]::PostMessageW($panel, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } else { [void][G]::PostMessageW($panel, 0x112, [IntPtr]0xF060, [IntPtr]::Zero) }
       Start-Sleep -Milliseconds 900; "launch $launch round $round closed by $by`: still a window $([G]::IsWindow($panel)), visible $([G]::IsWindowVisible($panel)), application ended $($app.HasExited)"
     }
