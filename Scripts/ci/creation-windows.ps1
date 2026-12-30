@@ -392,7 +392,9 @@ try {
         [PolyvibeCreation.Native]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
       }
     }
-    $null = Expect "closed by $way, it leaves the screen" { param($r) -not $r.panel }
+    # Its request still waits and Polyvibe is still behind: nothing else hid it.
+    $null = Expect "closed by $way, it leaves the screen" {
+      param($r) -not $r.panel -and -not $r.active -and (@($r.cards) -join ',') -eq 'Background' }
     if (-not [PolyvibeCreation.Native]::IsWindow($panel)) { Stop-Proof "closed by $way, its window is gone" }
     [PolyvibeCreation.Native]::SetCursorPos(10, 10) | Out-Null
     Ask 'allow first'
