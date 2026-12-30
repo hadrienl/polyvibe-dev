@@ -95,6 +95,11 @@
           font-size: 0.86em; font-weight: 600; }
         .polyvibe-overview-filter > button { color: \(theme.secondaryText.hex); min-height: 20px;
           padding: 2px 8px; }
+        button.polyvibe-way-to-end { background: \(theme.raised.hex); color: \(theme.text.hex);
+          border: 1px solid \(theme.border.hex); border-radius: 14px; min-width: 26px;
+          min-height: 26px; padding: 0; font-weight: 600; box-shadow: 0 2px 6px rgba(0,0,0,0.2); }
+        button.polyvibe-way-to-end.words { padding: 0 12px; }
+        button.polyvibe-way-to-end:hover { background: \(theme.surface.hex); }
         """)
       showLook()
     }

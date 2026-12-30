@@ -2219,11 +2219,11 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   `TextHighlighter`, not `RichTextBlock`, `Paragraph` nor `LineBreak`. A line break is a run that
   holds one; a link, a `Hyperlink`; the ground of code inside a sentence, a `TextHighlighter`.
   Code takes Cascadia Mono, then Consolas, as the terminal does.
-- **Not ported, as the ticket's view goes:** tables are aligned columns of monospaced text on Linux,
-  a grid on Windows only (#881); message dates and day separators, the button
-  that runs a command link (shown as its path), the answers to a request under a tool (#496 and
-  later), images, the count on the jump to the bottom. The overview, the bookmarks and the moments came
-  with #903, below.
+- **Not ported yet (#913):** images; tables on Linux are columns aligned by tabs in a drawn frame,
+  a grid on Windows only (#881); a bookmark marks a whole message. The link to a local launcher, which the
+  Mac runs with its own `open`, stays the path it is. A request is shown and answered in the card above
+  the composer (#886, below), not under its call: nothing is missing there. The overview, the bookmarks and
+  the moments came with #903, below.
 - **The interface proof:** `POLYVIBE_CONVERSATION_REPORT` has the window show a made-up conversation
   of 2,000 entries (`ConversationSample`: every kind of block) instead of the session selected, and
   write the time to read it, to write its page, until the view is idle again, and to add a page of
@@ -2235,6 +2235,32 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   character off would show it); that a `Run` holding `\n` breaks the line in a `TextBlock` on every
   Windows 10 1809+ build; selection by keyboard and Narrator's and Orca's reading of the view;
   GNOME's monospaced font on a desktop that sets one.
+
+### Dates, the way back to the end, commands to run (#913)
+
+- **Dates:** the model says which message opens a day (`ConversationDays`) and what today is
+  (`CalendarClock`), as on the Mac; `ConversationTextBuilder` writes the day over the message and the
+  time under it, whose full date is under the pointer (`ConversationDates`). On Linux they are lines of
+  the page's text, which Orca reads and which a copy leaves out (`ConversationTextLookup.copied`); on
+  Windows, elements apart from the messages. The clock looks at the day itself, ten minutes apart at
+  most and just past midnight: Foundation's notifications of the Mac are not counted on there. It has
+  Foundation forget the time zone it read first. Foundation's current locale is English there whatever
+  the system's: the dates of the conversation are given the language of the texts, in
+  the region the system asks for it in (`PortableLocalization.systemLocale`): `en-GB` is not `en-US`.
+- **Back to the end (#619):** the rule and the count are the model's (`ConversationScrollState`), told
+  by `ConversationOverviewDriver` what the page shows, with the overview or without. A page that stops before the
+  end of the conversation is never at its end. A page is followed within 24 points of its end, the
+  model's own tolerance, where the views had 8: between the two, messages were neither followed nor counted.
+- **Commands to run (#548):** the checks are the Mac's (`ShellCommandBlock`, `canRunShellCommand`,
+  `runShellCommand`): one plain line of 100 characters at most opening on `!`, in an answer of the agent's
+  own, never in a sub-agent's work, a plan or a message; an agent with a shell mode, ready to take it.
+  `ConversationReader` checks the command again as it leaves. The block wraps, so that it is read whole.
+  Whether it can be run is beside the block's text (`ConversationTextBlock.canRun`): Linux writes nothing
+  again when it changes, Windows only enables or dims its buttons. On Linux the button is drawn, for the
+  pointer only, as the one that copies; it runs only when pressed and released on it,
+  and not greyed at either.
+- **The interface proof:** `overview-linux.sh` and `overview-windows.ps1` run a command with a real click,
+  scroll up, have three messages arrive and come back with the button.
 
 ### The overview, bookmarks and moments (#903)
 

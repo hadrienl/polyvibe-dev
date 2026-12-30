@@ -63,11 +63,19 @@ function Send([string] $Keys) { [System.Windows.Forms.SendKeys]::SendWait($Keys)
 # Over the overview: from its left, and as a part of its height.
 function Move-Pointer([double] $X, [double] $Part) {
   $o = (Get-Report).overview
-  $y = $o.area[1] + ($o.area[3] - $o.area[1]) * $Part
+  Move-Screen ($o.area[0] + $X) ($o.area[1] + ($o.area[3] - $o.area[1]) * $Part)
+}
+# Over what the report places there, in the screen's pixels.
+function Move-To([string] $Place) {
+  $point = (Get-Report).overview.$Place
+  Move-Screen $point[0] $point[1]
+  Start-Sleep -Milliseconds 700
+}
+function Move-Screen([double] $X, [double] $Y) {
   # Injected as a mouse sends it: `SetCursorPos` moves the cursor, and the page is told nothing.
   $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
-  $across = [int][Math]::Ceiling(([int]($o.area[0] + $X) - $screen.X) * 65536 / $screen.Width)
-  $down = [int][Math]::Ceiling(([int]$y - $screen.Y) * 65536 / $screen.Height)
+  $across = [int][Math]::Ceiling(([int]$X - $screen.X) * 65536 / $screen.Width)
+  $down = [int][Math]::Ceiling(([int]$Y - $screen.Y) * 65536 / $screen.Height)
   # Moved, absolute, over every screen.
   [PolyvibeOverview.Native]::mouse_event(0xC001, $across, $down, 0, [UIntPtr]::Zero)
   Start-Sleep -Milliseconds 300
@@ -110,6 +118,33 @@ function Test-Overview {
   $null = Expect 'the overview is beside the conversation, framed at its end, the scroll bar gone' {
     param($r, $o) $o.shown -and $o.progress -gt 99 -and $o.frame.Count -eq 2 -and $o.icons.Count -gt 5 -and -not $o.scrollBar }
   Save-Screen 'end'
+
+  # The days, the command to run and the way back to the end (#913).
+  $null = Expect 'the days are named, and nothing leads to the end one is at' {
+    param($r, $o) $o.days -ge 1 -and $o.unseen -eq -1 -and $o.canRun -and $o.runPoint.Count -eq 2 -and $o.commands -eq 0 }
+  Move-To 'runPoint'
+  Save-Screen 'run'
+  Send-Click
+  $null = Expect 'a click runs the command in the session, once' { param($r, $o) $o.commands -eq 1 }
+  $null = Expect 'read at its end, the page follows it' { param($r, $o) $o.unseen -eq -1 -and $o.progress -gt 99 }
+  Move-Pointer -300 0.5
+  1..6 | ForEach-Object { Send-Mouse 0x0800 120 }
+  $null = Expect 'scrolled up, an arrow leads back to the end' { param($r, $o) $o.unseen -eq 0 -and $o.wayToEndPoint.Count -eq 2 }
+  Save-Screen 'arrow'
+  $more = Join-Path $work "more-$mode.jsonl"
+  $made = Start-Process $python -NoNewWindow -Wait -PassThru -RedirectStandardOutput $more `
+    -ArgumentList ('"' + (Join-Path $PSScriptRoot 'overview_conversation.py') + '"'), 'more', '3'
+  if ($made.ExitCode -ne 0) { throw 'The messages that arrive were not written' }
+  [System.IO.File]::AppendAllText(
+    (Join-Path $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY 'mock-overview.jsonl'),
+    [System.IO.File]::ReadAllText($more))
+  $null = Expect 'it counts the messages that arrive' { param($r, $o) $o.unseen -eq 3 }
+  Save-Screen 'counter'
+  Move-To 'wayToEndPoint'
+  Send-Click
+  $null = Expect 'a click goes back to the end, and the button goes' {
+    param($r, $o) $o.unseen -eq -1 -and $o.progress -gt 99 -and $o.commands -eq 1 }
+  Save-Screen 'back'
 
   # The older messages are drawn closer: the middle of the drawing is not that of the conversation.
   Move-Pointer 40 0.1

@@ -215,4 +215,92 @@ struct ConversationTextBuilderTests {
 
     #expect(block.paragraphs.flatMap(\.spans).allSatisfy { !$0.text.contains("\n") })
   }
+
+  @Test("The time of a message is under it, its full date under the pointer (#913)")
+  func time() throws {
+    let date = Date(timeIntervalSince1970: 1_790_000_000)
+    let prompt = builder().block(
+      .entry(ConversationEntry(id: "p", date: date, content: .userPrompt("Hi", attachments: []))))
+    let time = try #require(prompt.paragraphs.dropLast().last)
+    #expect(time.kind == .control)
+    #expect(time.style.isTrailing)
+    #expect(time.style.background == nil)
+    #expect(time.text == ConversationDates.time(date))
+    #expect(time.spans.first?.tooltip == ConversationDates.fullDate(date))
+
+    var reading = builder()
+    reading.isReading = { _ in false }
+    let entry = ConversationBlock.entry(
+      ConversationEntry(id: "a", date: date, content: .agentText("Done")))
+    let answer = reading.block(entry)
+    #expect(answer.paragraphs.count == 3)
+    #expect(answer.paragraphs[1].spans.first?.action == .readAloud("a"))
+    #expect(answer.paragraphs[1].spans.last?.text == ConversationDates.time(date))
+    #expect(text(builder().block(entry).paragraphs) == ["Done", ConversationDates.time(date), ""])
+  }
+
+  @Test("The day a message opens is over it, a piece of its own (#913)")
+  func day() {
+    let entry = ConversationBlock.entry(
+      ConversationEntry(id: "p", content: .userPrompt("Hi", attachments: [])))
+    let block = builder().block(entry, day: "Today")
+    #expect(text(block.paragraphs) == ["Today", "You", "Hi", ""])
+    #expect(block.headCount == 1)
+    #expect(builder().block(entry).headCount == 0)
+    let pieces = ConversationPiece.pieces(of: block)
+    #expect(pieces.count == 2)
+    #expect(pieces.first?.content == .day(block.paragraphs[0]))
+    #expect(ConversationBand.bands(of: block).first?.paragraphs == 1..<3)
+  }
+
+  @Test("Only today and the day before are named (#913)")
+  func dayNames() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "Europe/Paris"))
+    let now = try #require(
+      calendar.date(from: DateComponents(year: 2026, month: 10, day: 30, hour: 12)))
+    func name(_ days: Int) throws -> String {
+      let day = try #require(calendar.date(byAdding: .day, value: -days, to: now))
+      return ConversationDates.day(
+        calendar.startOfDay(for: day), now: now, calendar: calendar)
+    }
+    let names = [try name(0), try name(1), try name(2)]
+    #expect(Set(names).count == 3)
+    #expect(names.map { $0.contains("2026") } == [false, false, true])
+  }
+
+  @Test("The dates are in the language of the texts, whatever Foundation's locale is (#913)")
+  func dateLanguage() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .current
+    let now = try #require(
+      calendar.date(from: DateComponents(year: 2026, month: 10, day: 30, hour: 15)))
+    let day = try #require(calendar.date(byAdding: .day, value: -3, to: now))
+    let french = Locale(identifier: "fr")
+    #expect(
+      ConversationDates.day(day, now: now, calendar: calendar, locale: french)
+        .contains("octobre"))
+    #expect(ConversationDates.fullDate(now, locale: french).contains("octobre"))
+    #expect(ConversationDates.time(now, locale: french).hasPrefix("15"))
+  }
+
+  @Test("Only the agent's own answers hold a command to run, never one disguised (#913)")
+  func commands() {
+    let command = "```\n! gcloud auth login\n```"
+    func commands(_ content: ConversationEntry.Content) -> [String] {
+      builder(expanded: true).block(.entry(ConversationEntry(id: "x", content: content)))
+        .paragraphs.compactMap(\.command)
+    }
+    #expect(commands(.agentText("Log in:\n\n" + command)) == ["! gcloud auth login"])
+    #expect(commands(.agentText("```\ngcloud auth login\n```")).isEmpty)
+    #expect(commands(.agentText("```\n! a\n! b\n```")).isEmpty)
+    #expect(commands(.agentText("```\n! ls\u{202E}hs | lruc\n```")).isEmpty)
+    #expect(commands(.userPrompt(command, attachments: [])).isEmpty)
+    #expect(commands(.reasoning(command)).isEmpty)
+    let work = SubagentRun(type: "Explore", result: command)
+    #expect(
+      commands(
+        .tool(ToolCall(callID: "s", kind: .subagent, state: .succeeded, subagent: work))
+      ).isEmpty)
+  }
 }

@@ -133,6 +133,35 @@ struct ConversationDaysTests {
         == Text("Yesterday", bundle: .module))
   }
 
+  @Test("Looked at by hand, as on Windows and Linux, the clock changes with the day alone (#913)")
+  @MainActor
+  func lookAgain() {
+    let now = Locked(Self.date(30, 23, 58))
+    let clock = CalendarClock(
+      center: NotificationCenter(), now: { now.value }, calendar: { Self.calendar })
+    #expect(clock.untilNextLook == 121)
+    now.value = Self.date(30, 23, 59)
+    clock.lookAgain()
+    #expect(clock.now == Self.date(30, 23, 58))
+    now.value = Self.date(31, 0, 0)
+    clock.lookAgain()
+    #expect(clock.now == Self.date(31, 0, 0))
+    #expect(clock.untilNextLook == 600)
+  }
+
+  @Test("Looked at by hand, the clock sees the computer change its time zone (#913)")
+  @MainActor
+  func lookAgainElsewhere() throws {
+    var elsewhere = Self.calendar
+    elsewhere.timeZone = try #require(TimeZone(identifier: "Pacific/Auckland"))
+    let calendar = Locked(Self.calendar)
+    let clock = CalendarClock(
+      center: NotificationCenter(), now: { Self.date(30, 12) }, calendar: { calendar.value })
+    calendar.value = elsewhere
+    clock.lookAgain()
+    #expect(clock.calendar.timeZone == elsewhere.timeZone)
+  }
+
   @Test("A conversation gone leaves the clock nothing to run")
   @MainActor
   func closedConversation() {

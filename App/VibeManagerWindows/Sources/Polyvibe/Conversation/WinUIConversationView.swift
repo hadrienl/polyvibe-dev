@@ -34,6 +34,15 @@
     private let offerGlyph = NativeLook.glyph(.bookmark, size: 14)
     private var offered: String?
     private var litBlock: String?
+    /// Back to the end of the conversation (#913), over its bottom while the reader is above.
+    private let wayToEnd = WinUI.Button()
+    private let wayToEndWords = WinUI.TextBlock()
+    private let wayToEndGlyph = NativeLook.glyph(.down, size: 12)
+    /// Under the pointer. WinUI looks its resources up once: their colours follow the theme.
+    private let wayToEndFill = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+    private let wayToEndStroke = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+    /// The messages it says came meanwhile; `nil` while it is hidden.
+    private(set) var unseen: Int?
 
     private let stack: WinUI.StackPanel
     private let elements: ConversationElements
@@ -61,6 +70,7 @@
       page.children.append(scrollViewer)
       offer = WinUI.Button()
       page.children.append(offer)
+      page.children.append(wayToEnd)
       elements.perform = { [weak self] in self?.perform($0) }
       // The first theme applied is often the one it starts with, which `applyTheme` skips.
       dressPage()
@@ -84,6 +94,7 @@
         MainActor.assumeIsolated { self?.paneChanged() }
       }
       dressOffer()
+      prepareWayToEnd()
       scrollViewer.viewChanged.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.viewChanged() }
       }
@@ -92,6 +103,15 @@
     // MARK: - Changes
 
     func apply(_ change: ConversationTextChange) {
+      if change.kind == .middle || change.kind == .end, change.keepsText(of: blocks),
+        zip(blocks[change.range], change.blocks).allSatisfy({ $0.mark == $1.mark })
+      {
+        // Only whether commands can be run: drawn again, the blocks would lose the text selected
+        // in them, and the button the keyboard.
+        blocks.replaceSubrange(change.range, with: change.blocks)
+        for block in change.blocks { elements.showWhetherRuns(block) }
+        return
+      }
       // Not the end of a page that stops before the conversation's: nobody follows that one.
       // The whole page: what stood for a conversation being read, or an earlier part of it.
       let opens = change.range == 0..<blocks.count
@@ -119,6 +139,7 @@
         go(to: offset + scrollViewer.extentHeight - extent)
       } else if clicked != nil {
         sent = nil
+        if wasAtEnd { driver?.leftEnd() }
       }
       if let clicked, let button = elements.title(of: clicked.target) {
         _ = try? button.focus(clicked.focus == .unfocused ? .programmatic : clicked.focus)
@@ -152,6 +173,7 @@
         left: theme.layout.sideMargin, top: theme.layout.topPadding,
         right: theme.layout.sideMargin, bottom: 20)
       offerGlyph.foreground = elements.brush(theme.secondaryText)
+      dressWayToEnd()
       dressOverview()
       fitColumn()
       if let image = theme.backdrop.localImage {
@@ -169,7 +191,8 @@
     /// A page read to its end stays there once its lines have wrapped again, or once the message
     /// typed under it has taken some of its height.
     private func sizeChanged(heightLost: Double) {
-      let end = scrollViewer.scrollableHeight - heightLost - 8
+      let end =
+        scrollViewer.scrollableHeight - heightLost - ConversationScrollState.bottomTolerance
       let (wasAtEnd, width) = (
         destination.map { $0 == .end } ?? (scrollViewer.verticalOffset >= end), stack.width
       )
@@ -302,9 +325,8 @@
       }
     }
 
-    private var isAtEnd: Bool {
-      currentOffset >= scrollViewer.scrollableHeight - 8
-    }
+    /// As near as the model takes for the end: it counts the messages that come from there on.
+    private var isAtEnd: Bool { distanceToEnd <= ConversationScrollState.bottomTolerance }
 
     private func viewChanged() {
       pending = nil
@@ -347,6 +369,7 @@
     private func placed(_ placement: ConversationOverviewLayout.Placement?) {
       scrollViewer.verticalScrollBarVisibility = placement == nil ? .auto : .hidden
       let reserved = placement?.reserved ?? 0
+      wayToEnd.margin = WinUI.Thickness(left: 0, top: 0, right: reserved, bottom: 10)
       guard scrollViewer.margin.right != reserved else { return }
       scrollViewer.margin = WinUI.Thickness(left: 0, top: 0, right: reserved, bottom: 0)
     }
@@ -366,6 +389,76 @@
       else { return nil }
       return children.getAt(UInt32(index))
     }
+
+    // MARK: - Back to the end
+
+    private func prepareWayToEnd() {
+      let row = WinUI.StackPanel()
+      row.orientation = .horizontal
+      row.spacing = 5
+      row.horizontalAlignment = .center
+      wayToEndWords.fontSize = 12.5
+      wayToEndWords.fontWeight = UWP.FontWeight(weight: 600)
+      row.children.append(wayToEndGlyph)
+      row.children.append(wayToEndWords)
+      wayToEnd.content = row
+      wayToEnd.minWidth = 28
+      wayToEnd.minHeight = 28
+      wayToEnd.height = 28
+      wayToEnd.cornerRadius = WinUI.CornerRadius(
+        topLeft: 14, topRight: 14, bottomRight: 14, bottomLeft: 14)
+      wayToEnd.horizontalAlignment = .center
+      wayToEnd.verticalAlignment = .bottom
+      wayToEnd.margin = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 10)
+      // What is being typed keeps the keyboard.
+      wayToEnd.allowFocusOnInteraction = false
+      wayToEnd.visibility = .collapsed
+      wayToEnd.click.addHandler { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.driver?.goToEnd() }
+      }
+      // WinUI's own, under the pointer, would let the lines read through.
+      if let resources = wayToEnd.resources {
+        for state in ["PointerOver", "Pressed"] {
+          _ = resources.insert("ButtonBackground\(state)", wayToEndFill)
+          _ = resources.insert("ButtonBorderBrush\(state)", wayToEndStroke)
+        }
+      }
+      dressWayToEnd()
+    }
+
+    private func dressWayToEnd() {
+      let theme = elements.theme
+      // Opaque, over the lines read.
+      wayToEnd.background = elements.brush(theme.raised)
+      wayToEnd.borderBrush = elements.brush(theme.border)
+      wayToEnd.borderThickness = WinUI.Thickness(left: 1, top: 1, right: 1, bottom: 1)
+      wayToEndGlyph.foreground = elements.brush(theme.text)
+      wayToEndWords.foreground = elements.brush(theme.text)
+      wayToEndFill.color = NativeLook.color(theme.raised)
+      wayToEndStroke.color = NativeLook.color(theme.accent)
+    }
+
+    func showWayToEnd(_ unseen: Int?) {
+      self.unseen = unseen
+      guard let unseen else {
+        if wayToEnd.focusState != .unfocused { _ = try? scrollViewer.focus(.programmatic) }
+        wayToEnd.visibility = .collapsed
+        return
+      }
+      let words = MomentLook.wayToEnd(unseen)
+      wayToEndWords.text = words
+      wayToEndWords.visibility = unseen > 0 ? .visible : .collapsed
+      // The arrow alone is a circle as tall as the pill with words.
+      let side = unseen > 0 ? 12.0 : 0
+      wayToEnd.padding = WinUI.Thickness(left: side, top: 0, right: side, bottom: 0)
+      WinUI.AutomationProperties.setName(wayToEnd, words)
+      WinUI.ToolTipService.setToolTip(wayToEnd, unseen > 0 ? nil : words)
+      wayToEnd.visibility = .visible
+    }
+
+    /// The buttons a script presses: for the interface's proof.
+    var wayToEndButton: WinUI.FrameworkElement? { unseen == nil ? nil : wayToEnd }
+    var runButton: WinUI.FrameworkElement? { elements.drawnRunButton }
 
     // MARK: - Bookmarks
 
@@ -428,7 +521,8 @@
       }
       offer.margin = WinUI.Thickness(
         left: max(columnLeft - ConversationElements.markWidth, 0),
-        top: max(row.top - scrollViewer.verticalOffset, 0), right: 0, bottom: 0)
+        top: max(row.top + elements.messageTop(of: row.id) - scrollViewer.verticalOffset, 0),
+        right: 0, bottom: 0)
       offer.visibility = .visible
     }
   }
@@ -468,6 +562,9 @@
     }
 
     func scrollToEnd() { send(to: .end) }
+
+    var distanceToEnd: Double { max(scrollViewer.scrollableHeight - currentOffset, 0) }
+    var isSentToEnd: Bool { destination == .end }
 
     private func go(to offset: Double) {
       let offset = min(max(offset, 0), scrollViewer.scrollableHeight)

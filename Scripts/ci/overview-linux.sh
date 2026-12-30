@@ -122,6 +122,35 @@ expect "the overview is beside the conversation, framed at its end, the scroll b
 sleep 1
 shot end
 
+# The days, the command to run and the way back to the end (#913).
+expect "the days are named, and nothing leads to the end one is at" \
+  "o['days'] >= 1 and o['unseen'] == -1 and o['canRun'] and o['runPoint'] and o['commands'] == 0"
+# at <key>: the pointer over what the report places there.
+at() {
+  local x y
+  x=$(value "round(o['$1'][0])")
+  y=$(value "round(o['$1'][1])")
+  xdotool mousemove --window "$window" "$x" "$y"
+  sleep 1
+}
+at runPoint
+shot run
+xdotool click 1
+expect "a click runs the command in the session, once" "o['commands'] == 1"
+expect "read at its end, the page follows it" "o['unseen'] == -1 and o['progress'] > 99"
+point -300 0.5
+xdotool click --repeat 12 --delay 40 4
+expect "scrolled up, an arrow leads back to the end" "o['unseen'] == 0 and o['wayToEndPoint']"
+shot arrow
+/usr/bin/python3 "$scripts/overview_conversation.py" more 3 >>"$work/transcripts/mock-overview.jsonl"
+expect "it counts the messages that arrive" "o['unseen'] == 3"
+shot counter
+at wayToEndPoint
+xdotool click 1
+expect "a click goes back to the end, and the button goes" \
+  "o['unseen'] == -1 and o['progress'] > 99 and o['commands'] == 1"
+shot back
+
 # The older messages are drawn closer: the middle of the drawing is not that of the conversation.
 point 40 0.1
 xdotool click 1

@@ -17,7 +17,7 @@ public final class CalendarClock {
 
   package init(
     center: NotificationCenter = .default, now: @escaping @Sendable () -> Date = { .now },
-    calendar: @escaping @Sendable () -> Calendar = { .current }
+    calendar: @escaping @Sendable () -> Calendar = CalendarClock.systemCalendar
   ) {
     currentDate = now
     currentCalendar = calendar
@@ -29,6 +29,44 @@ public final class CalendarClock {
         Task { @MainActor in self?.refresh() }
       }
     }
+    #if !canImport(Darwin)
+      // Nothing posts them there (#913).
+      Task { @MainActor [weak self] in
+        while let wait = self?.untilNextLook {
+          try? await Task.sleep(for: .seconds(wait))
+          self?.lookAgain()
+        }
+      }
+    #endif
+  }
+
+  /// The user's calendar, in the time zone the system has now: outside Apple's platforms, Foundation
+  /// keeps the one it read first until it is told to forget it (#913).
+  @Sendable package nonisolated static func systemCalendar() -> Calendar {
+    #if canImport(Darwin)
+      return .current
+    #else
+      NSTimeZone.resetSystemTimeZone()
+      var calendar = Calendar.current
+      calendar.timeZone = .current
+      return calendar
+    #endif
+  }
+
+  /// Until midnight, or ten minutes: the computer may sleep, or its clock be set, meanwhile.
+  package var untilNextLook: Double {
+    let date = currentDate()
+    let midnight = calendar.dateInterval(of: .day, for: date)?.end ?? date
+    return min(max(midnight.timeIntervalSince(date) + 1, 1), 600)
+  }
+
+  /// Reads the clock again if the day or the calendar is another: every separator reads it.
+  package func lookAgain() {
+    let calendar = currentCalendar()
+    guard calendar != self.calendar || !calendar.isDate(currentDate(), inSameDayAs: now) else {
+      return
+    }
+    refresh()
   }
 
   /// Runs `action` on `owner` after the time zone changed, `calendar` already in the new one,

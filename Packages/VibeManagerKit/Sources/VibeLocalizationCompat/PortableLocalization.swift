@@ -19,6 +19,13 @@
         for: SystemLanguages.preferred(), among: available, fallback: developmentLanguage)
     }()
 
+    /// The locale dates are written in: `systemLanguage`, in the region the system asks for it in,
+    /// as English has not the same dates in London and in New York.
+    public static let systemLocale = Locale(
+      identifier: LanguageMatching.regional(
+        systemLanguage, for: SystemLanguages.preferred(),
+        among: CatalogStore.shared.availableLanguages()))
+
     /// The language a text falls back to, and the one its key is written in.
     public static let developmentLanguage = "en"
 

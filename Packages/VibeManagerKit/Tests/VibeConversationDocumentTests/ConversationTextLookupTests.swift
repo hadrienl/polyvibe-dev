@@ -58,4 +58,33 @@ struct ConversationTextLookupTests {
       ConversationTextLookup.action(at: 14, in: blocks, lengths: lengths, count: count)
         == .showEarlier)
   }
+
+  @Test("The days and the times are left out of a copy (#913)")
+  func copied() {
+    let count: (String) -> Int = { $0.unicodeScalars.count }
+    let block = ConversationTextBlock(
+      id: "a",
+      paragraphs: [
+        ConversationParagraph(spans: [ConversationSpan("Today")], kind: .day),
+        ConversationParagraph(spans: [ConversationSpan("Hello")]),
+        ConversationParagraph(
+          spans: [ConversationSpan("09:14", tooltip: "Friday")], kind: .control),
+        ConversationParagraph(spans: []),
+      ])
+    let page = [block, block]
+    let lengths = page.map { ConversationTextLookup.length(of: $0, count: count) }
+    func kept(_ range: Range<Int>) -> [Range<Int>]? {
+      ConversationTextLookup.copied(range, in: page, lengths: lengths, count: count)
+    }
+    #expect(lengths == [19, 19])
+    #expect(kept(0..<38) == [6..<12, 18..<19, 25..<31, 37..<38])
+    // Inside one message, GTK's own copy.
+    #expect(kept(7..<11) == nil)
+    #expect(kept(8..<27) == [8..<12, 18..<19, 25..<27])
+    #expect(kept(1..<3) == [])
+    #expect(
+      ConversationTextLookup.tooltip(at: 13, in: page, lengths: lengths, count: count) == "Friday")
+    #expect(
+      ConversationTextLookup.tooltip(at: 7, in: page, lengths: lengths, count: count) == nil)
+  }
 }

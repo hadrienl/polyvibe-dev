@@ -59,8 +59,9 @@ public final class ConversationReader {
   /// arrives in pieces while it is read.
   private var isAnchoredAtEnd = true
   private var cache:
-    [String: (block: ConversationBlock, context: Context, text: ConversationTextBlock)] =
-      [:]
+    [String: (
+      block: ConversationBlock, context: Context, day: String?, text: ConversationTextBlock
+    )] = [:]
 
   /// What, besides a block, decides how it is written: the folds clicked, the settings that
   /// unfold failures and edits, the request answered under a call.
@@ -71,6 +72,8 @@ public final class ConversationReader {
     /// The answer read aloud now, which offers to stop.
     var reading: String?
     var hasVoice: Bool
+    /// The times are written in it.
+    var timeZone: TimeZone
   }
 
   public init(pageSize: Int = ConversationReader.defaultPageSize) {
@@ -159,6 +162,11 @@ public final class ConversationReader {
       model.toggleBookmark(block)
     case .fold(let fold): self.fold(fold)
     case .readAloud(let id): toggleReading(id)
+    case .runCommand(let command):
+      // Checked again as it leaves: one command, shown whole. The model holds it back while the
+      // agent could not take it.
+      guard let model, ShellCommandBlock.prompt(in: command) == command else { return }
+      Task { await model.runShellCommand(command) }
     }
   }
 
@@ -262,7 +270,8 @@ public final class ConversationReader {
     let readAloud = model.readAloud
     let context = Context(
       toggleRevision: model.toggleRevision, appearance: model.appearance, request: model.request,
-      reading: readAloud?.readingID, hasVoice: readAloud != nil)
+      reading: readAloud?.readingID, hasVoice: readAloud != nil,
+      timeZone: model.clock.calendar.timeZone)
     let builder = ConversationTextBuilder(
       isExpanded: { model.isExpanded($0) },
       isToggled: { model.isExpanded(id: $0, default: $1) },
@@ -271,15 +280,24 @@ public final class ConversationReader {
       isReading: readAloud.map { readAloud in { readAloud.isReading($0) } })
     var page: [ConversationTextBlock] = []
     if firstShown > 0 { page.append(ConversationTextBuilder.earlierMessages(count: firstShown)) }
-    var kept: [String: (block: ConversationBlock, context: Context, text: ConversationTextBlock)] =
-      [:]
+    var kept:
+      [String: (
+        block: ConversationBlock, context: Context, day: String?, text: ConversationTextBlock
+      )] = [:]
     let usesMarks = model.usesMoments
+    let days = model.days
     for block in blocks[firstShown..<(endShown ?? blocks.count)] {
       var text: ConversationTextBlock
-      if let cached = cache[block.id], cached.context == context, cached.block == block {
+      // The clock is read again at midnight: « Today » becomes « Yesterday ».
+      let day = days.day(opening: block.id).map {
+        ConversationDates.day($0, now: model.clock.now, calendar: model.clock.calendar)
+      }
+      if let cached = cache[block.id], cached.context == context, cached.day == day,
+        cached.block == block
+      {
         text = cached.text
       } else {
-        text = builder.block(block)
+        text = builder.block(block, day: day)
       }
       // Not in what is kept: a bookmark set or taken away writes its block alone.
       if !usesMarks {
@@ -289,7 +307,10 @@ public final class ConversationReader {
       } else {
         text.mark = block.bookmarkMarkdown == nil ? nil : .offered
       }
-      kept[block.id] = (block, context, text)
+      // Nor is whether its command can be run, read only where there is one.
+      text.canRun =
+        text.holdsCommand && model.promptFormat.shellEntry != nil ? model.canRunShellCommand : nil
+      kept[block.id] = (block, context, day, text)
       page.append(text)
     }
     if let endShown {

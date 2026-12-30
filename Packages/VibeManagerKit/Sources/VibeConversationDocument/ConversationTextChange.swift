@@ -34,12 +34,16 @@ public struct ConversationTextChange: Equatable, Sendable {
     self.kind = kind
   }
 
-  /// Whether the text of `old`, the page it applies to, stays as it is written: only bookmarks
-  /// change, beside it. All of them do at once as the overview is shown or hidden (#903).
+  /// Whether the text of `old`, the page it applies to, stays as it is written: only bookmarks, or
+  /// whether a command can be run, change beside it. All the bookmarks do at once as the overview is
+  /// shown or hidden (#903).
   public func keepsText(of old: [ConversationTextBlock]) -> Bool {
     guard !blocks.isEmpty, blocks.count == range.count, old.indices.contains(range.upperBound - 1)
     else { return false }
-    return zip(old[range], blocks).allSatisfy { $0.id == $1.id && $0.paragraphs == $1.paragraphs }
+    return zip(old[range], blocks).allSatisfy {
+      // A block that gets a button to run its command, or loses it, is laid out again.
+      $0.id == $1.id && $0.paragraphs == $1.paragraphs && ($0.canRun == nil) == ($1.canRun == nil)
+    }
   }
 
   /// The replacement that turns `old` into `new`; `nil` when they are the same.

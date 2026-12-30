@@ -1,5 +1,6 @@
 #if os(Linux) || os(Windows)
   import Foundation
+  import VibeApplication
   import VibeConversationDocument
   import VibePresentation
 
@@ -28,7 +29,29 @@
       #else
         let pointer: [Int] = []
       #endif
+      func middle(_ place: (x: Double, y: Double)?) -> [Double] {
+        place.map { NativeDrawerTab.pointer(at: $0, in: window) } ?? []
+      }
+      let native = screen.native
+      #if os(Windows)
+        let run = native.runButton.flatMap { NativeDrawerTab.point(of: $0, x: 0.5, y: 0.5) }
+      #else
+        let run = native.runPlace.flatMap {
+          NativeDrawerTab.point(of: native.textWidget, x: $0.x, y: $0.y)
+        }
+      #endif
+      let commands = (screen.reader.model?.blocks ?? []).filter {
+        if case .entry(let entry) = $0, case .notice(.shell) = entry.content { true } else { false }
+      }
       return [
+        // The days, the button that runs a command and the one back to the end (#913).
+        "days": screen.reader.shown.filter { $0.headCount > 0 }.count,
+        "runPoint": middle(run),
+        "canRun": screen.reader.shown.contains { $0.canRun == true },
+        "commands": commands.count,
+        "unseen": native.unseen ?? -1,
+        "wayToEndPoint": middle(
+          native.wayToEndButton.flatMap { NativeDrawerTab.point(of: $0, x: 0.5, y: 0.5) }),
         "pointer": pointer,
         "shown": driver.isShown,
         // In the pixels a script puts the pointer at: its left, top, right and bottom.
