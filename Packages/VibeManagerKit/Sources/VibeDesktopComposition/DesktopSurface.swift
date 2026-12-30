@@ -132,10 +132,12 @@ enum GnomeStyle {
 
       """
     guard !increasedContrast else {
-      // The accent alone is not left to the theme: its words and its icon are white.
+      // The accent is not left to the theme: its words and its icon are white. Nor are a question's
+      // answers, which it joins, some of their borders left out, in a window that draws its own bar.
       return surfaces + """
         button.customButton.polyvibe-accent { background: \(accentFill); color: white; }
         button.customButton.polyvibe-accent:disabled { background: none; }
+        window.csd .dialog-action-area button { border-style: solid; border-radius: 5px; }
 
         """
     }
