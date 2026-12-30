@@ -166,6 +166,7 @@ enum GnomeStyle {
       headerbar popover button {
         background: \(ink(10)); min-width: 16px; min-height: 24px; padding: 5px 10px; margin: 0;
       }
+      headerbar popover button.link { min-height: 0; padding: 0; }
       headerbar popover button:hover { background: \(ink(15)); }
       headerbar popover button:active { background: \(ink(30)); }
       windowcontrols > button, windowcontrols > button:hover, windowcontrols > button:active {
