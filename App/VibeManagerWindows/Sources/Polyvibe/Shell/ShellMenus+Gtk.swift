@@ -33,10 +33,11 @@
     /// Names the sidebar's button for what it does now.
     private static var sidebarTitle: ModelWatch<Bool>?
     private static var webView: WebViewButton?
+    private static var quotas: QuotasButton?
 
     /// The window's own buttons, in its header bar as GNOME's applications have them (#881): the
-    /// sidebar and what opens a session at the start, the web view's (#918) and the settings beside
-    /// the main menu.
+    /// sidebar and what opens a session at the start, every account's quotas (#920), the web view's
+    /// (#918) and the settings beside the main menu.
     static func installTools(on window: NativeWindow, shell: Shell) {
       let gtkWindow = UnsafeMutableRawPointer(window.widgetPointer)
         .assumingMemoryBound(to: GtkWindow.self)
@@ -67,6 +68,10 @@
       if shell.web != nil {
         let button = WebViewButton.make(shell: shell)
         webView = button
+        gtk_header_bar_pack_end(OpaquePointer(header), button.button.widgetPointer)
+      }
+      if let button = QuotasButton.make(model: model) {
+        quotas = button
         gtk_header_bar_pack_end(OpaquePointer(header), button.button.widgetPointer)
       }
     }

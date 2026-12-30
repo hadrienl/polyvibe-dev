@@ -59,7 +59,8 @@ struct DesktopInspectorTests {
   private static func words(_ line: InspectorLine) -> String {
     let shown =
       switch line.kind {
-      case .heading(let text), .caption(let text), .button(let text, _): text
+      case .heading(let text), .caption(let text), .button(let text, _), .link(let text, _): text
+      case .account(let name, _, let plan, let value): "\(name) \(plan ?? "") \(value)"
       case .value(let label, let value): "\(label) \(value)"
       case .disclosure(let title, let summary, _, _): "\(title) \(summary ?? "")"
       case .gauge, .separator: ""

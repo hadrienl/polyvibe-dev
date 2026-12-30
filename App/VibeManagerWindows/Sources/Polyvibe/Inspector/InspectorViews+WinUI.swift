@@ -72,25 +72,36 @@
   final class WinUILinesView {
     let element: WinUI.FrameworkElement
     private let column = WinUI.StackPanel()
+    private let viewer: WinUI.ScrollViewer?
+    private let width: Int
     private let perform: @MainActor (InspectorCommand) -> Void
     private var buttons: [InspectorCommand: WinUI.Button] = [:]
 
-    init(scrolls: Bool = true, perform: @escaping @MainActor (InspectorCommand) -> Void) {
+    init(
+      scrolls: Bool = true, width: Int = InspectorLine.width,
+      perform: @escaping @MainActor (InspectorCommand) -> Void
+    ) {
       self.perform = perform
+      self.width = width
       column.orientation = .vertical
       column.spacing = 6
       if scrolls {
-        column.width = Double(InspectorLine.width)
+        column.width = Double(width)
         let viewer = WinUI.ScrollViewer()
         viewer.horizontalScrollBarVisibility = .disabled
         viewer.verticalScrollBarVisibility = .auto
         viewer.maxHeight = Double(InspectorLine.maximumHeight)
         viewer.content = column
+        self.viewer = viewer
         element = viewer
       } else {
+        viewer = nil
         element = column
       }
     }
+
+    /// A flyout is never taller than 758 points: past that it would scroll what scrolls already.
+    func setMaximumHeight(_ height: Int) { viewer?.maxHeight = Double(min(height, 720)) }
 
     func show(_ lines: [InspectorLine]) {
       let focused = buttons.first { $0.value.focusState != .unfocused }?.key
@@ -101,7 +112,8 @@
         let made = make(line)
         made.margin = WinUI.Thickness(
           left: Double(line.indent) * 12, top: 0, right: 0, bottom: 0)
-        if let help = line.help {
+        // An account's is its cost's.
+        if let help = line.help, !line.isAccount {
           ToolTipService.setToolTip(made, help)
           AutomationProperties.setHelpText(made, help)
         }
@@ -125,7 +137,7 @@
         let name = Self.label(title, tone: line.tone == .secondary ? .secondary : .primary)
         let figure = Self.label(value, tone: line.tone)
         if let spoken = line.spoken { AutomationProperties.setName(figure, spoken) }
-        if line.isStacked {
+        if line.isStacked(in: width) {
           let box = WinUI.StackPanel()
           box.children.append(name)
           box.children.append(figure)
@@ -150,6 +162,43 @@
         button.content = title
         connect(button, command)
         return button
+      case .link(let title, let command):
+        let words = Self.label(title)
+        words.fontSize = 12
+        if !DesktopDisplay.shared.increasedContrast {
+          words.foreground = WinUI.SolidColorBrush(NativePalette.color(.accent))
+        }
+        let button = WinUI.Button()
+        button.content = words
+        button.padding = WinUI.Thickness(left: 0, top: 2, right: 0, bottom: 2)
+        NativeLook.makeSubtle(button)
+        AutomationProperties.setName(button, title)
+        connect(button, command)
+        return button
+      case .account(let name, let symbolName, let plan, let value):
+        // The name and the plan in one text, which wraps by words before a long cost.
+        let title = Self.label("")
+        let words = WinUI.Run()
+        words.text = name
+        words.fontWeight = UWP.FontWeight(weight: 600)
+        title.inlines.append(words)
+        if let plan {
+          let detail = WinUI.Run()
+          detail.text = "  " + plan
+          detail.fontSize = 12
+          if !DesktopDisplay.shared.increasedContrast {
+            detail.foreground = WinUI.SolidColorBrush(NativePalette.color(.secondary))
+          }
+          title.inlines.append(detail)
+        }
+        let cost = Self.label(value, tone: line.tone)
+        cost.maxWidth = Double(width) / 2
+        if let help = line.help {
+          ToolTipService.setToolTip(cost, help)
+          AutomationProperties.setHelpText(cost, help)
+        }
+        return Self.row(
+          [NativeLook.glyph(Symbol(agent: symbolName), size: 14), title, cost], stretching: 1)
       case .disclosure(let title, let summary, let isExpanded, let command):
         var parts: [WinUI.FrameworkElement] = [
           NativeLook.glyph(isExpanded ? .open : .closed, size: 12), Self.label(title),
@@ -210,6 +259,7 @@
       guard !DesktopDisplay.shared.increasedContrast else { return nil }
       return switch tone {
       case .primary, .secondary: nil
+      case .good: NativePalette.color(.good)
       case .warning: NativePalette.color(.warning)
       case .critical: NativePalette.color(.error)
       }

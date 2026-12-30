@@ -10,6 +10,11 @@ public enum InspectorCommand: Hashable, Sendable {
   case retryNotes
   case revealNotes
   case retryTickets
+  /// An account's page of its provider, and its sign-in, by its identifier (#920).
+  case openUsagePage(String)
+  case signIn(String)
+  case cancelSignIn(String)
+  case keepAccount(String)
 }
 
 /// A line of the usage popovers of Windows and Linux (#498), with its words ready: their native
@@ -18,13 +23,18 @@ public struct InspectorLine: Equatable, Sendable {
   public enum Kind: Equatable, Sendable {
     case heading(String)
     /// A label and its value, the value on the trailing edge; under its label when both are too
-    /// long to share a line (`isStacked`).
+    /// long to share a line (`isStacked(in:)`).
     case value(label: String, value: String)
     case caption(String)
     /// A share, from 0 to 1.
     case gauge(Double)
     case separator
     case button(String, InspectorCommand)
+    /// An address to open, drawn as one.
+    case link(String, InspectorCommand)
+    /// An account at the head of its quota (#920): its agent's icon, by the Mac's name, its name,
+    /// its plan, and what it cost on the trailing edge.
+    case account(String, symbolName: String, plan: String?, value: String)
     /// A section that unfolds, with what it sums up.
     case disclosure(String, summary: String?, isExpanded: Bool, InspectorCommand)
   }
@@ -33,6 +43,8 @@ public struct InspectorLine: Equatable, Sendable {
   public enum Tone: Equatable, Sendable {
     case primary
     case secondary
+    /// Far from its limit.
+    case good
     /// A figure that could not be counted.
     case warning
     /// Nearly full, or spent.
@@ -59,17 +71,27 @@ public struct InspectorLine: Equatable, Sendable {
     self.spoken = spoken
   }
 
+  public var isAccount: Bool {
+    if case .account = kind { true } else { false }
+  }
+
   /// Whether the value goes under its label: both on one line would wrap each other to shreds in
-  /// a popover of `InspectorLine.width`.
-  public var isStacked: Bool {
+  /// a popover that narrow, in points.
+  public func isStacked(in width: Int) -> Bool {
     guard case .value(let label, let value) = kind else { return false }
-    return label.count + value.count + indent * 2 > 42
+    return label.count + value.count + indent * 2 > 42 * width / Self.width
   }
 
   /// The width of the popovers that show lines, in points: the Mac's.
   public static let width = 320
+  /// The width of the accounts' quotas (#920): the Mac's too.
+  public static let quotasWidth = 380
   /// The tallest they grow before they scroll.
   public static let maximumHeight = 560
+
+  /// As tall as the screen allows, so that every account shows without scrolling when it can: the
+  /// Mac's list, with its title and its total.
+  public static func quotasHeight(onScreen height: Int?) -> Int { max(460, (height ?? 800) - 160) }
 
   static func value(
     _ label: LocalizedStringResource, _ value: String, tone: Tone = .primary, indent: Int = 0,

@@ -91,7 +91,7 @@ session_screens() {
   app=$!
   expect "r['active'] and r['sessions'] > 0"
   local screen
-  for screen in block session archived archivedLeft agent drawer ended usage notes notesWindow \
+  for screen in block session archived archivedLeft agent drawer ended usage quotas notes notesWindow \
     webEmpty web webQuestion webTrace; do
     ask "screen $screen"
     expect "r['screen'] == '$screen' or r['screenProblem'] == '$screen'"

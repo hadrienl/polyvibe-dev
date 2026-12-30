@@ -218,7 +218,16 @@ struct UsageLines {
     display: QuotaModel.Display
   ) -> [InspectorLine] {
     let name = agentNames[account] ?? account
-    var lines = [InspectorLine(.heading(UsageWording.quota(of: name)))]
+    return [InspectorLine(.heading(UsageWording.quota(of: name)))]
+      + windows(of: name, entry: entry, isAsking: isAsking, display: display)
+  }
+
+  /// An account's windows, or why it has none, and how old the figures are.
+  func windows(
+    of name: String, entry: AccountQuotaService.Entry?, isAsking: Bool,
+    display: QuotaModel.Display
+  ) -> [InspectorLine] {
+    var lines: [InspectorLine] = []
     switch entry?.reading {
     case .measured(let quota):
       for window in quota.windows {
@@ -227,7 +236,8 @@ struct UsageLines {
           switch QuotaGauge.level(for: window.usedFraction) {
           case .reached: .critical
           case .near: .warning
-          case .normal, .unknown: .primary
+          case .normal: .good
+          case .unknown: .primary
           }
         lines.append(
           InspectorLine(

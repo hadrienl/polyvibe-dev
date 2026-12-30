@@ -83,9 +83,9 @@ create() {
 expect "500 sessions are shown" "r['sessions'] == 500 and r['active']"
 # Clicks where the report says, in the active window.
 click() {
-  local x y
+  local point=$1 x y
   read -r x y < <(/usr/bin/python3 -c 'import json, sys
-print(*[round(x) for x in json.load(open(sys.argv[1]))[sys.argv[2]]])' "$POLYVIBE_CREATION_REPORT" "$1")
+print(*[round(x) for x in json.load(open(sys.argv[1]))[sys.argv[2]]])' "$POLYVIBE_CREATION_REPORT" "$point")
   xdotool mousemove --window "$(xdotool getactivewindow)" "$x" "$y" click 1
 }
 create Background
@@ -172,6 +172,17 @@ xdotool key alt+shift+b
 expect "the shortcut hides it, and the button says so" "$hidden"
 xdotool key alt+shift+0
 expect "the sidebar is back" "r['sidebarShown']"
+
+# Every account's quotas (#920), beside it: the mock agent has no account to tell.
+expect "the quotas' button says what it knows" \
+  "r['quotasButton'] == 'Quotas, no figure yet' and r['quotasButtonPoint'] and not r['quotasOpen']"
+click quotasButtonPoint
+expect "a click opens the quotas" \
+  "r['quotasOpen'] and r['quotasCaptions'] == ['No account can tell its quota.']"
+sleep 1
+shot quotas
+xdotool key Escape
+expect "Escape closes them" "not r['quotasOpen']"
 
 # The sidebar folded, the palette is out of sight: the request opens it.
 xdotool key alt+shift+0
