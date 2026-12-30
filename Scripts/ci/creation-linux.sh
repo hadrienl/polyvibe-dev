@@ -83,9 +83,9 @@ create() {
 expect "500 sessions are shown" "r['sessions'] == 500 and r['active']"
 # Clicks where the report says, in the active window.
 click() {
-  local x y
+  local point=$1 x y
   read -r x y < <(/usr/bin/python3 -c 'import json, sys
-print(*[round(x) for x in json.load(open(sys.argv[1]))[sys.argv[2]]])' "$POLYVIBE_CREATION_REPORT" "$1")
+print(*[round(x) for x in json.load(open(sys.argv[1]))[sys.argv[2]]])' "$POLYVIBE_CREATION_REPORT" "$point")
   xdotool mousemove --window "$(xdotool getactivewindow)" "$x" "$y" click 1
 }
 create Background
