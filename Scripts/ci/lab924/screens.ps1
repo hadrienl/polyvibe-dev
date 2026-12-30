@@ -112,7 +112,7 @@ foreach ($which in 'before', 'after') {
   # Sizes of Settings, kept or not by the next opening: the same one is asked again.
   [void][G]::SetWindowPos($w, [IntPtr]::Zero, 420, 120, 620, 480, 0x14); Shot 'settings-small'; [void][G]::SetWindowPos($w, [IntPtr]::Zero, 420, 120, 1300, 850, 0x14); Shot 'settings-large'; Leave
   # Closed right after it was opened, then opened: nothing may be left behind.
-  foreach ($i in 1..4) { Open-Settings; Start-Sleep -Milliseconds (60 * $i); $f = [G]::GetForegroundWindow(); if ($f -ne $main) { [void][G]::CloseByKeys($f, $app.Id) }; Start-Sleep -Milliseconds 50 }; Start-Sleep 1
+  foreach ($i in 1..4) { Open-Settings; Start-Sleep -Milliseconds (60 * $i); $f = [G]::GetForegroundWindow(); if ($f -ne $main -and [G]::Owner($f) -eq $app.Id) { [void][G]::PostMessageW($f, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }; Start-Sleep -Milliseconds 50 }; Start-Sleep 1
   Settings; Shot 'after-quick-turns'; Leave
   # The window itself, at many sizes, as they are reached little by little.
   [void][G]::ShowWindow($main, 9); Start-Sleep 1

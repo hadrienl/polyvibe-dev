@@ -30,13 +30,13 @@
       HStack(spacing: 0) {
         // Folded, it is hidden and not taken away: its list is made once.
         HStack(spacing: 0) {
-          Filling { [sidebar] in sidebar }.frame(width: shown.width - SidebarGrip.width)
+          sidebar.frame(width: shown.width - SidebarGrip.width)
           SidebarGrip(column: column).frame(width: SidebarGrip.width)
         }
         .surface(.sidebar)
         .frame(width: shown.isShown ? shown.width : 0, alignment: .leading)
         .inspect([.onCreate, .afterUpdate]) { NativeInput.setShown(shown.isShown, $0) }
-        Filling { [detail] in detail }.frame(maxWidth: .infinity)
+        detail.frame(maxWidth: .infinity)
       }
       .inspect(.onCreate) { NativeHooks.prepareColumns($0) }
     }

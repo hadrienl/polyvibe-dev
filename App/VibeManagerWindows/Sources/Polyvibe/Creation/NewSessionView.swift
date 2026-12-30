@@ -159,19 +159,17 @@
         .frame(maxWidth: .infinity)
         // At the whole width: SwiftCrossUI takes the scroll bar's from its content, though Windows
         // draws it over, and the card stood off the composer's line.
-        Filling(isMeasured: false) {
-          GeometryReader { proxy in
-            ScrollView {
-              options
-                .padding(20)
-                .card()
-                .padding(.horizontal, 24)
-                .padding(.bottom, 12)
-                .frame(maxWidth: Self.width)
-                .frame(maxWidth: .infinity)
-                .disabled(form.isSubmitting)
-                .frame(width: proxy.size.width.isFinite ? proxy.size.width : nil)
-            }
+        GeometryReader { proxy in
+          ScrollView {
+            options
+              .padding(20)
+              .card()
+              .padding(.horizontal, 24)
+              .padding(.bottom, 12)
+              .frame(maxWidth: Self.width)
+              .frame(maxWidth: .infinity)
+              .disabled(form.isSubmitting)
+              .frame(width: proxy.size.width.isFinite ? proxy.size.width : nil)
           }
         }
         // Where the options go under, when they are longer than the window.
