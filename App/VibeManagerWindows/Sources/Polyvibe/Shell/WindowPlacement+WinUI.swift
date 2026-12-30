@@ -28,7 +28,7 @@
     /// A first window: Windows opens each one a little further from the corner than the last, and one
     /// nearly as large as the screen ended past its edges (#896). In the middle of the work area of
     /// its screen, once it has its size.
-    private static func centre(_ window: NativeWindow) {
+    static func centre(_ window: NativeWindow) {
       nonisolated(unsafe) let target = window
       let place = { @MainActor in
         guard let hwnd = target.getHWND() else { return }
@@ -112,18 +112,9 @@
     static func interceptClose(
       of window: NativeWindow, _ closing: @escaping @MainActor (WindowFrame?) -> Void
     ) {
-      closeRequested = { closing(current(of: window)) }
-      if previousProcedure == nil, let hwnd = window.getHWND() {
-        let procedure: WNDPROC = { hwnd, message, wParam, lParam in
-          if message == UINT(WM_CLOSE), let requested = WindowPlacement.closeRequested {
-            MainActor.assumeIsolated { requested() }
-            return 0
-          }
-          return CallWindowProcW(WindowPlacement.previousProcedure, hwnd, message, wParam, lParam)
-        }
-        let previous = SetWindowLongPtrW(
-          hwnd, GWLP_WNDPROC, unsafeBitCast(procedure, to: LONG_PTR.self))
-        previousProcedure = unsafeBitCast(previous, to: WNDPROC.self)
+      holdClose(of: window) {
+        closing(current(of: window))
+        return true
       }
       window.appWindow.closing.addHandler { _, arguments in
         arguments?.cancel = true
@@ -131,8 +122,40 @@
       }
     }
 
-    nonisolated(unsafe) private static var previousProcedure: WNDPROC?
-    nonisolated(unsafe) private static var closeRequested: (@MainActor () -> Void)?
+    /// Has `requested` asked at each `WM_CLOSE` of the window, before WinUI: it answers whether the
+    /// close is held back.
+    static func holdClose(
+      of window: NativeWindow, _ requested: @escaping @MainActor () -> Bool
+    ) {
+      guard let hwnd = window.getHWND() else { return }
+      let key = UInt(bitPattern: hwnd)
+      if held[key] != nil {
+        held[key]?.requested = requested
+        return
+      }
+      let procedure: WNDPROC = { hwnd, message, wParam, lParam in
+        let key = UInt(bitPattern: hwnd)
+        guard let window = WindowPlacement.held[key] else {
+          return DefWindowProcW(hwnd, message, wParam, lParam)
+        }
+        if message == UINT(WM_CLOSE), MainActor.assumeIsolated({ window.requested() }) { return 0 }
+        // Windows gives the handle of a window that is gone to another one.
+        if message == UINT(WM_NCDESTROY) { WindowPlacement.held[key] = nil }
+        return CallWindowProcW(window.previous, hwnd, message, wParam, lParam)
+      }
+      let previous = SetWindowLongPtrW(
+        hwnd, GWLP_WNDPROC, unsafeBitCast(procedure, to: LONG_PTR.self))
+      held[key] = HeldWindow(
+        previous: unsafeBitCast(previous, to: WNDPROC.self), requested: requested)
+    }
+
+    private struct HeldWindow {
+      let previous: WNDPROC
+      var requested: @MainActor () -> Bool
+    }
+
+    /// By window handle. Only on the main thread, whose windows they are.
+    nonisolated(unsafe) private static var held: [UInt: HeldWindow] = [:]
 
     /// The size the scene opens the window at when only a size was kept — a place on a screen
     /// that is gone is dropped, its size is not; a kept place brings its size with it, from
