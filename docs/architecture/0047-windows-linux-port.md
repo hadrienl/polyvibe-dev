@@ -2785,6 +2785,13 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   - GNOME: Alt+Space on the panel, then "Always on Top";
   - KDE Plasma: Alt+F3 on the panel (Alt+Space is KRunner's), then "More Actions", "Keep Above
     Others". A window rule on its title keeps it so.
+- **The keyboard of the draft, under GTK (#960):** the view of a draft is made after the model has
+  changed, later still on a machine at work, while the keyboard was asked for once, after 50 ms: it
+  could go to the field of the draft before, already out of the window. `DraftKeyboard` waits for the
+  field to be on screen, ten seconds at most, then holds the keyboard there for a second, as the
+  switch of agent does (#901). A click, Tab, a function key or a shortcut in the window gives it up
+  at once (`polyvibe_moves_connect`): the field the user goes to keeps the keyboard. Windows still
+  asks once.
 - **GTK's tooltips (#928):** up to 4.20 at least, GTK starts a tooltip's delay when the pointer leaves
   the window, if it has dropped the last one: it opened over the application in front, and the
   pointer coming to the panel moved it there, off the screen, with a `Gdk-CRITICAL`. The

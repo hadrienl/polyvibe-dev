@@ -186,6 +186,12 @@ typedef void (*PolyvibePointerHandler)(void *context, int kind, double x);
 void polyvibe_pointer_connect(void *widget, PolyvibePointerHandler handler, void *context,
                               PolyvibeRelease release);
 
+/// Tells `moved` that the user goes elsewhere in `window` by hand (#960): a press of the pointer, Tab,
+/// a function key or a shortcut, before what it does. The event goes on to its widget.
+typedef void (*PolyvibeMovesHandler)(void *context);
+void polyvibe_moves_connect(void *window, PolyvibeMovesHandler moved, void *context,
+                            PolyvibeRelease release);
+
 /// Whether a window of the application other than `except` has the keyboard, at first and at each
 /// change (#497).
 typedef void (*PolyvibeActivity)(void *context, int active);

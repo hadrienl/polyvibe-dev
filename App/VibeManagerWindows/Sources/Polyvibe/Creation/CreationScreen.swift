@@ -69,6 +69,9 @@
     var openSettings: (@MainActor () -> Void)?
     private(set) weak var window: NativeWindow?
     private var fields: [Field: NativeInput.Element] = [:]
+    #if os(Linux)
+      let draftKeyboard = DraftKeyboard()
+    #endif
     private var texts: [Field: FieldText] = [:]
     private var focusWatch: ModelWatch<Int>?
     private var switchWatch: ModelWatch<Bool>?
@@ -83,13 +86,16 @@
 
     init(model: AppModel) {
       self.model = model
-      stage = ModelMirror { MainStage(model) }
+      stage = ModelMirror { CreationProof.lateStage.isLate ? .none : MainStage(model) }
       covered = ModelMirror { MainStage(model).isShown }
       showsQuickOpen = ModelMirror { Self.showsQuickOpen(model) }
     }
 
     func start(in window: NativeWindow) {
       self.window = window
+      #if os(Linux)
+        draftKeyboard.follow(window)
+      #endif
       focusWatch = ModelWatch({ [model] in
         model.isPresentingNewSession ? model.newSessionFocusRequest : 0
       }) { [weak self] request in
@@ -187,6 +193,10 @@
 
     /// Once the field is laid out: asked as its view is made, it has no window yet.
     func focus(_ field: Field) {
+      #if os(Linux)
+        if field != .agentSwitch, field != .quickOpen { return holdKeyboard(in: field) }
+        draftKeyboard.release()
+      #endif
       NativeHooks.afterDelay(seconds: 0.05) { [weak self] in
         guard let self, let element = self.fields[field] else { return }
         switch field {
@@ -199,6 +209,17 @@
         }
       }
     }
+
+    #if os(Linux)
+      private func holdKeyboard(in field: Field) {
+        draftKeyboard.hold(
+          { [weak self] in self?.fields[field] },
+          while: { [model] in
+            model.isPresentingNewSession && !model.quickOpen.isPresented
+              && model.pendingSwitch == nil && model.hookConsentRequest == nil
+          })
+      }
+    #endif
 
     /// Under GTK, held for a second: opened from the menu of the agent, the switch takes the place of
     /// the button that had the keyboard, and GTK, once it has drawn, gives it to the sidebar's search
@@ -218,6 +239,8 @@
         }
       #endif
     }
+
+    func element(of field: Field) -> NativeInput.Element? { fields[field] }
 
     func isFocused(_ field: Field) -> Bool {
       fields[field].map(NativeInput.hasFocus) ?? false

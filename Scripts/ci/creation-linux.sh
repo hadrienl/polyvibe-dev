@@ -96,6 +96,30 @@ create Background
 create Front
 expect "both sessions are kept" "r['sessions'] == 502"
 
+# The keyboard of a draft (#960), after another one: its view comes late, as on a machine at work.
+ask "late draft"
+expect "a draft shown late has the caret in its prompt" "r['stage'] == 'draft' and r['promptFocused']"
+xdotool key Escape
+expect "Escape discards it" "r['stage'] == 'none'"
+# Held longer than the second of a person, for the script to act meanwhile.
+ask "hold 20"
+expect "the keyboard is held longer" "r['draftKeyboard']['seconds'] == 20"
+xdotool key ctrl+shift+n
+expect "another draft has it" "r['promptFocused'] and r['draftKeyboard']['held']"
+ask "lose keyboard"
+expect "taken by the window, it comes back to the prompt" \
+  "r['draftKeyboard']['losses'] == 1 and r['promptFocused'] and r['draftKeyboard']['held']"
+click draftNamePoint
+expect "a click in another field takes it" "r['nameFocused'] and not r['draftKeyboard']['held']"
+sleep 1
+expect "and keeps it" "r['nameFocused'] and not r['promptFocused']"
+shot draft-keyboard
+xdotool key Escape
+expect "Escape discards it from there" "r['stage'] == 'none' and r['sessions'] == 502"
+ask "hold 1"
+expect "the keyboard is held a second again" "r['draftKeyboard']['seconds'] == 1"
+xdotool mousemove 5 5
+
 xdotool key ctrl+shift+p
 expect "Ctrl+Shift+P opens Open Quickly, the caret in its field" \
   "r['stage'] == 'quickOpen' and r['quickFocused']"
