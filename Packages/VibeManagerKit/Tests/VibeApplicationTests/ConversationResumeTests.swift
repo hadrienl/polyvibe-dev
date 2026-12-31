@@ -202,7 +202,8 @@ struct ConversationResumeTests {
 
     await tail.set(holdsMore: true, isStuck: true)
     let resumed = await self.follow(one, with: follow) { $0.entries.count == 2 }
-    #expect(resumed.allSatisfy(\.isReadingHistory))
+    let allStillReading = resumed.allSatisfy { $0.isReadingHistory }
+    #expect(allStillReading)
 
     await tail.set(holdsMore: false)
     let read = await self.follow(one, with: follow) { !$0.isReadingHistory }
