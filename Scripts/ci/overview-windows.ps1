@@ -85,7 +85,7 @@ function Move-To([string] $Place, [string] $Hovered = '') {
         if ($there.Count -eq 2 -and [Math]::Abs($there[0] - $point[0]) -lt 2 -and
           [Math]::Abs($there[1] - $point[1]) -lt 2 -and (-not $Hovered -or $now.$Hovered)) {
           # Seen from the run's page too: a button slow to be there or to be enabled is worth a look.
-          if ($try -gt 1) { Write-Host "::warning title=overview-windows, ${mode}::The pointer got to $Place at try $try" }
+          if ($try -gt 1) { Write-Host "::warning title=overview-windows (${mode})::The pointer got to $Place at try $try" }
           return
         }
       }
