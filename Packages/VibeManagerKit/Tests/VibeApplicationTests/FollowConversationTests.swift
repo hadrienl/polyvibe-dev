@@ -96,8 +96,12 @@ private actor ScriptedTail: TranscriptTailing {
   private var continuations: [URL: AsyncStream<TranscriptChunk>.Continuation] = [:]
   nonisolated let opened = Counter()
 
-  init(_ contents: [URL: [String]]) {
+  /// The files that hold more than what is first read of them.
+  private let long: Set<URL>
+
+  init(_ contents: [URL: [String]], long: Set<URL> = []) {
     self.contents = contents
+    self.long = long
   }
 
   nonisolated func follow(_ file: URL, from position: TranscriptPosition?) -> AsyncStream<
@@ -111,7 +115,9 @@ private actor ScriptedTail: TranscriptTailing {
 
   private func opened(_ file: URL, _ continuation: AsyncStream<TranscriptChunk>.Continuation) {
     continuations[file] = continuation
-    continuation.yield(.lines(contents[file] ?? []))
+    continuation.yield(
+      .records(
+        (contents[file] ?? []).map(TranscriptRecord.init(text:)), isCaughtUp: !long.contains(file)))
   }
 
   func read(_ file: URL) async -> [TranscriptRecord] {
@@ -282,7 +288,9 @@ struct FollowConversationTests {
     #expect(third?.entries.first?.content == .userPrompt("again", attachments: []))
   }
 
-  @Test("A long history read in pieces says so until its end, which may add nothing (#924)")
+  @Test(
+    "A long history read in pieces says so until its end, which may add nothing (#924)",
+    .timeLimit(.minutes(1)))
   func readingHistory() async throws {
     let file = URL(fileURLWithPath: "/t/long.jsonl")
     let tail = PiecesTail()
@@ -309,7 +317,9 @@ struct FollowConversationTests {
     #expect(live?.isReadingHistory == false)
   }
 
-  @Test("A transcript two chapters name is read once, and the reading ends (#924)")
+  @Test(
+    "A transcript two chapters name is read once, and the reading ends (#924)",
+    .timeLimit(.minutes(1)))
   func sharedTranscript() async throws {
     let file = URL(fileURLWithPath: "/t/one.jsonl")
     let tail = ScriptedTail([file: ["user:hi", "agent:hello"]])
@@ -328,12 +338,14 @@ struct FollowConversationTests {
     #expect(read?.entries.count == 2)
   }
 
-  @Test("A file that appears later hides nothing of a history already read (#924)")
+  @Test(
+    "A file that appears later hides nothing of a history already read (#924)",
+    .timeLimit(.minutes(1)))
   func laterTranscript() async throws {
     let one = URL(fileURLWithPath: "/t/one-1.jsonl")
     let two = URL(fileURLWithPath: "/t/one-2.jsonl")
     let files = FileList([one])
-    let tail = ScriptedTail([one: ["user:hi"], two: ["user:next"]])
+    let tail = ScriptedTail([one: ["user:hi"], two: ["user:next"]], long: [two])
     let follow = FollowConversation(
       agents: Registry(providers: [GrowingProvider(descriptor: alpha, files: files)]), tail: tail,
       refreshInterval: .milliseconds(50), publishInterval: .milliseconds(10))

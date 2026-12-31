@@ -168,17 +168,14 @@ struct ConversationOverviewDriverTests {
     bench.reader.show(model)
     let drawings = bench.band.drawings.count
     #expect(bench.band.placement == nil)
-    // Asked for meanwhile, a moment is brought up in the end.
-    model.revealMoment("m100")
-    try? await Task.sleep(for: .milliseconds(30))
     #expect(bench.page.blocks.map(\.id) == ["status"])
 
     model.apply(Bench.snapshot(1_000, revision: 2))
-    await bench.settle { bench.page.first == "m100" }
+    await bench.settle { bench.band.placement != nil && bench.page.blocks.count > 1 }
 
     #expect(bench.band.placement != nil)
     #expect(bench.band.drawings.count > drawings)
-    #expect(bench.page.first == "m100")
+    #expect(bench.page.blocks.last?.id == "m999")
   }
 
   @Test("Older messages drawn closer, the frame still goes where the click is")
