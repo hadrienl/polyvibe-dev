@@ -102,6 +102,8 @@ public actor FollowConversation {
     /// Reading what the file already held, not yet what is written next: publications are
     /// spaced out meanwhile (#249).
     var isCatchingUp = true
+    /// Read to its end once, whatever is read since (#924).
+    var hasCaughtUp = false
 
     init(
       file: URL, agentID: String? = nil, makeDecoder: @escaping () -> any ConversationDecoding
@@ -129,6 +131,9 @@ public actor FollowConversation {
     let live: Bool
     let continuation: AsyncStream<ConversationSnapshot>.Continuation
     var chapters: [Chapter] = []
+    /// Every transcript was read to its end once: what is read since adds to a history that is
+    /// there, and never hides it (#924).
+    var hasCaughtUp = false
     var isDirty = true
     var lastPublished: ConversationSnapshot?
     var revision = 0
@@ -184,6 +189,7 @@ public actor FollowConversation {
   private struct Parked {
     let agents: [SessionAgentConfiguration]
     let chapters: [Chapter]
+    let hasCaughtUp: Bool
   }
 
   /// The readings of sessions whose follow ended, kept with their decoders and positions (#249):
@@ -274,7 +280,9 @@ public actor FollowConversation {
       reading.rereadDecoder = nil
       reading.position = nil
     }
-    parked[id] = Parked(agents: following.session.conversationAgents, chapters: following.chapters)
+    parked[id] = Parked(
+      agents: following.session.conversationAgents, chapters: following.chapters,
+      hasCaughtUp: following.hasCaughtUp)
     parkedOrder.removeAll { $0 == id }
     parkedOrder.append(id)
     while parkedOrder.count > Self.parkedLimit {
@@ -288,7 +296,9 @@ public actor FollowConversation {
     let id = following.session.id
     guard let kept = parked.removeValue(forKey: id) else { return }
     parkedOrder.removeAll { $0 == id }
-    for reading in reuse(kept.chapters, of: kept.agents, in: following).flatMap(\.all) {
+    let reused = reuse(kept.chapters, of: kept.agents, in: following)
+    following.hasCaughtUp = kept.hasCaughtUp && !reused.isEmpty
+    for reading in reused.flatMap(\.all) {
       // A sub-agent read once to its end, done, stays as it is.
       guard reading.isFollowed || !reading.hasLoaded || reading.isRereading else { continue }
       if reading.isFollowed, reading.hasLoaded, reading.position == nil {
@@ -682,23 +692,26 @@ public actor FollowConversation {
     // longer awaited and not listed either, left to the safety pass.
     let lastReporter = following.chapters.last?.reporter
     let stillAwaited = lastReporter?.awaitsFile(named: lastHint) == true
+    var hasEmptyChapter = false
     for index in following.chapters.indices {
       guard let reporter = following.chapters[index].reporter, index < conversations.count
       else { continue }
       let isLast = index == following.chapters.count - 1
       let files = reporter.conversationFiles(
         for: conversations[index], in: following.session, hint: isLast ? lastHint : nil)
-      let known = Set(following.chapters[index].readings.map(\.file))
+      // In any chapter: a conversation left, then resumed in the CLI, is named by both, and a file
+      // is read once (#924).
+      let known = Set(following.chapters.flatMap(\.readings).map(\.file))
       for file in files where !known.contains(file) {
         let reading = Reading(file: file) { reporter.conversationDecoder(for: file) }
         following.chapters[index].readings.append(reading)
         start(reading, key: key, live: following.live)
       }
+      if files.isEmpty, following.chapters[index].readings.isEmpty { hasEmptyChapter = true }
     }
     // A conversation not written yet, or a file its hooks named and its CLI has yet to write —
     // the new transcript of a `/clear`.
-    following.awaitsFile =
-      following.chapters.contains { $0.reporter != nil && $0.readings.isEmpty } || stillAwaited
+    following.awaitsFile = hasEmptyChapter || stillAwaited
   }
 
   /// - Parameter position: where a reading put aside stopped, to go on from there (#249).
@@ -709,8 +722,7 @@ public actor FollowConversation {
     let file = reading.file
     reading.generation += 1
     reading.isFollowed = live
-    // One put aside before the end of its file goes on catching up.
-    if position == nil { reading.isCatchingUp = true }
+    reading.isCatchingUp = position == nil
     let generation = reading.generation
     reading.task = Task { [weak self] in
       if live {
@@ -739,17 +751,20 @@ public actor FollowConversation {
     switch chunk {
     case .reset:
       reading.position = nil
-      if reading.hasLoaded, reading.isRereading || !reading.isCatchingUp {
+      if reading.hasLoaded, reading.hasCaughtUp {
         // Read again from its start, what it showed staying until the new reading caught up. Not
         // when its first reading had not: the start of a history is not worth keeping (#924).
         reading.isRereading = true
         reading.rereadDecoder = nil
       } else {
         reading.decoder = reading.makeDecoder()
+        reading.isRereading = false
+        reading.rereadDecoder = nil
       }
     case .records(let records, let through, let isCaughtUp):
       if let through { reading.position = through }
       reading.isCatchingUp = !isCaughtUp
+      if isCaughtUp { reading.hasCaughtUp = true }
       Signposts.interval("conversation.decode") {
         if reading.isRereading {
           // The whole file again, read apart — a chunk at a time — before it replaces what was
@@ -849,10 +864,9 @@ public actor FollowConversation {
       availability = .available
     }
     var snapshot = ConversationSnapshot(entries: entries, availability: availability)
-    // Not a transcript read again: what it held stays shown until then.
-    snapshot.isReadingHistory = following.chapters.flatMap(\.readings).contains {
-      $0.isCatchingUp && !$0.isRereading
-    }
+    let readings = following.chapters.flatMap(\.readings)
+    if !readings.isEmpty, readings.allSatisfy(\.hasCaughtUp) { following.hasCaughtUp = true }
+    snapshot.isReadingHistory = !following.hasCaughtUp && !readings.isEmpty
     return snapshot
   }
 

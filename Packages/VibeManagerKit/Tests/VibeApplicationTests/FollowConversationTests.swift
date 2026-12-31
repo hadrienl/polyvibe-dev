@@ -309,6 +309,48 @@ struct FollowConversationTests {
     #expect(live?.isReadingHistory == false)
   }
 
+  @Test("A transcript two chapters name is read once, and the reading ends (#924)")
+  func sharedTranscript() async throws {
+    let file = URL(fileURLWithPath: "/t/one.jsonl")
+    let tail = ScriptedTail([file: ["user:hi", "agent:hello"]])
+    let follow = FollowConversation(
+      agents: Registry(providers: [
+        LineProvider(descriptor: alpha, files: [file]),
+        LineProvider(descriptor: beta, files: [file]),
+      ]), tail: tail, refreshInterval: .milliseconds(100), publishInterval: .milliseconds(10))
+    var session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "one"))
+    _ = try session.switchAgent(
+      to: SessionAgentConfiguration(providerID: "beta", resumeIdentifier: "one"),
+      handover: .initialPrompt, at: Date())
+    var iterator = await follow.follow(session).makeAsyncIterator()
+    let read = await next(&iterator) { $0.availability == .available && !$0.isReadingHistory }
+    #expect(read?.entries.count == 2)
+  }
+
+  @Test("A file that appears later hides nothing of a history already read (#924)")
+  func laterTranscript() async throws {
+    let one = URL(fileURLWithPath: "/t/one-1.jsonl")
+    let two = URL(fileURLWithPath: "/t/one-2.jsonl")
+    let files = FileList([one])
+    let tail = ScriptedTail([one: ["user:hi"], two: ["user:next"]])
+    let follow = FollowConversation(
+      agents: Registry(providers: [GrowingProvider(descriptor: alpha, files: files)]), tail: tail,
+      refreshInterval: .milliseconds(50), publishInterval: .milliseconds(10))
+    let session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "one"))
+    var iterator = await follow.follow(session).makeAsyncIterator()
+    _ = await next(&iterator) { $0.entries.count == 1 && !$0.isReadingHistory }
+    files.value = [one, two]
+    await follow.lookAgain(for: session.id)
+    var hidden = false
+    _ = await next(&iterator) {
+      hidden = hidden || $0.isReadingHistory
+      return $0.entries.count == 2
+    }
+    #expect(!hidden)
+  }
+
   @Test("A file emptied: its conversation is emptied, not left as it was (#249)")
   func emptied() async throws {
     let file = URL(fileURLWithPath: "/t/one.jsonl")
