@@ -115,6 +115,24 @@
         String(localized: "No catalog has \(3) of these, at \("100%")", bundle: .module)
           == "No catalog has 3 of these, at 100%")
     }
+
+    /// Foundation's current locale is English there whatever the system's is (#946).
+    @Test(
+      "Dates and lists are in the language of the texts",
+      .enabled(if: ProcessInfo.processInfo.environment["VIBE_EXPECTED_LANGUAGE"] != nil))
+    func interfaceLocale() throws {
+      let language = try #require(ProcessInfo.processInfo.environment["VIBE_EXPECTED_LANGUAGE"])
+      let isFrench = language == "fr"
+      #expect(Locale.interface.language.languageCode?.identifier == language)
+      // 15 October 2026 at noon UTC: in October in every time zone.
+      let date = Date(timeIntervalSince1970: 1_792_065_600)
+      #expect(
+        date.interfaceText(date: .long, time: .omitted)
+          .contains(isFrench ? "octobre" : "October"))
+      #expect(
+        ["a", "b"].formatted(.list(type: .and).locale(.interface))
+          == (isFrench ? "a et b" : "a and b"))
+    }
   }
 
   extension LocalizedStringResource.BundleDescription {

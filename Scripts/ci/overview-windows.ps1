@@ -65,34 +65,52 @@ function Move-Pointer([double] $X, [double] $Part) {
   $o = (Get-Report).overview
   Move-Screen ($o.area[0] + $X) ($o.area[1] + ($o.area[3] - $o.area[1]) * $Part)
 }
+# The overview in the report; nothing while the report is being replaced: it is read again.
+function Read-Overview { try { (Get-Report).overview } catch { $null } }
+function Test-SamePlace([object[]] $One, [object[]] $Other) {
+  $One.Count -eq 2 -and $Other.Count -eq 2 -and
+  [Math]::Abs($One[0] - $Other[0]) -lt 2 -and [Math]::Abs($One[1] - $Other[1]) -lt 2
+}
+# The overview once the pointer was sent there, moved a little first when it is sent again; nothing when it
+# cannot be: a place out of the screen is looked for again.
+function Read-OverviewUnder([object[]] $Point, [bool] $Again) {
+  try {
+    if ($Again) { Move-Screen ($Point[0] + 4) $Point[1] }
+    Move-Screen $Point[0] $Point[1]
+    Start-Sleep -Milliseconds 700
+    (Get-Report).overview
+  } catch { $null }
+}
+# Why the pointer is not there yet: where it is and what is under it, beside what the report says.
+function Show-Pointer([string] $Place, [int] $Try, [object[]] $Point, $Now, [string] $Hovered) {
+  $cursor = [System.Windows.Forms.Cursor]::Position
+  $under = try {
+    $found = [System.Windows.Automation.AutomationElement]::FromPoint(
+      (New-Object System.Windows.Point $cursor.X, $cursor.Y)).Current
+    "$($found.ClassName) '$($found.Name)' of process $($found.ProcessId)"
+  } catch { 'unknown' }
+  $hover = if ($Hovered -and $Now) { $Now.$Hovered } else { 'not read' }
+  $run = if ($Now) { $Now.canRun } else { 'not read' }
+  Write-Host "$Place, try ${Try}: sent to $Point, now at $($Now.$Place), pointer at $cursor over $under (Polyvibe is $($process.Id)), hovered: $hover, can run: $run"
+}
+# Seen from the run's page too: a button slow to be there or to be enabled is worth a look.
+function Show-SlowPointer([string] $Place, [int] $Try) {
+  Write-Host "::warning title=overview-windows (${mode})::The pointer got to $Place at try $Try"
+}
 # Over what the report places there, in the screen's pixels: the report is written four times a second,
 # and a message that arrives moves what it places. The pointer is there once the place read again is the
 # same and, with `$Hovered`, once the application says the pointer is over it. Moved again until then; what
 # went wrong is said, and nothing is clicked here.
 function Move-To([string] $Place, [string] $Hovered = '') {
   foreach ($try in 1..10) {
-    $point = $null
-    $now = $null
-    try {
-      $point = @((Get-Report).overview.$Place)
-      if ($point.Count -eq 2) {
-        if ($try -gt 1) { Move-Screen ($point[0] + 4) $point[1] }
-        Move-Screen $point[0] $point[1]
-        Start-Sleep -Milliseconds 700
-        $now = (Get-Report).overview
-        $there = @($now.$Place)
-        if ($there.Count -eq 2 -and [Math]::Abs($there[0] - $point[0]) -lt 2 -and
-          [Math]::Abs($there[1] - $point[1]) -lt 2 -and (-not $Hovered -or $now.$Hovered)) { return }
-      }
-    } catch { $null = $_ <# Read while it is being replaced: read again. #> }
-    $cursor = [System.Windows.Forms.Cursor]::Position
-    $under = try {
-      $found = [System.Windows.Automation.AutomationElement]::FromPoint(
-        (New-Object System.Windows.Point $cursor.X, $cursor.Y)).Current
-      "$($found.ClassName) '$($found.Name)' of process $($found.ProcessId)"
-    } catch { 'unknown' }
-    $hover = if ($Hovered -and $now) { $now.$Hovered } else { 'not read' }
-    Write-Host "$Place, try ${try}: sent to $point, now at $($now.$Place), pointer at $cursor over $under (Polyvibe is $($process.Id)), hovered: $hover"
+    if ($process.HasExited) { throw "FAILED: the application ended, exit code 0x$('{0:X8}' -f $process.ExitCode) (the pointer sent to $Place)" }
+    $point = @((Read-Overview).$Place)
+    $now = if ($point.Count -eq 2) { Read-OverviewUnder $point ($try -gt 1) }
+    if ((Test-SamePlace $point @($now.$Place)) -and (-not $Hovered -or $now.$Hovered)) {
+      if ($try -gt 1) { Show-SlowPointer $Place $try }
+      return
+    }
+    Show-Pointer $Place $try $point $now $Hovered
     Start-Sleep -Milliseconds 300
   }
   Save-Screen 'failed'
@@ -151,6 +169,8 @@ function Test-Overview {
     param($r, $o) $o.days -ge 1 -and $o.unseen -eq -1 -and $o.canRun -and $o.runPoint.Count -eq 2 -and $o.commands -eq 0 }
   Move-To 'runPoint' 'runHovered'
   Save-Screen 'run'
+  # Looked at again: the capture takes a second, in which a message can move the button.
+  Move-To 'runPoint' 'runHovered'
   Send-Click
   $null = Expect 'a click runs the command in the session, once' { param($r, $o) $o.commands -eq 1 }
   $null = Expect 'read at its end, the page follows it' { param($r, $o) $o.unseen -eq -1 -and $o.progress -gt 99 }
@@ -186,6 +206,7 @@ function Test-Overview {
   Save-Screen 'picture'
   Move-To 'passagePoint'
   Save-Screen 'offer'
+  Move-To 'passagePoint'
   Send-Click
   $null = Expect 'a click beside the last passage marks it, not the message' {
     param($r, $o) $o.bookmarks -eq 1 -and $o.marked.Count -eq 1 -and $o.marked[0] -gt 0 }

@@ -1,5 +1,6 @@
 import Foundation
 import VibeApplication
+import VibeDomain
 
 /// The words of how much of its window a conversation fills (#407), apart from the views that show
 /// them: SwiftUI's on the Mac, the native ones of Windows and Linux (#498).
@@ -8,7 +9,7 @@ package struct ContextWindowPresentation {
   package var agentName: String?
   package var locale: Locale
 
-  package init(agentName: String?, locale: Locale = .current) {
+  package init(agentName: String?, locale: Locale = .interface) {
     self.agentName = agentName
     self.locale = locale
   }

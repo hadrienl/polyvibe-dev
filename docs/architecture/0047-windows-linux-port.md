@@ -2254,8 +2254,11 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   Windows, elements apart from the messages. The clock looks at the day itself, ten minutes apart at
   most and just past midnight: Foundation's notifications of the Mac are not counted on there. It has
   Foundation forget the time zone it read first. Foundation's current locale is English there whatever
-  the system's: the dates of the conversation are given the language of the texts, in
-  the region the system asks for it in (`PortableLocalization.systemLocale`): `en-GB` is not `en-US`.
+  the system's: dates, lists, durations and figures are given `Locale.interface` (`VibeDomain`), the
+  language of the texts in the region the system asks for it in: `en-GB` is not `en-US`. A text formatted
+  without a locale is in English there (#946): `Date.interfaceText(date:time:)` replaces
+  `formatted(date:time:)`. The sizes `ByteCountFormatter` writes (it has no locale) and the currency
+  shown before one is chosen still follow Foundation's.
 - **Back to the end (#619):** the rule and the count are the model's (`ConversationScrollState`), told
   by `ConversationOverviewDriver` what the page shows, with the overview or without. A page that stops before the
   end of the conversation is never at its end. A page is followed within 24 points of its end, the
@@ -2282,8 +2285,8 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   a transcript names (ADR 0025); the name shows the file in its folder.
 - **Tables on Linux:** the rows stay lines of the text, for the selection, a copy and Orca. When the
   words do not fit, `ConversationTableColumns` gives the narrow columns their width and shares what is left:
-  the row's line then has no height nor colour, and its cells are drawn over it by Pango, wrapped. They are
-  laid out again when the column changes width. Such a row is selected whole. A table that fits keeps its tabs.
+  the row's line then has no height nor colour (an alpha of 1/255: GTK draws an alpha of 0 opaque), and
+  its cells are drawn over it by Pango, wrapped. They are laid out again when the column changes width. Such a row is selected whole. A table that fits keeps its tabs.
 - **Bookmarks on a passage:** `ConversationPassages` numbers the paragraphs, items, blocks of code and
   tables of a message as the Mac does, and cuts a message the user typed at its blank lines, so that a
   bookmark set there is found again here. The tag is offered

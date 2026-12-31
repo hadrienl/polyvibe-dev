@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import VibeApplication
 import VibeDesktopSpeech
+import VibeDomain
 import VibeLocalizationCompat
 import VibePresentation
 
@@ -266,7 +267,8 @@ public final class SpeechPresentation {
     case .downloading(let fraction):
       return SpeechPanel.Notice(
         id: "downloading", title: Self.text("Downloading the speech model…"),
-        detail: fraction.formatted(.percent.precision(.fractionLength(0))), progress: fraction,
+        detail: fraction.formatted(.percent.precision(.fractionLength(0)).locale(.interface)),
+        progress: fraction,
         buttons: [.init(action: .cancelDownload, title: Self.text("Cancel"))])
     case .preparing:
       return SpeechPanel.Notice(id: "preparing", title: Self.text("Preparing the speech model…"))

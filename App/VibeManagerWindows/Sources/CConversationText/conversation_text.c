@@ -59,8 +59,10 @@ void polyvibe_paragraph_tag_trail(void *tag) {
 void polyvibe_paragraph_tag_flatten(void *tag) { g_object_set(tag, "size-points", 1.0, NULL); }
 
 void polyvibe_paragraph_tag_veil(void *tag) {
-  const GdkRGBA none = {0, 0, 0, 0};
-  g_object_set(tag, "size-points", 1.0, "foreground-rgba", &none, NULL);
+  // Not 0: GTK takes a colour without any alpha for one that says nothing of it, and draws the text
+  // opaque (`get_color`, gskpango.c). This one is under what a screen can show.
+  const GdkRGBA unseen = {0, 0, 0, 1.f / 255};
+  g_object_set(tag, "size-points", 1.0, "foreground-rgba", &unseen, NULL);
 }
 
 void polyvibe_text_tag_background(void *tag, const char *color) {

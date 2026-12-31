@@ -1,5 +1,6 @@
 import Foundation
 import VibeApplication
+import VibeDomain
 
 /// A window of the account's quota, as agy's status line gives it (#599): `quota.<bucket>` with
 /// the share left and when it comes back. agy 1.5.14 names two weekly buckets, `gemini-weekly` and
@@ -80,7 +81,8 @@ public struct AntigravityQuotaBucket: Hashable, Sendable {
         comment:
           "An Antigravity turn failed while a quota was spent. The argument names the quotas.")
     }
-    let date = resets.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute())
+    let date = resets.formatted(
+      .dateTime.weekday(.abbreviated).day().month().hour().minute().locale(.interface))
     return String(
       localized: "Antigravity stopped on an error. Quota reached: \(names) — resets \(date).",
       bundle: .module,

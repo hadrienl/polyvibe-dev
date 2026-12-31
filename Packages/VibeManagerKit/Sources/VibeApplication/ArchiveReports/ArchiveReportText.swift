@@ -7,7 +7,7 @@ public struct ArchiveReportText: Sendable {
   public var locale: Locale
   public var calendar: Calendar
 
-  public init(locale: Locale = .current, calendar: Calendar = .autoupdatingCurrent) {
+  public init(locale: Locale = .interface, calendar: Calendar = .autoupdatingCurrent) {
     self.locale = locale
     var calendar = calendar
     calendar.locale = locale

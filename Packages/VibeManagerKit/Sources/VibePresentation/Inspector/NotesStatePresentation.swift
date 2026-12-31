@@ -1,5 +1,6 @@
 import Foundation
 import VibeApplication
+import VibeDomain
 
 /// What the header says of a state. Pure, so every wording is tested without a view.
 package struct NotesStatePresentation: Equatable {
@@ -96,6 +97,6 @@ package struct NotesStatePresentation: Equatable {
   }
 
   package static func time(_ date: Date) -> String {
-    date.formatted(date: .omitted, time: .shortened)
+    date.interfaceText(date: .omitted, time: .shortened)
   }
 }

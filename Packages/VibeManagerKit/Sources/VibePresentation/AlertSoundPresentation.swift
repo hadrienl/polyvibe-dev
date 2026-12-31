@@ -159,7 +159,7 @@ package enum AlertSoundPresentation {
           bundle: .module, comment: "An audio file refused on import, on Windows and Linux.")
     case .importing(.tooLong(let seconds), let file):
       LocalizedStringResource(
-        "“\(file)” lasts \(Duration.seconds(Int(seconds.rounded())).formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated))). An alert sound lasts 30 seconds at most: shorten it in an audio editor, then import it again.",
+        "“\(file)” lasts \(Duration.seconds(Int(seconds.rounded())).formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated).locale(.interface))). An alert sound lasts 30 seconds at most: shorten it in an audio editor, then import it again.",
         bundle: .module, comment: "An audio file refused on import: how long it lasts.")
     case .limitReached:
       LocalizedStringResource(

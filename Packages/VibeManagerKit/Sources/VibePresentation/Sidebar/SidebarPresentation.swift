@@ -211,7 +211,7 @@ public final class SidebarPresentation {
   public var archivedLines: [SidebarLine] {
     model.archivedSessions.map { session in
       let base = row(session, position: nil)
-      let date = session.archivedAt.map { $0.formatted(date: .abbreviated, time: .omitted) }
+      let date = session.archivedAt.map { $0.interfaceText(date: .abbreviated, time: .omitted) }
       return SidebarLine(
         id: .session(session.id),
         content: .session(

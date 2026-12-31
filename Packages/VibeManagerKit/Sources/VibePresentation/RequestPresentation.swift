@@ -324,7 +324,8 @@ public enum RequestPresentation {
       )
     }
     if let subagent = subagentLine(for: pending) { parts.append(String(localized: subagent)) }
-    parts.append(pending.request.receivedAt.formatted(.relative(presentation: .named)))
+    parts.append(
+      pending.request.receivedAt.formatted(.relative(presentation: .named).locale(.interface)))
     var label = parts.joined(separator: ", ") + ". "
     label += String(localized: title(of: pending.request.content))
     if let subject = subject(of: pending.request.content) { label += ": " + subject }

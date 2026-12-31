@@ -2,6 +2,7 @@
   import Foundation
   import VibeApplication
   import VibeConversationDocument
+  import VibeDomain
 
   /// How a key moment shows on Windows and Linux (#903): its icon, its colour, its words, as the
   /// Mac's `MomentPresentation` says them.
@@ -95,7 +96,8 @@
 
     static func name(of filter: ConversationOverviewDriver.Filter) -> String {
       filter.count > 0
-        ? "\(name(of: filter.kind)) (\(filter.count.formatted()))" : name(of: filter.kind)
+        ? "\(name(of: filter.kind)) (\(filter.count.formatted(.number.locale(.interface))))"
+        : name(of: filter.kind)
     }
 
     /// Who wrote a message, or the kind of what happened; and when.
@@ -113,7 +115,7 @@
       // The day too, for another day's.
       let day: Date.FormatStyle.DateStyle =
         Calendar.current.isDateInToday(date) ? .omitted : .abbreviated
-      let style = Date.FormatStyle(date: day, time: .shortened, locale: ConversationDates.locale)
+      let style = Date.FormatStyle(date: day, time: .shortened, locale: .interface)
       return "\(who) · \(date.formatted(style))"
     }
 

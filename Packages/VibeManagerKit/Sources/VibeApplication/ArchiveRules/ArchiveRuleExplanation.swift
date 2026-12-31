@@ -43,7 +43,7 @@ public struct ArchiveRuleExplanation: Sendable {
 
   public init(
     vocabulary: ArchiveRuleVocabulary = ArchiveRuleVocabulary(), calendar: Calendar = .current,
-    locale: Locale = .current
+    locale: Locale = .interface
   ) {
     self.vocabulary = vocabulary
     var calendar = calendar

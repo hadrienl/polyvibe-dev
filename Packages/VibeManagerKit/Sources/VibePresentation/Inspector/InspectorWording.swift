@@ -1,4 +1,5 @@
 import Foundation
+import VibeDomain
 
 /// The words of the reasoning effort outside the Mac (#498): the Mac's own (`EffortStatusMenu`),
 /// said from this module's catalog.
@@ -94,14 +95,14 @@ enum UsageWording {
 
   static func recorded(since date: Date) -> String {
     String(
-      localized: "Recorded since \(date.formatted(date: .abbreviated, time: .omitted)).",
+      localized: "Recorded since \(date.interfaceText(date: .abbreviated, time: .omitted)).",
       bundle: .module, comment: "The day runs started to be recorded.")
   }
 
   static func transcriptMissing(since date: Date) -> String {
     String(
       localized:
-        "A transcript is no longer found; what it reported until \(date.formatted(date: .abbreviated, time: .shortened)) is kept.",
+        "A transcript is no longer found; what it reported until \(date.interfaceText(date: .abbreviated, time: .shortened)) is kept.",
       bundle: .module, comment: "A date and time.")
   }
 
@@ -114,7 +115,7 @@ enum UsageWording {
   static func prices(readOn date: Date) -> String {
     String(
       localized:
-        "Public prices from LiteLLM, read on \(date.formatted(date: .abbreviated, time: .omitted)).",
+        "Public prices from LiteLLM, read on \(date.interfaceText(date: .abbreviated, time: .omitted)).",
       bundle: .module,
       comment: "Where the prices of the costs come from, and the day they were read.")
   }

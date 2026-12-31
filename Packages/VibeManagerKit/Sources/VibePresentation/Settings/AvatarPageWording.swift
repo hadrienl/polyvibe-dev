@@ -1,5 +1,6 @@
 import Foundation
 import VibeApplication
+import VibeDomain
 
 /// The words of the page of the avatars on Windows and Linux (#510): the Mac's own (#154).
 public enum AvatarPageWording {
@@ -115,7 +116,7 @@ public enum AvatarPageWording {
   // MARK: - Lines
 
   static func summary(count: Int, byteCount: Int64) -> String {
-    let size = byteCount.formatted(.byteCount(style: .file))
+    let size = byteCount.formatted(.byteCount(style: .file).locale(.interface))
     return String(
       localized: "\(count) avatars · \(size)", bundle: .module,
       comment: "Above the list of avatars: how many, and their size on disk.")

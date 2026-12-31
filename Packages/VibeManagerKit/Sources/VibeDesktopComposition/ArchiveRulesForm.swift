@@ -174,7 +174,7 @@ public final class ArchiveRulesForm {
       return String(localized: "Continuously · \(count) sessions", bundle: .target("VibeUI"))
     }
     let date = next.formatted(
-      .dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+      .dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute().locale(.interface))
     return line.stored.state == .trial
       ? String(
         localized: "Next: \(date) · dry run, \(count) sessions", bundle: .target("VibeUI"))
@@ -185,7 +185,8 @@ public final class ArchiveRulesForm {
     guard let last = stored.lastRun else {
       return String(localized: "Not run yet", bundle: .target("VibeUI"))
     }
-    let date = last.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    let date = last.date.formatted(
+      .dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(.interface))
     return last.isTrial
       ? String(
         localized: "Last: \(date) · would have archived \(last.archived)",
@@ -366,7 +367,7 @@ public final class ArchiveRulesForm {
     }
     if !version.assumptions.isEmpty {
       let chosen = version.assumptions.map { "« \($0.said) » → \($0.chosen)" }
-        .formatted(.list(type: .and))
+        .formatted(.list(type: .and).locale(.interface))
       rows.append(
         SettingsRow(
           id: "assumptions",
@@ -412,7 +413,7 @@ public final class ArchiveRulesForm {
 
   private func preview(_ sheet: ArchiveRuleSheetModel) -> SettingsFormSection {
     let times = sheet.nextTimes.map {
-      $0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+      $0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(.interface))
     }.joined(separator: " · ")
     let rows = sheet.preview
     let title: SettingsText =
@@ -436,7 +437,8 @@ public final class ArchiveRulesForm {
     case .archive:
       let date =
         row.when?.formatted(
-          .dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()) ?? ""
+          .dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute().locale(
+            .interface)) ?? ""
       return String(localized: "\(date) · “\(row.ruleName ?? "")”", bundle: .target("VibeUI"))
     case .protected:
       return String(localized: "Never: protected", bundle: .target("VibeUI"))

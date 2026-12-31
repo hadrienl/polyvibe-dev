@@ -79,7 +79,7 @@ package enum UsagePresentation {
   /// are in at the bank's rate — in dollars while no rate is known. A cost that rounds to nothing
   /// without being nothing is “< 0,01 $”, never a zero.
   package static func cost(
-    _ amount: Decimal, approximate: Bool = true, locale: Locale = .current,
+    _ amount: Decimal, approximate: Bool = true, locale: Locale = .interface,
     conversion: CostConversion = CostConversion.current
   ) -> String {
     let style = Decimal.FormatStyle.Currency(code: conversion.code, locale: locale)
@@ -93,7 +93,7 @@ package enum UsagePresentation {
   }
 
   /// Said of a model without a known price, whose tokens are left out of a cost.
-  package static func unknownPrice(locale: Locale = .current) -> String {
+  package static func unknownPrice(locale: Locale = .interface) -> String {
     String(
       localized: LocalizedStringResource(
         "Unknown price", locale: locale, bundle: .module,
@@ -101,7 +101,7 @@ package enum UsagePresentation {
   }
 
   /// Under a cost some of whose models have no price.
-  package static func unpricedModelsLeftOut(locale: Locale = .current) -> String {
+  package static func unpricedModelsLeftOut(locale: Locale = .interface) -> String {
     String(
       localized: LocalizedStringResource(
         "Models without a known price are left out of the total.", locale: locale,
@@ -110,7 +110,7 @@ package enum UsagePresentation {
 
   /// “4.82 US dollars”: the cost as VoiceOver reads it.
   package static func spokenCost(
-    _ amount: Decimal, locale: Locale = .current,
+    _ amount: Decimal, locale: Locale = .interface,
     conversion: CostConversion = CostConversion.current
   ) -> String {
     (amount * conversion.perDollar).formatted(
@@ -118,7 +118,7 @@ package enum UsagePresentation {
   }
 
   /// “1 $ = 0,86 € · ECB, 21/11”: the rate a cost was converted at, under it.
-  package static func conversionNote(_ conversion: CostConversion, locale: Locale = .current)
+  package static func conversionNote(_ conversion: CostConversion, locale: Locale = .interface)
     -> String?
   {
     guard conversion.code != "USD", let day = conversion.day else { return nil }
@@ -158,12 +158,12 @@ package enum UsagePresentation {
   }
 
   /// "2 starts · 5 resumes (2 after relaunch) · 1 new process · 1 switch".
-  package static func runs(_ counts: UsageRunCounts, locale: Locale = .current) -> String {
+  package static func runs(_ counts: UsageRunCounts, locale: Locale = .interface) -> String {
     runParts(counts, locale: locale).joined(separator: " · ")
   }
 
   /// The runs said in parts, each short enough for a line of its own in a narrow column.
-  package static func runParts(_ counts: UsageRunCounts, locale: Locale = .current) -> [String] {
+  package static func runParts(_ counts: UsageRunCounts, locale: Locale = .interface) -> [String] {
     guard counts.total > 0 else {
       return [
         String(
@@ -211,12 +211,12 @@ package enum UsagePresentation {
     return parts
   }
 
-  package static func tokenSummary(_ tokens: TokenCounts, locale: Locale = .current) -> String {
+  package static func tokenSummary(_ tokens: TokenCounts, locale: Locale = .interface) -> String {
     tokenParts(tokens, locale: locale).joined(separator: " · ")
   }
 
   /// The tokens said in parts, each short enough for a line of its own in a narrow column.
-  package static func tokenParts(_ tokens: TokenCounts, locale: Locale = .current) -> [String] {
+  package static func tokenParts(_ tokens: TokenCounts, locale: Locale = .interface) -> [String] {
     var parts = [
       String(
         localized: LocalizedStringResource(
@@ -258,7 +258,7 @@ package enum UsagePresentation {
     return "≈ \(tokens(usage.usedTokens)) / \(tokens(window)) · \(percent)\u{00A0}%"
   }
 
-  package static func unavailable(_ reason: UsageUnavailability, locale: Locale = .current)
+  package static func unavailable(_ reason: UsageUnavailability, locale: Locale = .interface)
     -> String
   {
     switch reason {

@@ -39,7 +39,7 @@ public final class AccountQuotasPane {
     let gauge = quotas.gauge(at: now)
     return Button(
       needle: gauge.needle(quotas.display), level: gauge.level,
-      help: QuotasWording.help(quotas: quotas, gauge: gauge, now: now, locale: .current))
+      help: QuotasWording.help(quotas: quotas, gauge: gauge, now: now, locale: .interface))
   }
 
   // MARK: - The popover
@@ -90,7 +90,7 @@ public final class AccountQuotasPane {
   public var lines: [InspectorLine] {
     guard let usage = model.usage else { return [] }
     let quotas = usage.quotas
-    let locale = Locale.current
+    let locale = Locale.interface
     var lines = [InspectorLine(.heading(QuotasWording.title))]
     guard usage.isTrackingEnabled else {
       return lines + [.caption(QuotaPresentation.unavailable(.trackingOff, locale: locale))]

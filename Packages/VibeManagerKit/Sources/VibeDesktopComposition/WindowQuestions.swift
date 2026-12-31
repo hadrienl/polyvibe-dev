@@ -501,7 +501,7 @@ enum QuestionWording {
   }
 
   static func list(_ commands: [String]) -> String {
-    commands.map { "“\($0)”" }.formatted(.list(type: .and))
+    commands.map { "“\($0)”" }.formatted(.list(type: .and).locale(.interface))
   }
 
   static func close(_ name: String) -> String {
