@@ -17,7 +17,8 @@ struct ClaudeCodeAsideCommand: AsideCommand {
     let folder = request.artifactsDirectory.path
     // The folder it runs in — the project — is read without a rule.
     for rule in [
-      "WebSearch", ClaudeCodeArgumentBuilder.readRule(for: folder), "Edit(/\(folder)/**)",
+      "WebSearch", ClaudeCodeArgumentBuilder.readRule(for: folder),
+      ClaudeCodeArgumentBuilder.rule("Edit", for: folder),
     ] {
       arguments += ["--allowedTools", rule]
     }

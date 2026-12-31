@@ -41,13 +41,23 @@
     private var hasShown = false
     /// What the model puts in the composer itself: a message sent, a command chosen, a dictation.
     private var draft: ModelWatch<String>?
+    /// Whether what a session's conversation says can be asked about in its aside (#921).
+    var offersAside: @MainActor (SessionID) -> Bool = { _ in false }
+    private var aside: ModelWatch<Bool>?
 
     /// The native view, made when SwiftCrossUI first lays the detail out — once the toolkit runs —
     /// with what the reader already wrote.
     private(set) lazy var native: NativeConversationView = {
       let native = NativeConversationView()
       native.pictures = pictures
-      native.perform = { [weak reader] action in reader?.perform(action) }
+      native.perform = { [weak reader] action in
+        guard case .aside = action else {
+          reader?.perform(action)
+          return
+        }
+        // Once the menu it was chosen in is closed: that takes the keyboard back.
+        NativeHooks.afterIdle { reader?.perform(action) }
+      }
       native.reachedTop = { [weak reader] in reader?.showEarlier() }
       native.reachedEnd = { [weak reader] in reader?.showLater() }
       reader.view = native
@@ -103,6 +113,11 @@
       draft = model.map { model in
         ModelWatch({ model.draft }) { [weak self] _ in self?.showDraft() }
       }
+      aside = model.map { model in
+        ModelWatch({ [offersAside] in offersAside(model.sessionID) }) {
+          if model.offersAside != $0 { model.offersAside = $0 }
+        }
+      }
     }
 
     /// Shows a session's conversation, or none.
@@ -124,7 +139,7 @@
 
     /// Opens a web or mail address in the default browser or mail application: the reader lets
     /// out nothing else (`MarkdownDocument.safeLink`).
-    private static func open(_ url: URL) {
+    static func open(_ url: URL) {
       #if os(Windows)
         // A file by its path: Windows reads an accent escaped in an address as others.
         let target =

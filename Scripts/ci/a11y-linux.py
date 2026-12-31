@@ -274,6 +274,21 @@ def main():
     take("quotas", with_tabs=False)
     key("Escape")
     expect("the quotas close", lambda r: not r["quotasOpen"])
+    # The aside (#921): its button, its field and its answer, all named.
+    reach("Aside", "push button")
+    key("Return")
+    expect("the aside opens", lambda r: r["aside"]["open"] and r["aside"]["hasKeyboard"])
+    reach("Question to the aside")
+    subprocess.run(["xdotool", "type", "--delay", "30", "Is it safe"], check=True)
+    expect("the question is written", lambda r: r["aside"]["field"] == "Is it safe")
+    key("Return")
+    expect(
+        "the aside answers",
+        lambda r: len(r["aside"]["messages"]) == 2 and not r["aside"]["answering"])
+    time.sleep(1)
+    take("aside", with_tabs=False)
+    key("Escape")
+    expect("the aside closes", lambda r: not r["aside"]["open"])
     reach("Show Web View", "push button")
     # The usage goes from "0 min" to "< 1 min" when it is counted again, every thirty seconds.
     for name, screen in (("Usage, ", "usage"), ("Session Notes, Empty", "notes")):

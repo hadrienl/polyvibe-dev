@@ -33,6 +33,7 @@
     /// Names the sidebar's button for what it does now.
     private static var sidebarTitle: ModelWatch<Bool>?
     private static var webView: WebViewButton?
+    private static var aside: AsideButton?
     private static var quotas: QuotasButton?
 
     /// The window's own buttons, in its header bar as GNOME's applications have them (#881): the
@@ -70,6 +71,9 @@
         webView = button
         gtk_header_bar_pack_end(OpaquePointer(header), button.button.widgetPointer)
       }
+      let asideButton = AsideButton(screen: shell.aside)
+      aside = asideButton
+      gtk_header_bar_pack_end(OpaquePointer(header), asideButton.button.widgetPointer)
       if let button = QuotasButton.make(model: model) {
         quotas = button
         gtk_header_bar_pack_end(OpaquePointer(header), button.button.widgetPointer)

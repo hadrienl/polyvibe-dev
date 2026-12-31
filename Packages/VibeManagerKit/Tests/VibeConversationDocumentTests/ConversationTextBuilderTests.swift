@@ -83,6 +83,30 @@ struct ConversationTextBuilderTests {
     }
   }
 
+  @Test("What is said can be asked about in an aside; what a tool did cannot (#921)")
+  func aside() {
+    var builder = builder()
+    builder.offersAside = true
+    for content in [
+      ConversationEntry.Content.agentText("Done."), .userPrompt("Fix it", attachments: []),
+    ] {
+      let entry = ConversationEntry(id: "a", date: Date(), content: content)
+      let block = builder.block(.entry(entry))
+      #expect(block.offersAside)
+      let line = block.paragraphs.last { $0.kind == .control }
+      #expect(line?.spans.first?.text == "Aside")
+      #expect(line?.spans.first?.action == .aside("a"))
+      // The time stays, after it.
+      #expect(line?.spans.count == 3)
+    }
+    let empty = builder.block(.entry(ConversationEntry(id: "e", content: .agentText(" "))))
+    #expect(!empty.offersAside)
+    let call = ToolCall(callID: "c", name: "Bash", input: .other(summary: nil))
+    let tool = builder.block(.entry(ConversationEntry(id: "t", content: .tool(call))))
+    #expect(!tool.offersAside)
+    #expect(tool.paragraphs.flatMap(\.spans).allSatisfy { $0.action != .aside("t") })
+  }
+
   @Test("A diff in a code block has its added and removed lines on their bands")
   func diffCode() {
     let block = builder().block(

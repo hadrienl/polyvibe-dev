@@ -26,6 +26,8 @@ public struct ConversationTextBlock: Hashable, Sendable, Identifiable {
   /// Whether the command of a block of code written for the user can be run now (#548); `nil` where
   /// there is none, or an agent without a shell mode: no button.
   public var canRun: Bool?
+  /// Whether its message can be asked about in the session's aside (#921).
+  public var offersAside = false
 
   /// The lines over and under the page, for the messages it does not hold: not blocks of the
   /// conversation.
@@ -228,6 +230,9 @@ public enum ConversationTextAction: Hashable, Sendable {
   case toggleBookmark(String, passage: Int = 0)
   /// An answer of the agent, by its entry's identifier: read aloud, or silenced (#511).
   case readAloud(String)
+  /// A message, by its entry's identifier, asked about in the session's aside (#921): the passage
+  /// selected in it, or the whole of it.
+  case aside(String, excerpt: String? = nil)
   /// A command the agent wrote for the user (#548), run in the session as if typed.
   case runCommand(String)
 }

@@ -4,6 +4,10 @@ import VibeApplication
 
 @testable import VibeAgents
 
+#if os(Windows)
+  import WinSDK
+#endif
+
 @Suite("Asides: the command lines and what they answer (#677)")
 struct AsideCommandTests {
   private static func request(
@@ -132,123 +136,177 @@ struct AsideCommandTests {
 }
 
 // The CLI is stood for by `/bin/sh` scripts, which Windows cannot run (#487).
-#if !os(Windows)
-  @Suite("Asides: the process that answers (#677)", .timeLimit(.minutes(2)))
-  struct CommandLineAsideAnswererTests {
-    private struct Provider: AgentProvider {
-      let executable: String
-      var descriptor: AgentDescriptor { MockAgentProvider.agentDescriptor }
+@Suite("Asides: the process that answers (#677)", .timeLimit(.minutes(2)))
+struct CommandLineAsideAnswererTests {
+  private struct Provider: AgentProvider {
+    let executable: String
+    var descriptor: AgentDescriptor { MockAgentProvider.agentDescriptor }
 
-      func availability(forceRefresh: Bool) async -> AgentAvailability {
-        await MockAgentProvider().availability(forceRefresh: forceRefresh)
-      }
-
-      func models() async -> [AgentModel] { [] }
-
-      func launchPlan(for request: AgentLaunchRequest) async throws -> AgentLaunchPlan {
-        AgentLaunchPlan(
-          providerID: descriptor.id, executablePath: executable, arguments: [],
-          environment: ["PATH": "/usr/bin:/bin"],
-          workingDirectoryPath: request.workingDirectoryPath, promptDelivery: .none)
-      }
+    func availability(forceRefresh: Bool) async -> AgentAvailability {
+      await MockAgentProvider().availability(forceRefresh: forceRefresh)
     }
 
-    /// Its arguments are not read: the script stands for the CLI.
-    private final class Script {
-      let folder: URL
-      init(_ body: String) throws {
-        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent("cli")
-        try Data("#!/bin/sh\n\(body)\n".utf8).write(to: url)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-      }
+    func models() async -> [AgentModel] { [] }
 
-      deinit { try? FileManager.default.removeItem(at: folder) }
-
-      func answer(_ prompt: String = "Why?") -> AsyncThrowingStream<AsideEvent, any Error> {
-        CommandLineAsideAnswerer(
-          provider: Provider(executable: folder.appendingPathComponent("cli").path),
-          command: CodexAsideCommand()
-        ).answer(
-          AsideRequest(
-            conversationID: "c", workingDirectoryPath: folder.path, modelID: nil, effort: nil,
-            prompt: prompt, artifactsDirectory: folder, toolServers: []))
-      }
-    }
-
-    @Test("The prompt is its standard input; its answer is streamed until it ends")
-    func answers() async throws {
-      let script = try Script(
-        """
-        read -r question
-        printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\\n' "$question"
-        echo '{"type":"turn.completed"}'
-        """)
-      var events: [AsideEvent] = []
-      for try await event in script.answer("Because") { events.append(event) }
-      guard case .started(let pid) = events.first else {
-        Issue.record("no process")
-        return
-      }
-      #expect(pid > 0)
-      #expect(events.dropFirst() == [.answer("Because"), .finished])
-    }
-
-    @Test("A CLI that leaves without an answer is quoted")
-    func lastWords() async throws {
-      let script = try Script("cat > /dev/null; echo 'no rollout found' >&2; exit 1")
-      await #expect(throws: AsideError.failed("no rollout found")) {
-        for try await _ in script.answer() {
-          // Only how it ends is read.
-        }
-      }
-    }
-
-    @Test("Its standard error never cuts its records, and a last line needs no newline")
-    func separateError() async throws {
-      let script = try Script(
-        """
-        cat > /dev/null
-        printf '{"type":"item.completed","item":'
-        printf 'a warning' >&2
-        printf '{"type":"agent_message","text":"Whole"}}\\n{"type":"turn.completed"}'
-        """)
-      var events: [AsideEvent] = []
-      for try await event in script.answer() { events.append(event) }
-      #expect(events.dropFirst() == [.answer("Whole"), .finished])
-    }
-
-    @Test("A problem Codex reported is the reason it failed, not what it always says")
-    func problem() async throws {
-      let script = try Script(
-        """
-        echo 'Reading prompt from stdin...' >&2
-        cat > /dev/null
-        echo '{"type":"error","message":"Not signed in"}'
-        exit 1
-        """)
-      await #expect(throws: AsideError.failed("Not signed in")) {
-        for try await _ in script.answer() {
-          // Only how it ends is read.
-        }
-      }
-    }
-
-    @Test("Ending the stream stops the process")
-    func cancellation() async throws {
-      let script = try Script("cat > /dev/null; while :; do sleep 1; done")
-      let started = AsyncStream<Int32>.makeStream()
-      let reading = Task {
-        for try await event in script.answer() {
-          if case .started(let pid) = event { started.continuation.yield(pid) }
-        }
-      }
-      var pids = started.stream.makeAsyncIterator()
-      let pid = try #require(await pids.next())
-      #expect(kill(pid, 0) == 0)
-      reading.cancel()
-      while kill(pid, 0) == 0 { try await Task.sleep(for: .milliseconds(20)) }
+    func launchPlan(for request: AgentLaunchRequest) async throws -> AgentLaunchPlan {
+      AgentLaunchPlan(
+        providerID: descriptor.id, executablePath: executable, arguments: [],
+        environment: ProcessInfo.processInfo.environment,
+        workingDirectoryPath: request.workingDirectoryPath, promptDelivery: .none)
     }
   }
-#endif
+
+  /// Its arguments are not read: the script stands for the CLI, a batch file on Windows as npm
+  /// installs one (#921).
+  private final class Script {
+    let folder: URL
+    private let file: URL
+    init(_ body: String, windows: String) throws {
+      folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      #if os(Windows)
+        file = folder.appendingPathComponent("cli.cmd")
+        let lines = "@echo off\n\(windows)\n".replacingOccurrences(of: "\n", with: "\r\n")
+        try Data(lines.utf8).write(to: file)
+      #else
+        file = folder.appendingPathComponent("cli")
+        try Data("#!/bin/sh\n\(body)\n".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+      #endif
+    }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    private static func nativePath(_ file: URL) -> String {
+      file.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } } ?? file.path
+    }
+
+    func answer(_ prompt: String = "Why?") -> AsyncThrowingStream<AsideEvent, any Error> {
+      CommandLineAsideAnswerer(
+        provider: Provider(executable: Self.nativePath(file)),
+        command: CodexAsideCommand()
+      ).answer(
+        AsideRequest(
+          conversationID: "c", workingDirectoryPath: folder.path, modelID: nil, effort: nil,
+          prompt: prompt, artifactsDirectory: folder, toolServers: []))
+    }
+  }
+
+  private static func isAlive(_ pid: Int32) -> Bool {
+    #if os(Windows)
+      guard let process = OpenProcess(DWORD(SYNCHRONIZE), false, DWORD(bitPattern: pid)) else {
+        return false
+      }
+      defer { _ = CloseHandle(process) }
+      return WaitForSingleObject(process, 0) == DWORD(WAIT_TIMEOUT)
+    #else
+      return kill(pid, 0) == 0
+    #endif
+  }
+
+  @Test("The prompt is its standard input; its answer is streamed until it ends")
+  func answers() async throws {
+    let script = try Script(
+      """
+      read -r question
+      printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}\\n' "$question"
+      echo '{"type":"turn.completed"}'
+      """,
+      windows: """
+        set /p question=
+        echo {"type":"item.completed","item":{"type":"agent_message","text":"%question%"}}
+        echo {"type":"turn.completed"}
+        """)
+    var events: [AsideEvent] = []
+    for try await event in script.answer("Because") { events.append(event) }
+    guard case .started(let pid) = events.first else {
+      Issue.record("no process")
+      return
+    }
+    #expect(pid > 0)
+    #expect(events.dropFirst() == [.answer("Because"), .finished])
+  }
+
+  @Test("A CLI that leaves without an answer is quoted")
+  func lastWords() async throws {
+    let script = try Script(
+      "cat > /dev/null; echo 'no rollout found' >&2; exit 1",
+      windows: """
+        findstr "^" >nul
+        echo no rollout found>&2
+        exit /b 1
+        """)
+    await #expect(throws: AsideError.failed("no rollout found")) {
+      for try await _ in script.answer() {
+        // Only how it ends is read.
+      }
+    }
+  }
+
+  @Test("Its standard error never cuts its records, and a last line needs no newline")
+  func separateError() async throws {
+    let script = try Script(
+      """
+      cat > /dev/null
+      printf '{"type":"item.completed","item":'
+      printf 'a warning' >&2
+      printf '{"type":"agent_message","text":"Whole"}}\\n{"type":"turn.completed"}'
+      """,
+      // `set /p` writes its words without a newline.
+      windows: """
+        findstr "^" >nul
+        <nul set /p "={"type":"item.completed","item":"
+        <nul set /p "=a warning" >&2
+        echo {"type":"agent_message","text":"Whole"}}
+        <nul set /p "={"type":"turn.completed"}"
+        """)
+    var events: [AsideEvent] = []
+    for try await event in script.answer() { events.append(event) }
+    #expect(events.dropFirst() == [.answer("Whole"), .finished])
+  }
+
+  @Test("A problem Codex reported is the reason it failed, not what it always says")
+  func problem() async throws {
+    let script = try Script(
+      """
+      echo 'Reading prompt from stdin...' >&2
+      cat > /dev/null
+      echo '{"type":"error","message":"Not signed in"}'
+      exit 1
+      """,
+      windows: """
+        echo Reading prompt from stdin...>&2
+        findstr "^" >nul
+        echo {"type":"error","message":"Not signed in"}
+        exit /b 1
+        """)
+    await #expect(throws: AsideError.failed("Not signed in")) {
+      for try await _ in script.answer() {
+        // Only how it ends is read.
+      }
+    }
+  }
+
+  @Test("Ending the stream stops the process")
+  func cancellation() async throws {
+    let script = try Script(
+      "cat > /dev/null; while :; do sleep 1; done",
+      windows: """
+        findstr "^" >nul
+        :again
+        ping -n 2 127.0.0.1 >nul
+        goto again
+        """)
+    let started = AsyncStream<Int32>.makeStream()
+    let reading = Task {
+      for try await event in script.answer() {
+        if case .started(let pid) = event { started.continuation.yield(pid) }
+      }
+    }
+    var pids = started.stream.makeAsyncIterator()
+    let pid = try #require(await pids.next())
+    #expect(Self.isAlive(pid))
+    reading.cancel()
+    while Self.isAlive(pid) { try await Task.sleep(for: .milliseconds(20)) }
+  }
+}

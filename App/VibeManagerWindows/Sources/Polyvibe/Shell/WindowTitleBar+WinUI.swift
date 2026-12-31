@@ -165,7 +165,7 @@
   }
 
   /// The main window's title bar: the sidebar's button, the menus, Open Quickly, every account's
-  /// quotas (#920), the web view's button (#918) and the settings, on one row with the window's own
+  /// quotas (#920), the aside's button (#921), the web view's (#918) and the settings, on one row with the window's own
   /// buttons.
   struct ShellTitleBar: WinUIElementRepresentable {
     @MainActor
@@ -177,6 +177,8 @@
       var webView: WebViewButton?
       let gauge = WinUI.Button()
       var quotas: QuotasButton?
+      let asideSlot = WinUI.Button()
+      var aside: AsideButton?
       let searchWords = WinUI.TextBlock()
       let searchKeys = WinUI.TextBlock()
       var glyphs: [WinUI.TextBlock] = []
@@ -216,6 +218,10 @@
         coordinator.webView = WebViewButton(coordinator.web, shell: shell)
         trailing.insert(coordinator.web, at: 1)
       }
+      Self.shape(coordinator.asideSlot)
+      coordinator.asideSlot.margin = WinUI.Thickness(left: 4, top: 0, right: 0, bottom: 0)
+      coordinator.aside = AsideButton(coordinator.asideSlot, screen: shell.aside)
+      trailing.insert(coordinator.asideSlot, at: 1)
       if let quotas = QuotasButton.make(coordinator.gauge, model: model) {
         Self.shape(coordinator.gauge)
         coordinator.gauge.margin = WinUI.Thickness(left: 4, top: 0, right: 0, bottom: 0)
@@ -300,12 +306,13 @@
     private static let dragWidth = 24.0
 
     /// Where the menus of a long language would push the last buttons under the window's own, Open
-    /// Quickly goes first, then the web view's button: both are in the menus, the quotas are not.
+    /// Quickly goes first, then the web view's button: both are in the menus, the quotas and the
+    /// aside are not.
     private static func fit(
       _ coordinator: Coordinator, to width: Double, menus: Double, buttons: Double
     ) {
-      // The sidebar's, the settings' and the quotas' buttons with their margins.
-      let kept = 50.0 + 48 + (coordinator.quotas == nil ? 0 : 44)
+      // The sidebar's, the settings', the aside's and the quotas' buttons with their margins.
+      let kept = 50.0 + 48 + 44 + (coordinator.quotas == nil ? 0 : 44)
       let room = width - buttons - menus - kept - dragWidth
       let web = coordinator.webView == nil ? 0.0 : 44
       let search: WinUI.Visibility = room >= 40 + web ? .visible : .collapsed
@@ -332,10 +339,12 @@
       name(
         coordinator.sidebar, DesktopMenus.sidebarTitle(isShown: latest.value.isSidebarShown))
       let buttons = [
-        coordinator.sidebar, coordinator.gauge, coordinator.web, coordinator.settings,
+        coordinator.sidebar, coordinator.gauge, coordinator.asideSlot, coordinator.web,
+        coordinator.settings,
       ]
       for button in buttons { NativeLook.makeSubtle(button) }
       coordinator.quotas?.paint(isDark: isDark)
+      coordinator.aside?.paint(isDark: isDark)
       let text = WinUI.SolidColorBrush(NativeLook.textColor(isDark: isDark))
       let faded = WinUI.SolidColorBrush(NativePalette.color(.secondary, isDark: isDark))
       for glyph in coordinator.glyphs { glyph.foreground = text }

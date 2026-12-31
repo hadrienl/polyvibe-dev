@@ -139,9 +139,16 @@
       case "notesWindow":
         inspector.notes.detach()
         return await until { inspector.notes.opening?.isDetached == true }
-      case "webEmpty":
+      case "aside":
         inspector.notes.attach()
         inspector.notes.toggle()
+        return await showAside()
+      case "asideWindow":
+        aside.pane.detach()
+        return await until { aside.report["detached"] as? Bool == true }
+      case "webEmpty":
+        aside.pane.attach()
+        aside.pane.toggle()
         model.showWebView()
         return await until { Shell.shared.web?.desktop.content.isShown == true }
       case "web": return await showTabs()
@@ -161,6 +168,34 @@
         return await showRequest(name)
       default: return false
       }
+    }
+
+    private static var aside: AsideScreen { Shell.shared.aside }
+
+    /// A question answered by the stand-in, and the passage the next one is about (#921).
+    private static func showAside() async -> Bool {
+      guard let id = model.selectedSessionID, await until({ aside.pane.offersAside(id) }),
+        let conversation = model.conversations.existingModel(for: id)
+      else { return false }
+      func quote(_ excerpt: String) {
+        conversation.openAside?(ReplyQuote(excerpt: excerpt, author: .agent, time: "14:32"), nil)
+      }
+      quote("The migration can run before the release, or after it.")
+      guard await until({ aside.pane.opening != nil }), let opening = aside.pane.opening else {
+        return false
+      }
+      let editing = aside.pane.editing(for: opening)
+      defer { editing.end() }
+      editing.draft = "Which of the two is safer?"
+      guard await until({ editing.contents.canSend }) else { return false }
+      editing.send()
+      guard
+        await until({
+          !editing.contents.isAnswering && (aside.report["messages"] as? [String])?.count == 2
+        })
+      else { return false }
+      quote("Both keep the old column for a week.")
+      return await until { aside.report["quote"] as? String != "" }
     }
 
     /// Three terminals, one of them named, the first in front with what a command wrote.

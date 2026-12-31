@@ -81,10 +81,13 @@ public struct ClaudeCodeArgumentBuilder: CommandLineAgentArgumentBuilder {
   }
 
   /// The permission rule that lets the agent read everything under an absolute folder.
-  static func readRule(for path: String) -> String {
+  static func readRule(for path: String) -> String { rule("Read", for: path) }
+
+  /// The same for another tool: `Edit`, which every tool that writes follows.
+  static func rule(_ tool: String, for path: String) -> String {
     let rulePath = AgentPath.permissionRulePath(path)
     let folder = rulePath.hasSuffix("/") ? String(rulePath.dropLast()) : rulePath
-    return "Read(/\(folder)/**)"
+    return "\(tool)(/\(folder)/**)"
   }
 
   /// The CLI refuses anything but a UUID, so the refusal happens before a process is started.

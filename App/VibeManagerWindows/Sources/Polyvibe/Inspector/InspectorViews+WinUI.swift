@@ -455,7 +455,7 @@
     func takeKeyboard() { try? activate() }
   }
 
-  /// The notes in a window of their own, above Polyvibe's.
+  /// The notes, or the aside (#921), in a window of their own, above Polyvibe's.
   @MainActor
   final class WinUINotesWindow {
     var onClosed: (@MainActor () -> Void)?
@@ -523,6 +523,8 @@
         try? window.appWindow.show(false)
       }
     }
+
+    func takeKeyboard() { window?.takeKeyboard() }
 
     func close() {
       guard let window else { return }

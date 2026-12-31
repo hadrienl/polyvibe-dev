@@ -52,6 +52,7 @@ struct AgentPathTests {
     #if os(Windows)
       #expect(AgentPath.permissionRulePath(#"C:\Users\me\x"#) == "/c/Users/me/x")
       #expect(ClaudeCodeArgumentBuilder.readRule(for: #"D:\work\"#) == "Read(//d/work/**)")
+      #expect(ClaudeCodeArgumentBuilder.rule("Edit", for: "D:/work") == "Edit(//d/work/**)")
     #else
       #expect(ClaudeCodeArgumentBuilder.readRule(for: "/Users/me/x/") == "Read(//Users/me/x/**)")
     #endif

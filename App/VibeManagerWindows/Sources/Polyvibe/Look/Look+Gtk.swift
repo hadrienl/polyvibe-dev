@@ -96,7 +96,15 @@
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
       d="M1 3h14v1.700H1zM3.500 7.150h9v1.700h-9zM6 11.300h4V13H6z"/></svg>
       """,
+      "aside": aside(AsideIcon.outline),
+      "aside-shown": aside(AsideIcon.filled),
     ]
+    private static func aside(_ path: String) -> String {
+      """
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#2e3436" \
+      fill-rule="evenodd" d="\(path)"/></svg>
+      """
+    }
     private static var hasOwnIcons = false
 
     /// Gives the icon theme those of ours: it reads files alone. Without them, the theme's own.

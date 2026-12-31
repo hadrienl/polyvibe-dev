@@ -104,6 +104,9 @@
       }
     }
 
+    /// What a screen reader calls it, when it is not the session's.
+    func setName(_ name: String) { NativeAccessibility.setLabel(name, of: scrollViewer) }
+
     // MARK: - Changes
 
     func apply(_ change: ConversationTextChange) {

@@ -251,6 +251,46 @@ try {
   Send '{ESC}'
   $null = Expect 'Escape closes them' { param($r) -not $r.quotasOpen }
 
+  # The session's aside (#921), beside them: asked with the keyboard, answered by the mock agent.
+  $null = Expect 'the aside''s button is offered, empty' {
+    param($r) (@($r.asideButton) -join ',') -ceq 'enabled,outline,bare,Aside' -and
+      @($r.asideButtonPoint).Count -eq 2 -and -not $r.aside.open }
+  Invoke-PanelClick 'asideButtonPoint'
+  $null = Expect 'a click opens the aside, the caret in its field' {
+    param($r) $r.aside.open -and -not $r.aside.detached -and $r.aside.hasKeyboard -and @($r.aside.messages).Count -eq 0 }
+  Start-Sleep -Seconds 1
+  Save-Screen 'aside-empty'
+  Send 'Is it safe'
+  $null = Expect 'the question is written there, and not to the session' {
+    param($r) $r.aside.field -ceq 'Is it safe' -and -not $r.composerDraft }
+  Send '{ENTER}'
+  $null = Expect 'Enter asks it, and it is answered' {
+    param($r) @($r.aside.messages).Count -eq 2 -and @($r.aside.messages)[0].Contains('Is it safe') -and
+      @($r.aside.messages)[1].Contains('Mock aside on') -and -not $r.aside.answering -and
+      -not $r.aside.failure -and -not $r.aside.field -and @($r.asideButton)[1] -ceq 'filled' }
+  Start-Sleep -Seconds 1
+  Save-Screen 'aside'
+  Send '{ESC}'
+  $null = Expect 'Escape closes it, and its button stays filled' {
+    param($r) -not $r.aside.open -and (@($r.asideButton)[0..2] -join ',') -ceq 'enabled,filled,bare' }
+  Start-Sleep -Milliseconds 500
+  Invoke-PanelClick 'asideButtonPoint'
+  $null = Expect 'it is as it was left' {
+    param($r) $r.aside.open -and @($r.aside.messages).Count -eq 2 -and $r.aside.hasKeyboard }
+  Ask 'aside detach'
+  $null = Expect 'it goes to a window of its own' {
+    param($r) $r.aside.open -and $r.aside.detached -and @($r.aside.messages).Count -eq 2 }
+  Start-Sleep -Seconds 1
+  Save-Screen 'aside-window'
+  Ask 'aside erase'
+  $null = Expect 'erased, it is empty and its button too' {
+    param($r) $r.aside.open -and @($r.aside.messages).Count -eq 0 -and @($r.asideButton)[1] -ceq 'outline' }
+  Ask 'aside attach'
+  $null = Expect 'it goes back under its button' {
+    param($r) $r.aside.open -and -not $r.aside.detached -and $r.aside.hasKeyboard }
+  Send '{ESC}'
+  $null = Expect 'Escape closes it again' { param($r) -not $r.aside.open }
+
   Send '%+(0)'
   $null = Expect 'the sidebar is back' { param($r) $r.sidebarShown }
   Ask 'size 760x640'

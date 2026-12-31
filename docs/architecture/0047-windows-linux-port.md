@@ -895,8 +895,7 @@ dropped into a session is typed for it as for sh.
       are counted there), `/bin/sh` run for real (27 with #501, the hooks take another form on Windows, tested by other suites, #505), a
       login shell (7), a file watcher not armed yet (2), a file's index after it is written
       again (1), the PowerShell mock agent (3), another process's folder (1, #720). Outside the list: the followers of appended lines,
-      which wait for a source Windows does not arm yet (8), and the aside's answerer, whose CLI is a
-      `/bin/sh` script (5).
+      which wait for a source Windows does not arm yet (8).
     - `VibeProcessTests`: the POSIX suites, replaced by `WindowsProcessTests`; a signal, a
       descriptor and a process group (3) have no counterpart there.
     - `VibeDomainTests` and `VibeApplicationTests`, the list
@@ -2616,6 +2615,30 @@ the coordination for #606. What is ported is where the Mac shows them now, as th
 - **To verify on a real machine:** the popovers and the notes' window under GNOME and KDE on
   Wayland, where the compositor places them; focus after a popover closes; Narrator and Orca on the
   lines and the editor; the notes' window on two screens of different scales.
+
+### The session's aside (#921)
+
+The Mac's aside (#677), from the same `AsideModel` and `AsidePresentation`. `AsidePane` says what its
+button and its views show, and `AsideEditing` feeds its messages to a `ConversationModel` of their
+own: they are written by the native view the conversation uses (#495), with its themes, code and
+links, but without what belongs to a session: bookmarks, commands to run, a composer.
+
+- **The button** is in the title bar, before the quotas: the bubble of the Mac, drawn here since
+  neither system has it, filled while there is an aside, with a red dot when it answered out of
+  sight; its tooltip says why when the session's agent cannot answer.
+- **The aside** opens in a popover under it, or in a window of its own as the notes' does. GTK's view
+  of a conversation connects for the life of the process: one is moved from an opening to the next.
+- **The ways in:** a control under every message, which a keyboard and a screen reader reach where the
+  Mac shows it under the pointer; the context menu, about the passage selected; and under what the
+  agent asks, which it leaves as it is.
+- **The CLI that answers** is npm's batch file on Windows, run by `cmd.exe`: its question goes to its
+  standard input, never on the command line. `CommandLineAsideAnswererTests` runs the same cases with
+  batch files there. The rule that lets Claude Code write in the aside's folder is written with the
+  path's own form, `//c/…`.
+- **The proofs:** `creation-*` asks a question, closes, reopens, detaches and erases; `look-*` has
+  `aside` and `asideWindow`, light and dark; `a11y-*` reaches it, with high contrast too.
+- **To verify on a real machine:** an answer of the real CLIs on Windows, and the window under Wayland,
+  where the compositor places it.
 
 ## Side terminals (#504)
 

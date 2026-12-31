@@ -59,6 +59,9 @@ enum GnomeStyle {
       on: .gnome, isDark: isDark, increasedContrast: increasedContrast
     ).hex
     let text = isDark ? "#FFFFFF" : (increasedContrast ? "#000000" : "#323237")
+    let dot = DesktopPalette.color(
+      .error, isDark: isDark, increasedContrast: increasedContrast
+    ).hex
     // Surfaces and measures, in high contrast too: only the controls are left to its theme.
     let surfaces = """
       window.background { background-color: \(hex(.window)); color: \(text); }
@@ -73,6 +76,9 @@ enum GnomeStyle {
       .polyvibe-stroke { background-color: \(stroke); }
       .polyvibe-card {
         background-color: \(hex(.card)); border: 1px solid \(stroke); border-radius: 12px;
+      }
+      .polyvibe-dot {
+        background-color: \(dot); border-radius: 3px; min-width: 6px; min-height: 6px;
       }
       .polyvibe-palette {
         background-color: \(hex(.card)); border: 1px solid \(stroke); border-radius: 15px;

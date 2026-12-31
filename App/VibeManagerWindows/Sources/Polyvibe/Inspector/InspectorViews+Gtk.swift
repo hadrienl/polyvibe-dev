@@ -796,7 +796,7 @@
     func takeKeyboard() { gtk_window_present(widgetPointer.cast(GtkWindow.self)) }
   }
 
-  /// The notes in a window of their own, above Polyvibe's.
+  /// The notes, or the aside (#921), in a window of their own, above Polyvibe's.
   @MainActor
   final class GtkNotesWindow {
     var onClosed: (@MainActor () -> Void)?
@@ -872,6 +872,10 @@
       } else {
         gtk_widget_set_visible(window, 1)
       }
+    }
+
+    func takeKeyboard() {
+      if let window { gtk_window_present(window.cast(GtkWindow.self)) }
     }
 
     func close() {

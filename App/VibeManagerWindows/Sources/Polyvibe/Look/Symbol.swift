@@ -28,6 +28,9 @@
     case radio, radioChosen, box, boxChosen
     /// What an agent asks.
     case keyboard, unlock, hand
+    /// A question beside the session's conversation (#921): `asideShown` while there is one.
+    case aside, asideShown
+    case erase
 
     #if os(Windows)
       /// Segoe Fluent Icons', which Windows 11 has; Segoe MDL2 Assets, Windows 10's, has the same
@@ -109,6 +112,9 @@
         case .keyboard: "\u{E765}"
         case .unlock: "\u{E785}"
         case .hand: "\u{E7BA}"
+        // The title bar draws the Mac's two bubbles (`AsideIcon`), which the font has not.
+        case .aside, .asideShown: "\u{E8F2}"
+        case .erase: "\u{E74D}"
         }
       }
 
@@ -212,6 +218,9 @@
           case .keyboard: ["input-keyboard"]
           case .unlock: ["changes-allow"]
           case .hand: ["dialog-warning"]
+          case .aside: ["polyvibe-aside", "polyvibe-conversation", "chat-message-new"]
+          case .asideShown: ["polyvibe-aside-shown", "polyvibe-conversation", "chat-message-new"]
+          case .erase: ["user-trash", "edit-delete"]
           }
         return names.map { $0 + "-symbolic" }
       }
