@@ -93,6 +93,8 @@ extension AppModel {
   func forgetAgentUpdate(_ id: SessionID) {
     // Whatever else is known: the screen followed was the terminal's that ended (#601).
     updateRestartScreens[id] = nil
+    pendingApprovalRestarts.remove(id)
+    closedApprovalNotices.remove(id)
     guard agentUpdates[id] != nil || pendingUpdateRestarts.contains(id) else { return }
     agentUpdates[id] = nil
     pendingUpdateRestarts.remove(id)
@@ -106,6 +108,7 @@ extension AppModel {
     agentUpdateWatch?.cancel()
     agentUpdateWatch = nil
     pendingUpdateRestarts = []
+    pendingApprovalRestarts = []
     updateRestartScreens = [:]
   }
 
@@ -176,15 +179,22 @@ extension AppModel {
   // MARK: - Restarting
 
   func restartPendingUpdates() async {
-    updateRestartScreens = updateRestartScreens.filter { pendingUpdateRestarts.contains($0.key) }
-    for id in pendingUpdateRestarts {
+    // The mode of the launch chosen again: there is nothing to restart for any more.
+    let owed = pendingApprovalRestarts.filter { keepsAutoAgainstChoice($0) }
+    if owed != pendingApprovalRestarts { pendingApprovalRestarts = owed }
+    // Chosen in an endpoint's own page, a mode is only seen here.
+    let closed = closedApprovalNotices.filter { keepsAutoAgainstChoice($0) }
+    if closed != closedApprovalNotices { closedApprovalNotices = closed }
+    let waiting = pendingUpdateRestarts.union(owed)
+    updateRestartScreens = updateRestartScreens.filter { waiting.contains($0.key) }
+    for id in waiting {
       await restartForUpdateIfReady(id)
     }
   }
 
   /// An agent that just went idle may be the one a restart waits for.
   func agentUpdateActivityChanged(_ id: SessionID, to state: AgentActivityState) {
-    guard state.activity == .idle, state.requests.isEmpty, pendingUpdateRestarts.contains(id)
+    guard state.activity == .idle, state.requests.isEmpty, awaitsRestart(id)
     else { return }
     Task { [weak self] in
       try? await Task.sleep(for: Self.agentUpdateSettle)
@@ -192,11 +202,17 @@ extension AppModel {
     }
   }
 
+  /// For its updated CLI, or for the approval mode chosen since.
+  private func awaitsRestart(_ id: SessionID) -> Bool {
+    pendingUpdateRestarts.contains(id)
+      || (pendingApprovalRestarts.contains(id) && keepsAutoAgainstChoice(id))
+  }
+
   /// Tried every half minute for each session waiting, for as long as it waits (#601): what
   /// costs — the screen, the transcript — is read only once what is free says the agent rests,
   /// the screen followed and the transcript read again only once it changed.
   func restartForUpdateIfReady(_ id: SessionID) async {
-    guard let launcher, pendingUpdateRestarts.contains(id), isFreeForUpdateRestart(id),
+    guard let launcher, awaitsRestart(id), isFreeForUpdateRestart(id),
       AgentUpdateRestartReadiness.agentRests(activity(for: id))
     else { return }
     let follower = updateRestartScreens[id] ?? launcher.makeScreenFollower()
@@ -204,14 +220,16 @@ extension AppModel {
     let screen = await launcher.screen(of: id, following: follower)
     // Everything asked again after the screen was read: the user may have cancelled, closed the
     // session or started another command in the meantime, and the process may be another one.
-    guard pendingUpdateRestarts.contains(id), isFreeForUpdateRestart(id),
+    guard awaitsRestart(id), isFreeForUpdateRestart(id),
       AgentUpdateRestartReadiness.isReady(
         activity: activity(for: id), screen: screen, runsSubagents: false),
-      let processIdentifier = await launcher.runningProcessIdentifiers()[id],
-      let update = agentUpdate(of: id, processIdentifier: processIdentifier)
+      let processIdentifier = await launcher.runningProcessIdentifiers()[id]
     else { return }
+    let update = agentUpdate(of: id, processIdentifier: processIdentifier)
     let runsSubagents = await runsBackgroundWork(id)
-    guard isFreeForUpdateRestart(id) else { return }
+    guard awaitsRestart(id), isFreeForUpdateRestart(id),
+      update != nil || pendingApprovalRestarts.contains(id)
+    else { return }
     guard
       AgentUpdateRestartReadiness.isReady(
         activity: activity(for: id), screen: screen, runsSubagents: runsSubagents)

@@ -488,6 +488,13 @@ public struct ConversationView: View {
       if let update = model.agentUpdate, model.composerState != .stopped {
         AgentUpdateNotice(model: model, update: update).modifier(StatusGlass())
       }
+      if let notice = model.approvalNotice(), model.composerState != .stopped {
+        ApprovalModeNotice(
+          notice: notice, font: theme.interfaceFont(size: appearance.textSize.scaled(12.5)),
+          restart: { model.restartForApproval?() }, close: { model.closeApprovalNotice?() }
+        )
+        .modifier(StatusGlass())
+      }
       if let date = model.quotaResumesAt, model.composerState != .stopped {
         QuotaResumeNotice(model: model, date: date).modifier(StatusGlass())
       }

@@ -4334,6 +4334,107 @@
         }
       }
     },
+    "It restarts as soon as %@ is done, its conversation resumed." : {
+      "comment" : "Under the notice of a session still in Auto: an agent's name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يُعاد تشغيلها فور انتهاء %@، مع استئناف المحادثة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie startet neu, sobald %@ fertig ist, mit fortgesetzter Unterhaltung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se reiniciará en cuanto %@ termine, retomando su conversación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elle sera relancée dès que %@ aura fini, sa conversation reprise."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जैसे ही %@ काम पूरा करेगा, यह फिर से शुरू होगा और बातचीत जारी रहेगी।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si riavvierà appena %@ avrà finito, riprendendo la conversazione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の処理が終わりしだい再起動し、会話を再開します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 작업이 끝나는 대로 다시 시작하고 대화를 이어갑니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ze start opnieuw zodra %@ klaar is, met het gesprek hervat."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uruchomi się ponownie, gdy tylko %@ skończy, z wznowioną rozmową."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ela reinicia assim que %@ terminar, retomando a conversa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Он перезапустится, как только %@ закончит, с продолжением беседы."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ işini bitirir bitirmez yeniden başlar, sohbet kaldığı yerden sürer."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Він перезапуститься, щойно %@ закінчить, із продовженням розмови."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 一完成就会重新启动，并恢复其对话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 一完成就會重新啟動，並恢復其對話。"
+          }
+        }
+      }
+    },
     "Language" : {
       "comment" : "The language dictated.",
       "localizations" : {
@@ -7747,6 +7848,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新代理將讀取可用對話記錄的副本，包括工具呼叫和結果。副本保存在這台電腦上，可能包含敏感資訊。內部狀態和正在進行的操作不會還原。"
+          }
+        }
+      }
+    },
+    "This session was started in Auto and stays in it until it restarts. The approval mode you chose since applies then." : {
+      "comment" : "Over a session whose agent still reviews its own requests.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بدأت هذه الجلسة في الوضع التلقائي وتبقى فيه حتى يُعاد تشغيلها. عندها يسري وضع الموافقة الذي اخترته لاحقًا."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Sitzung wurde im automatischen Modus gestartet und bleibt darin, bis sie neu startet. Dann gilt der seither gewählte Genehmigungsmodus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta sesión se inició en modo automático y seguirá en él hasta que se reinicie. Entonces se aplicará el modo de aprobación que elegiste después."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette session a été lancée en mode automatique et y reste jusqu’à sa relance. Le mode d’approbation choisi depuis s’appliquera alors."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह सत्र ऑटो मोड में शुरू हुआ था और फिर से शुरू होने तक उसी में रहेगा। उसके बाद आपका चुना हुआ नया अनुमोदन मोड लागू होगा।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa sessione è stata avviata in modalità automatica e vi resta fino al riavvio. Allora si applicherà la modalità di approvazione scelta in seguito."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このセッションは自動モードで開始され、再起動するまで自動モードのままです。その後に選んだ承認モードは再起動時に適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 세션은 자동 모드로 시작되었으며 다시 시작할 때까지 자동 모드로 유지됩니다. 이후에 선택한 승인 모드는 그때 적용됩니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze sessie is in de automatische modus gestart en blijft daarin tot ze opnieuw start. Dan geldt de goedkeuringsmodus die je sindsdien hebt gekozen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta sesja została uruchomiona w trybie automatycznym i pozostanie w nim do ponownego uruchomienia. Wtedy zacznie działać wybrany później tryb zatwierdzania."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta sessão foi iniciada no modo automático e continua nele até reiniciar. O modo de aprovação que você escolheu depois passa a valer nesse momento."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот сеанс запущен в автоматическом режиме и останется в нём до перезапуска. Тогда вступит в силу выбранный позже режим одобрения."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu oturum otomatik modda başlatıldı ve yeniden başlatılana kadar bu modda kalır. Sonradan seçtiğiniz onay modu o zaman uygulanır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей сеанс запущено в автоматичному режимі, і він залишиться в ньому до перезапуску. Тоді набуде чинності вибраний пізніше режим схвалення."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此会话以自动模式启动，在重新启动之前会一直保持该模式。你之后选择的批准模式将在那时生效。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此工作階段以自動模式啟動，在重新啟動之前會一直保持該模式。你之後選擇的核准模式將在那時生效。"
           }
         }
       }
@@ -16021,6 +16223,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待核准的計畫"
+          }
+        }
+      }
+    },
+    "Polyvibe could not keep the permissions set in the %@ configuration, yours or this project’s. This session is read-only, but may read files they forbid. If this agent offers it, choose As Set in the CLI to keep them, then restart the session." : {
+      "comment" : "Over a session: an agent's name.",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر على Polyvibe الإبقاء على الأذونات المحددة في إعدادات %@، سواء إعداداتك أو إعدادات هذا المشروع. هذه الجلسة للقراءة فقط، لكنها قد تقرأ ملفات تمنعها تلك الأذونات. للإبقاء عليها، اختر «حسب إعداد الـ CLI» إن كان هذا الوكيل يوفّره، ثم أعد تشغيل الجلسة."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe konnte die Berechtigungen aus der %@-Konfiguration – deiner oder der dieses Projekts – nicht beibehalten. Diese Sitzung ist schreibgeschützt, kann aber möglicherweise Dateien lesen, die dort verboten sind. Um sie beizubehalten, wähle „Wie in der CLI eingestellt“, falls dieser Agent es anbietet, und starte die Sitzung neu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe no ha podido conservar los permisos definidos en la configuración de %@, la tuya o la de este proyecto. Esta sesión es de solo lectura, pero quizá pueda leer archivos que esos permisos prohíben. Para conservarlos, elige «Según la CLI» si este agente lo ofrece y reinicia la sesión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe n’a pas pu garder les permissions définies dans la configuration de %@, la vôtre ou celle de ce projet. Cette session est en lecture seule, mais peut lire des fichiers qu’elles interdisent. Pour les garder, choisissez « Réglage de la CLI » si cet agent le propose, puis relancez la session."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe %@ के कॉन्फ़िगरेशन में सेट की गई अनुमतियाँ बनाए नहीं रख सका, चाहे वे आपकी हों या इस प्रोजेक्ट की। यह सत्र केवल पढ़ने के लिए है, लेकिन वे फ़ाइलें पढ़ सकता है जिन्हें ये अनुमतियाँ रोकती हैं। इन्हें बनाए रखने के लिए, यदि यह एजेंट इसकी सुविधा देता है, तो “CLI की सेटिंग के अनुसार” चुनें, फिर सत्र को फिर से शुरू करें।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe non ha potuto mantenere le autorizzazioni definite nella configurazione di %@, la tua o quella di questo progetto. Questa sessione è in sola lettura, ma potrebbe leggere file che esse vietano. Per mantenerle, scegli “Come nella CLI” se questo agente lo offre, poi riavvia la sessione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe は %@ の設定（あなたの設定またはこのプロジェクトの設定）にある権限を維持できませんでした。このセッションは読み取り専用ですが、その権限で禁止されているファイルを読み取れる場合があります。維持するには、このエージェントで選べる場合は「CLI の設定どおり」を選んでからセッションを再起動してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe가 %@ 구성(사용자 구성 또는 이 프로젝트의 구성)에 설정된 권한을 유지하지 못했습니다. 이 세션은 읽기 전용이지만 해당 권한이 금지한 파일을 읽을 수도 있습니다. 권한을 유지하려면 이 에이전트에서 제공하는 경우 ‘CLI 설정대로’를 선택한 다음 세션을 다시 시작하세요."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe kon de machtigingen uit de %@-configuratie, die van jou of van dit project, niet behouden. Deze sessie is alleen-lezen, maar kan mogelijk bestanden lezen die daarin verboden zijn. Kies ‘Zoals ingesteld in de CLI’ om ze te behouden, als deze agent dat aanbiedt, en start de sessie daarna opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe nie udało się zachować uprawnień z konfiguracji %@ – Twojej lub tego projektu. Ta sesja jest tylko do odczytu, ale może czytać pliki, których te uprawnienia zabraniają. Aby je zachować, wybierz „Jak w CLI”, jeśli ten agent to oferuje, a potem uruchom sesję ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Polyvibe não conseguiu manter as permissões definidas na configuração do %@, a sua ou a deste projeto. Esta sessão é somente leitura, mas talvez leia arquivos que elas proíbem. Para mantê-las, escolha “Conforme a CLI”, se este agente oferecer essa opção, e reinicie a sessão."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe не удалось сохранить разрешения, заданные в конфигурации %@ — вашей или этого проекта. Этот сеанс доступен только для чтения, но может читать файлы, которые они запрещают. Чтобы сохранить их, выберите «Как в CLI», если этот агент предлагает такой вариант, затем перезапустите сеанс."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe, %@ yapılandırmasında (sizin veya bu projenin) belirlenen izinleri koruyamadı. Bu oturum salt okunurdur ancak bu izinlerin yasakladığı dosyaları okuyabilir. İzinleri korumak için bu ajan sunuyorsa “CLI ayarına göre” seçeneğini belirleyin, ardından oturumu yeniden başlatın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe не вдалося зберегти дозволи, задані в конфігурації %@ — вашій або цього проєкту. Цей сеанс лише для читання, але може читати файли, які вони забороняють. Щоб зберегти їх, виберіть «Як у CLI», якщо цей агент пропонує такий варіант, а потім перезапустіть сеанс."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe 无法保留 %@ 配置（你的配置或此项目的配置）中设置的权限。此会话为只读，但可能会读取这些权限禁止读取的文件。要保留这些权限，如果此智能体提供“按 CLI 设置”，请选择它，然后重新启动会话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polyvibe 無法保留 %@ 設定（你的設定或此專案的設定）中的權限。此工作階段為唯讀，但可能會讀取這些權限禁止讀取的檔案。若要保留這些權限，如果此代理程式提供「依 CLI 設定」，請選擇它，然後重新啟動工作階段。"
           }
         }
       }
@@ -85671,103 +85974,103 @@
         }
       }
     },
-    "Auto reviews permission requests for you while keeping the sandbox. Changes apply to new or restarted sessions. In Codex, typing /new turns Auto off for that conversation." : {
+    "Auto reviews permission requests for you while keeping the sandbox. Changes apply to new or restarted sessions. In Codex, a conversation opened with /new keeps the session’s mode." : {
       "comment" : "Codex approval mode setting.",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يراجع الوضع التلقائي طلبات الإذن نيابةً عنك مع الحفاظ على بيئة العزل. تسري التغييرات على الجلسات الجديدة أو التي أُعيد تشغيلها. في Codex، تؤدي كتابة ‎/new إلى إيقاف الوضع التلقائي في تلك المحادثة."
+            "value" : "يراجع الوضع التلقائي طلبات الإذن نيابةً عنك مع الحفاظ على بيئة العزل. تسري التغييرات على الجلسات الجديدة أو التي أُعيد تشغيلها. في Codex، تحتفظ المحادثة المفتوحة عبر ‎/new بوضع الجلسة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der automatische Modus prüft Berechtigungsanfragen für dich und behält die Sandbox bei. Änderungen gelten für neue oder neu gestartete Sitzungen. In Codex schaltet die Eingabe von /new den Auto-Modus für diese Unterhaltung aus."
+            "value" : "Der automatische Modus prüft Berechtigungsanfragen für dich und behält die Sandbox bei. Änderungen gelten für neue oder neu gestartete Sitzungen. In Codex behält eine mit /new geöffnete Unterhaltung den Modus der Sitzung."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El modo automático revisa las solicitudes de permiso por ti y mantiene el entorno aislado. Los cambios se aplican a las sesiones nuevas o reiniciadas. En Codex, escribir /new desactiva el modo automático en esa conversación."
+            "value" : "El modo automático revisa las solicitudes de permiso por ti y mantiene el entorno aislado. Los cambios se aplican a las sesiones nuevas o reiniciadas. En Codex, una conversación abierta con /new conserva el modo de la sesión."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le mode automatique examine les demandes d’autorisation pour vous en conservant le sandbox. Les changements s’appliquent aux sessions nouvelles ou redémarrées. Dans Codex, taper /new désactive le mode automatique pour cette conversation."
+            "value" : "Le mode automatique examine les demandes d’autorisation pour vous en conservant le sandbox. Les changements s’appliquent aux sessions nouvelles ou redémarrées. Dans Codex, une conversation ouverte avec /new garde le mode de la session."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ऑटो मोड सैंडबॉक्स बनाए रखते हुए आपके लिए अनुमति अनुरोधों की समीक्षा करता है। बदलाव नए या फिर से शुरू किए गए सत्रों पर लागू होते हैं। Codex में /new टाइप करने पर उस बातचीत के लिए ऑटो मोड बंद हो जाता है।"
+            "value" : "ऑटो मोड सैंडबॉक्स बनाए रखते हुए आपके लिए अनुमति अनुरोधों की समीक्षा करता है। बदलाव नए या फिर से शुरू किए गए सत्रों पर लागू होते हैं। Codex में /new से खोली गई बातचीत सत्र का मोड बनाए रखती है।"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La modalità automatica esamina le richieste di autorizzazione per te, mantenendo la sandbox. Le modifiche si applicano alle sessioni nuove o riavviate. In Codex, digitare /new disattiva la modalità automatica per quella conversazione."
+            "value" : "La modalità automatica esamina le richieste di autorizzazione per te, mantenendo la sandbox. Le modifiche si applicano alle sessioni nuove o riavviate. In Codex, una conversazione aperta con /new mantiene la modalità della sessione."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動モードではサンドボックスを維持しながら権限のリクエストを確認します。変更は新規または再起動したセッションに適用されます。Codex で /new を入力すると、その会話では自動モードがオフになります。"
+            "value" : "自動モードではサンドボックスを維持しながら権限のリクエストを確認します。変更は新規または再起動したセッションに適用されます。Codex で /new を使って開いた会話は、セッションのモードを引き継ぎます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "자동 모드는 샌드박스를 유지하면서 권한 요청을 대신 검토합니다. 변경 사항은 새 세션이나 다시 시작한 세션에 적용됩니다. Codex에서 /new를 입력하면 해당 대화에서 자동 모드가 꺼집니다."
+            "value" : "자동 모드는 샌드박스를 유지하면서 권한 요청을 대신 검토합니다. 변경 사항은 새 세션이나 다시 시작한 세션에 적용됩니다. Codex에서 /new로 연 대화는 세션의 모드를 유지합니다."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De automatische modus beoordeelt toestemmingsverzoeken voor je en behoudt de sandbox. Wijzigingen gelden voor nieuwe of opnieuw gestarte sessies. In Codex schakelt /new typen de automodus uit voor dat gesprek."
+            "value" : "De automatische modus beoordeelt toestemmingsverzoeken voor je en behoudt de sandbox. Wijzigingen gelden voor nieuwe of opnieuw gestarte sessies. In Codex behoudt een gesprek dat met /new is geopend de modus van de sessie."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tryb automatyczny sprawdza prośby o uprawnienia za Ciebie, zachowując piaskownicę. Zmiany dotyczą nowych lub uruchomionych ponownie sesji. W Codex wpisanie /new wyłącza tryb auto w tej rozmowie."
+            "value" : "Tryb automatyczny sprawdza prośby o uprawnienia za Ciebie, zachowując piaskownicę. Zmiany dotyczą nowych lub uruchomionych ponownie sesji. W Codex rozmowa otwarta poleceniem /new zachowuje tryb sesji."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O modo automático analisa as solicitações de permissão por você, mantendo o sandbox. As alterações se aplicam às sessões novas ou reiniciadas. No Codex, digitar /new desativa o modo automático nessa conversa."
+            "value" : "O modo automático analisa as solicitações de permissão por você, mantendo o sandbox. As alterações se aplicam às sessões novas ou reiniciadas. No Codex, uma conversa aberta com /new mantém o modo da sessão."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Автоматический режим проверяет запросы разрешений за вас, сохраняя песочницу. Изменения применяются к новым или перезапущенным сеансам. В Codex ввод /new отключает авторежим для этого разговора."
+            "value" : "Автоматический режим проверяет запросы разрешений за вас, сохраняя песочницу. Изменения применяются к новым или перезапущенным сеансам. В Codex разговор, открытый командой /new, сохраняет режим сеанса."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otomatik mod, korumalı alanı koruyarak izin isteklerini sizin için inceler. Değişiklikler yeni veya yeniden başlatılan oturumlara uygulanır. Codex’te /new yazmak o konuşma için otomatik modu kapatır."
+            "value" : "Otomatik mod, korumalı alanı koruyarak izin isteklerini sizin için inceler. Değişiklikler yeni veya yeniden başlatılan oturumlara uygulanır. Codex’te /new ile açılan konuşma oturumun modunu korur."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Автоматичний режим перевіряє запити дозволів за вас, зберігаючи пісочницю. Зміни застосовуються до нових або перезапущених сеансів. У Codex введення /new вимикає автоматичний режим для цієї розмови."
+            "value" : "Автоматичний режим перевіряє запити дозволів за вас, зберігаючи пісочницю. Зміни застосовуються до нових або перезапущених сеансів. У Codex розмова, відкрита командою /new, зберігає режим сеансу."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自动模式会在保留沙盒的同时为你审核权限请求。更改适用于新建或重新启动的会话。在 Codex 中输入 /new 会在该对话中关闭自动模式。"
+            "value" : "自动模式会在保留沙盒的同时为你审核权限请求。更改适用于新建或重新启动的会话。在 Codex 中，用 /new 打开的对话会保留会话的模式。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動模式會保留沙盒並為你審查權限請求。變更適用於新建或重新啟動的工作階段。在 Codex 中輸入 /new 會在該對話中關閉自動模式。"
+            "value" : "自動模式會保留沙盒並為你審查權限請求。變更適用於新建或重新啟動的工作階段。在 Codex 中，用 /new 開啟的對話會保留工作階段的模式。"
           }
         }
       }

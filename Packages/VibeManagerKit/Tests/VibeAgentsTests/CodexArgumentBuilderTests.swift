@@ -41,10 +41,20 @@ struct CodexArgumentBuilderTests {
         for: request, promptDelivery: .argument, descriptor: descriptor)
       let separator = try #require(args.firstIndex(of: "--"))
       if mode == .autoReview {
-        #expect(args[..<separator].contains("--approve-for-me"))
+        // Said again with `-c`: `--approve-for-me` alone ends at `/new`.
+        #expect(
+          Array(args[..<separator].drop { $0 != "--approve-for-me" }.prefix(7)) == [
+            "--approve-for-me", "-c", #"approvals_reviewer="auto_review""#,
+            "-c", #"approval_policy="on-request""#, "-c", CodexLaunchSandbox.workspaceOption,
+          ])
+        // Codex refuses `-a` beside it.
+        #expect(!args.contains("-a"))
       } else {
-        #expect(args[..<separator].contains("approvals_reviewer=\"user\""))
-        #expect(args[..<separator].contains("on-request"))
+        #expect(
+          Array(args[..<separator].drop { $0 != "-a" }.prefix(6)) == [
+            "-a", "on-request", "-c", #"approvals_reviewer="user""#,
+            "-c", CodexLaunchSandbox.workspaceOption,
+          ])
         #expect(!args.contains("--approve-for-me"))
       }
       // What the diagnostics say of the launch (#915).

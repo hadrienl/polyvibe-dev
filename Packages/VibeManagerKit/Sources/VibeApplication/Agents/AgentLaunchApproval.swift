@@ -16,7 +16,8 @@ public enum AgentLaunchApproval: String, Hashable, Sendable, DiagnosticTokenConv
     }
     if options.contains("--approve-for-me") || follows("--mode", { $0 == "auto" }) {
       self = .automatic
-    } else if follows("-c", { $0 == #"approvals_reviewer="user""# })
+    } else if follows("-a", { $0 == "on-request" })
+      && follows("-c", { $0 == #"approvals_reviewer="user""# })
       || follows("--settings", { $0.contains("request-review") })
     {
       self = .manual

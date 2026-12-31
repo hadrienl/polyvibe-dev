@@ -148,6 +148,11 @@ public final class AppModel {
   public func setApprovalMode(_ mode: AgentApprovalMode?, for provider: AgentProviderID) {
     approvalPreferences.setMode(mode, for: provider)
     approvalModes[provider] = .some(mode)
+    // Another choice is another thing to say, and none is owed a restart for the last one.
+    for session in sessions where session.agent?.providerID == provider.rawValue {
+      closedApprovalNotices.remove(session.id)
+      if mode == .autoReview { pendingApprovalRestarts.remove(session.id) }
+    }
   }
   let agentUpdatePreferences: any AgentUpdatePreferences
   /// Requests whose answer is being typed: their buttons wait.
@@ -475,6 +480,11 @@ public final class AppModel {
   /// Sessions whose pending update restart the user cancelled: the setting does not queue them
   /// again for the same update.
   var declinedUpdateRestarts: [SessionID: AgentUpdate] = [:]
+  /// Sessions to restart in the approval mode chosen since they started (#915), as soon as
+  /// nothing would be lost: asked by the user, never by itself.
+  public internal(set) var pendingApprovalRestarts: Set<SessionID> = []
+  /// Sessions whose notice of a mode no longer chosen was put away.
+  var closedApprovalNotices: Set<SessionID> = []
   /// The automatic restart onto an updated CLI, per agent, as the settings show it.
   public internal(set) var restartsOnAgentUpdate: [AgentProviderID: Bool] = [:]
   /// The screen of each session waiting for an update restart, followed rather than replayed
@@ -2280,6 +2290,8 @@ public final class AppModel {
       restartingSessionIDs.insert(id).inserted
     else { return false }
     pendingUpdateRestarts.remove(id)
+    pendingApprovalRestarts.remove(id)
+    closedApprovalNotices.remove(id)
     // The screen followed was the terminal's that ends here (#601).
     updateRestartScreens[id] = nil
     publishAgentUpdates()

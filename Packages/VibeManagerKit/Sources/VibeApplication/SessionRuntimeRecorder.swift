@@ -93,10 +93,14 @@ public actor SessionRuntimeRecorder {
   /// of the pair that can tell a leftover from a recycled pid, and a value we made up ourselves
   /// would agree with nothing.
   ///
-  /// - Parameter awaitedResumeIdentifier: what the process was already waiting for when this
-  ///   instance took it over from the terminal host (#141).
+  /// - Parameters:
+  ///   - awaitedResumeIdentifier: what the process was already waiting for when this instance took
+  ///     it over from the terminal host (#141).
+  ///   - approval: the approval mode it was started with, for the next instance (#915).
+  ///   - losesUserLimits: whether it was started without limits the user set, for it as well.
   public func started(
-    _ id: SessionID, processGroup: Int32?, awaitedResumeIdentifier: String? = nil
+    _ id: SessionID, processGroup: Int32?, awaitedResumeIdentifier: String? = nil,
+    approval: AgentLaunchApproval? = nil, losesUserLimits: Bool = false
   ) async {
     let startedAt = processGroup.flatMap { probe.startTime(of: $0) }
     var records = state.sessions.filter { $0.sessionID != id }
@@ -105,7 +109,9 @@ public actor SessionRuntimeRecorder {
         sessionID: id,
         processGroup: processGroup,
         processStartedAt: startedAt,
-        awaitedResumeIdentifier: awaitedResumeIdentifier
+        awaitedResumeIdentifier: awaitedResumeIdentifier,
+        approval: approval,
+        losesUserLimits: losesUserLimits
       )
     )
     await update(sessions: records)

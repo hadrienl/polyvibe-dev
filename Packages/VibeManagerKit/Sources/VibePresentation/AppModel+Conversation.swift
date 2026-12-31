@@ -216,6 +216,9 @@ extension AppModel {
       model.closeUpdateNotice = { [weak self] in
         self?.closeUpdateNotice(id)
       }
+      model.approvalNotice = { [weak self] in self?.approvalNotice(for: id) }
+      model.restartForApproval = { [weak self] in self?.restartForApproval(id) }
+      model.closeApprovalNotice = { [weak self] in self?.closeApprovalNotice(id) }
       model.quotaResumesAt = self?.quotaResume.waits[id]?.resumesAt
       model.cancelQuotaResume = { [weak self] in
         self?.forgetQuotaWait(id)

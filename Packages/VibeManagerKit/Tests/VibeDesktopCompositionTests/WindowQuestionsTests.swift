@@ -33,7 +33,8 @@ struct WindowQuestionsTests {
     variables["VIBE_MOCK_TRANSCRIPT_DIRECTORY"] = root.appendingPathComponent("transcripts").path
     let suite = "polyvibe-questions-tests-" + UUID().uuidString
     defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-    let provider = MockAgentProvider(environment: variables, behaviour: ["--hold"])
+    let provider = MockAgentProvider(
+      environment: variables, behaviour: ["--approve-for-me", "--hold"])
     let environment = DesktopEnvironment(
       configuration: DesktopEnvironment.Configuration(
         environment: variables, hostLaunch: .none, providers: { _ in [provider] },
@@ -60,6 +61,24 @@ struct WindowQuestionsTests {
       app.select(id)
       try await wait { app.pane(for: id)?.status == .running }
       #expect(questions.current == nil)
+
+      // Started in Auto, which nobody chose for this agent: said over it, until put away (#915).
+      let stages = SessionStages(model: app)
+      let name = id.rawValue.uuidString
+      let notice = try #require(stages.sections.first)
+      #expect(notice.id == "approval-\(name)")
+      #expect(notice.rows.first?.buttons.last?.id == "close-approval-\(name)")
+      #expect(notice.texts.allSatisfy { !$0.string.isEmpty })
+      app.select(nil)
+      #expect(stages.sections.isEmpty, "It is about the session shown.")
+      app.select(id)
+      app.beginNewSession()
+      #expect(stages.sections.isEmpty, "The draft is what is on screen.")
+      app.select(id)
+      #expect(!app.isPresentingNewSession)
+      press("close-approval-\(name)", in: notice)
+      #expect(stages.sections.isEmpty)
+      #expect(app.pane(for: id)?.status == .running)
       #expect(inspector.statusBar?.process.command == .close)
       #expect(inspector.statusBar?.state == nil)
 

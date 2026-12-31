@@ -2859,8 +2859,40 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
 - **Tabs.** Codex draws none: `then<tab>echo` reads `thenecho`. The command reported is compared
   without its tabs too; should another one read the same, waiting or not, nothing is typed.
 - **The approval mode of a launch** is in the diagnostics, by name: `approval`, `automatic`,
-  `manual` or `cli`, read off the arguments. Codex applies it to the conversation it starts or
-  resumes, and drops it at `/new`.
+  `manual` or `cli`, read off the arguments.
+- **The mode lasts as long as the session's process**, on the three systems. Codex applies
+  `--approve-for-me` to the conversation it starts on, and reads `config.toml` again at `/new` and
+  `/clear`: Auto was lost there, or gave way to the full access that file asked for. The mode is
+  therefore said with `-c` options too — the reviewer, the policy, the sandbox — which win over the
+  file until the process ends (tried on 0.153 and 0.179). Nothing is written in the user's
+  `~/.codex`. The sandbox is `CodexLaunchSandbox`, on the three systems. It takes away nothing the
+  user forbids to read, and in Manual never widens what they set. Auto is the workspace, even beside
+  a sandbox set to read-only, as `--approve-for-me` has it. A permission profile of the user's keeps
+  its name, and so what it forbids to read; what it writes past the workspace or in the folders
+  Codex protects there (`.git`, `.codex`, `.agents`, `.aws`), and the network, are taken back by
+  naming it again with `-c permissions.<name>={…}`. What is forbidden in every folder of the
+  workspace follows a folder taken out of it; when it cannot — a relative folder, one whose name
+  Codex would read as a pattern, limits under the former name `:project_roots` — the profile is not
+  kept. No profile is made up: 0.179 refuses to resume a
+  conversation whose profile it does not find. The name is kept rather than a copy: what the user
+  changes in that profile during the session counts from the next `/new`, but for what was taken
+  back. Without a profile it is Codex's `:workspace`, without what `[sandbox_workspace_write]` adds;
+  when that table takes a temporary folder out, `sandbox_mode`, which keeps the whole table — in
+  Manual, read-only if it adds anything too. Manual is read-only when the user's file, a project's
+  or the conversation resumed is. A project may tighten the user's profile; a path that it names to
+  open, and the user does not, is closed. One that names its own profile makes the session
+  read-only, under the user's profile when there is one. A profile not understood, a project's
+  touching it in another way, or a file that cannot be read makes the session read-only too, in both
+  modes, and the session says over it that these permissions were not kept. On Windows with its
+  sandbox off, Codex asks before each command under any of these (read in its sources, not tried).
+  Codex 0.179 resumes a conversation with the reviewer it was left with: As Set in the CLI, one left
+  in Auto is resumed with `user`, unless the user's file asks for the automatic review. An Auto
+  chosen in Codex itself is dropped the same way.
+- **A mode chosen since** applies when the session restarts. One started in Auto that is no longer to
+  be says so — over its conversation or its terminal, and over the session on Windows and Linux —
+  with Restart, which waits for the agent to be done; nothing restarts by itself. The mode of a
+  launch is kept in the runtime document, for the Polyvibe that takes the session back. A session
+  left running by a version that did not write it says nothing.
 - **Why an answer was not typed** is in the diagnostics: `dialog`, beside `outcome: otherDialog`,
   says what the screen showed (`cutShort`, `unread`, `unknownRequest`…), never its words.
 - **A report cut short** may only be refused, and the card says so.
