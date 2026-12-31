@@ -839,8 +839,9 @@
     private func control(_ text: String, _ action: ConversationTextAction) -> WinUI.Button {
       let words = text.drop { !$0.isLetter }
       let button = subtleButton(name: String(words))
-      button.content = label(
-        text.hasPrefix("■") ? .stop : .sound, String(words), theme.secondaryText)
+      let symbol: Symbol =
+        if case .aside = action { .aside } else { text.hasPrefix("■") ? .stop : .sound }
+      button.content = label(symbol, String(words), theme.secondaryText)
       button.margin = WinUI.Thickness(left: -8, top: 0, right: 0, bottom: 0)
       button.click.addHandler { [weak self] _, _ in
         MainActor.assumeIsolated { self?.perform(action) }
@@ -1021,6 +1022,19 @@
       }
       flyout.items.append(copy)
       flyout.items.append(whole)
+      if block.offersAside {
+        let aside = WinUI.MenuFlyoutItem()
+        aside.text = String(localized: "Ask in an Aside", bundle: .target("VibeConversationUI"))
+        let id = block.id
+        aside.click.addHandler { [weak self, weak message] _, _ in
+          MainActor.assumeIsolated {
+            // The passage selected in the message, else the whole of it.
+            let words = selected(message)
+            self?.perform(.aside(id, excerpt: words.isEmpty ? nil : words))
+          }
+        }
+        flyout.items.append(aside)
+      }
       if let mark = block.mark {
         let bookmark = WinUI.MenuFlyoutItem()
         bookmark.text = mark == .set ? MomentLook.removeBookmark : MomentLook.addBookmark

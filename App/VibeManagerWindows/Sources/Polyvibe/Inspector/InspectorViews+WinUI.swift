@@ -455,11 +455,12 @@
     func takeKeyboard() { try? activate() }
   }
 
-  /// The notes in a window of their own, above Polyvibe's.
+  /// The notes, or the aside (#921), in a window of their own, above Polyvibe's.
   @MainActor
   final class WinUINotesWindow {
     var onClosed: (@MainActor () -> Void)?
     var onActive: (@MainActor (Bool) -> Void)?
+    private(set) var isActive = false
     private var window: WinUI.Window?
     private let page = WinUI.Grid()
 
@@ -494,6 +495,7 @@
       window.activated.addHandler { [weak self] _, args in
         MainActor.assumeIsolated {
           guard let args else { return }
+          self?.isActive = args.windowActivationState != .deactivated
           self?.onActive?(args.windowActivationState != .deactivated)
         }
       }
@@ -523,6 +525,8 @@
         try? window.appWindow.show(false)
       }
     }
+
+    func takeKeyboard() { window?.takeKeyboard() }
 
     func close() {
       guard let window else { return }

@@ -34,6 +34,7 @@
         words = gtk_label_new("")
         // The count, at the end in most languages, is what a narrow window keeps.
         gtk_label_set_ellipsize(OpaquePointer(words), PANGO_ELLIPSIZE_MIDDLE)
+        gtk_label_set_width_chars(OpaquePointer(words), 6)
         let image = NativeLook.image(.hand)
         let row: WidgetPointer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6)
         for part in [image, words] {

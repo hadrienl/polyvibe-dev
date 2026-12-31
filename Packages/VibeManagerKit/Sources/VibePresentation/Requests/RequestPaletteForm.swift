@@ -72,6 +72,8 @@ public struct RequestCardForm: Equatable, Identifiable {
   public let answers: [Answer]
   public let openTitle: String
   public let isSending: Bool
+  /// Whether it can be talked over in its session's aside (#921).
+  public let offersAside: Bool
   public let accessibilityLabel: String
 }
 
@@ -95,6 +97,12 @@ public final class RequestPalettePresentation {
 
   public init(model: AppModel) {
     self.model = model
+  }
+
+  /// Asks about a request in its session's aside: it stays as it is (#677).
+  public func talkOver(_ card: RequestCardForm) {
+    guard let pending = model.conversationRequest, pending.id == card.id else { return }
+    model.openAside(for: pending.session.id, quoting: nil, about: card.id)
   }
 
   // MARK: - What it shows
@@ -177,6 +185,7 @@ public final class RequestPalettePresentation {
       canSend: canSend, link: link, reason: reason, isTerminalOnly: isTerminalOnly,
       answers: Self.answers(to: request.content, kinds: kinds),
       openTitle: RequestWording.openSession, isSending: isSending,
+      offersAside: model.offersAside(pending.session),
       accessibilityLabel: RequestPresentation.accessibilityLabel(for: pending, now: now))
   }
 

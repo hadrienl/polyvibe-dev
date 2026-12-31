@@ -24,19 +24,22 @@ public struct ConversationTextBuilder {
   /// Whether the answer of this identifier is being read aloud (#511); `nil` where there is no
   /// voice, and no answer offers to be read.
   public var isReading: ((String) -> Bool)?
+  /// Whether what is said can be asked about in the session's aside (#921).
+  public var offersAside: Bool
 
   public init(
     isExpanded: @escaping (ConversationBlock) -> Bool,
     isToggled: @escaping (String, Bool) -> Bool,
     isSubagentExpanded: @escaping (ToolCall) -> Bool,
     markdown: @escaping (String) -> [MarkdownBlock] = MarkdownDocument.blocks(from:),
-    isReading: ((String) -> Bool)? = nil
+    isReading: ((String) -> Bool)? = nil, offersAside: Bool = false
   ) {
     self.isExpanded = isExpanded
     self.isToggled = isToggled
     self.isSubagentExpanded = isSubagentExpanded
     self.markdown = markdown
     self.isReading = isReading
+    self.offersAside = offersAside
   }
 
   /// A block, with the empty line that ends it.
@@ -55,7 +58,26 @@ public struct ConversationTextBuilder {
           ], kind: .day), at: 0)
     }
     paragraphs.append(ConversationParagraph(spans: []))
-    return ConversationTextBlock(id: block.id, paragraphs: paragraphs)
+    var text = ConversationTextBlock(id: block.id, paragraphs: paragraphs)
+    text.offersAside = offersAside && Self.said(in: block) != nil
+    return text
+  }
+
+  /// What the user or the agent says in a block, which an aside can be asked about (#921): neither a
+  /// tool's work nor what the application or a coordinator wrote.
+  static func said(in block: ConversationBlock) -> (
+    text: String, author: ReplyQuote.Author, date: Date?
+  )? {
+    guard case .entry(let entry) = block else { return nil }
+    let said: (text: String, author: ReplyQuote.Author)
+    switch entry.content {
+    case .agentText(let text): said = (text, .agent)
+    case .userPrompt(let text, let attachments) where RelayedMessage(text) == nil:
+      said = (ReplyLinks.shown(text, attachments: attachments).message, .user)
+    default: return nil
+    }
+    guard !said.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+    return (said.text, said.author, entry.date)
   }
 
   /// A line of its own, the same for every conversation: one that is read or not written yet.
@@ -117,12 +139,15 @@ public struct ConversationTextBuilder {
   {
     switch entry.content {
     case .userPrompt(let text, let attachments):
-      return userPrompt(text, attachments: attachments, date: entry.date, indent: indent)
+      return userPrompt(
+        text, attachments: attachments, date: entry.date, indent: indent,
+        aside: aside(on: block, indent: indent))
     case .agentText(let text):
       // Only the agent's own answers: a command in a sub-agent's work or a plan was not written for
       // the user to run (#548).
       return MarkdownText(indent: indent, offersCommands: indent == 0).paragraphs(markdown(text))
-        + footer(entry.id, date: entry.date, indent: indent)
+        + footer(
+          entry.id, date: entry.date, indent: indent, aside: aside(on: block, indent: indent))
     case .reasoning(let text):
       return reasoning(text, id: entry.id, indent: indent)
     case .tool(let call) where call.kind == .subagent:
@@ -147,7 +172,8 @@ public struct ConversationTextBuilder {
   }
 
   private func userPrompt(
-    _ text: String, attachments: [MessageAttachment], date: Date?, indent: Int
+    _ text: String, attachments: [MessageAttachment], date: Date?, indent: Int,
+    aside: ConversationSpan?
   ) -> [ConversationParagraph] {
     // Polyvibe's or the coordinator's, not the user's: who wrote it says so.
     if let relayed = RelayedMessage(text) {
@@ -207,18 +233,33 @@ public struct ConversationTextBuilder {
       line.attachment = attachment
       paragraphs.append(line)
     }
-    return paragraphs + time(date, indent: indent, isTrailing: true)
+    return paragraphs + time(date, indent: indent, isTrailing: true, aside: aside)
+  }
+
+  /// « Aside » under a message (#921), the way of the keyboard too: its menu has the passage selected.
+  private func aside(on block: ConversationBlock, indent: Int) -> ConversationSpan? {
+    guard offersAside, indent == 0, Self.said(in: block) != nil else { return nil }
+    return ConversationSpan(
+      String(localized: "Aside", bundle: .module),
+      style: ConversationSpanStyle(color: .secondary, scale: 0.9), action: .aside(block.id))
+  }
+
+  /// What is under a message, on one line.
+  private static func line(_ spans: [ConversationSpan?]) -> [ConversationSpan] {
+    let gap = ConversationSpan("   ", style: ConversationSpanStyle(color: .secondary))
+    return Array(spans.compactMap { $0 }.map { [$0] }.joined(separator: [gap]))
   }
 
   /// When a message was sent, small under it, its full date under the pointer (#913). Nothing for a
   /// message without a date, nor in a sub-agent's work.
-  private func time(_ date: Date?, indent: Int, isTrailing: Bool = false)
-    -> [ConversationParagraph]
-  {
-    guard indent == 0, let span = timeSpan(date) else { return [] }
+  private func time(
+    _ date: Date?, indent: Int, isTrailing: Bool = false, aside: ConversationSpan? = nil
+  ) -> [ConversationParagraph] {
+    let spans = Self.line([aside, timeSpan(date)])
+    guard indent == 0, !spans.isEmpty else { return [] }
     return [
       ConversationParagraph(
-        style: ConversationParagraphStyle(spaceAbove: 4, isTrailing: isTrailing), spans: [span],
+        style: ConversationParagraphStyle(spaceAbove: 4, isTrailing: isTrailing), spans: spans,
         kind: .control)
     ]
   }
@@ -231,10 +272,12 @@ public struct ConversationTextBuilder {
     }
   }
 
-  /// Under an answer: the Mac's ▶, a click on which reads it aloud, or stops it, then its time. Not
-  /// in a sub-agent's work.
-  private func footer(_ id: String, date: Date?, indent: Int) -> [ConversationParagraph] {
-    guard indent == 0, let isReading else { return time(date, indent: indent) }
+  /// Under an answer: the Mac's ▶, a click on which reads it aloud, or stops it, the aside, then its
+  /// time. Not in a sub-agent's work.
+  private func footer(_ id: String, date: Date?, indent: Int, aside: ConversationSpan?)
+    -> [ConversationParagraph]
+  {
+    guard indent == 0, let isReading else { return time(date, indent: indent, aside: aside) }
     let title =
       isReading(id)
       ? "■ " + String(localized: "Stop Reading", bundle: .module)
@@ -242,14 +285,12 @@ public struct ConversationTextBuilder {
     return [
       ConversationParagraph(
         style: ConversationParagraphStyle(spaceAbove: 4),
-        spans: [
+        spans: Self.line([
           ConversationSpan(
             title, style: ConversationSpanStyle(color: .secondary, scale: 0.9),
-            action: .readAloud(id))
-        ]
-          + (timeSpan(date).map {
-            [ConversationSpan("   ", style: ConversationSpanStyle(color: .secondary)), $0]
-          } ?? []), kind: .control)
+            action: .readAloud(id)),
+          aside, timeSpan(date),
+        ]), kind: .control)
     ]
   }
 

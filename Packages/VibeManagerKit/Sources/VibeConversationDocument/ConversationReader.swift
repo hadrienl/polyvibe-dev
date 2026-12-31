@@ -72,6 +72,7 @@ public final class ConversationReader {
     /// The answer read aloud now, which offers to stop.
     var reading: String?
     var hasVoice: Bool
+    var offersAside: Bool
     /// The times are written in it.
     var timeZone: TimeZone
   }
@@ -166,6 +167,11 @@ public final class ConversationReader {
     case .fold(let fold): self.fold(fold)
     case .view(let attachment): viewPicture(attachment)
     case .readAloud(let id): toggleReading(id)
+    case .aside(let id, let excerpt):
+      guard let model, let block = model.blocks.first(where: { $0.id == id }),
+        let said = ConversationTextBuilder.said(in: block)
+      else { return }
+      model.asideAction(author: said.author, date: said.date)?(excerpt ?? said.text)
     case .runCommand(let command):
       // Checked again as it leaves: one command, shown whole. The model holds it back while the
       // agent could not take it.
@@ -274,14 +280,15 @@ public final class ConversationReader {
     let readAloud = model.readAloud
     let context = Context(
       toggleRevision: model.toggleRevision, appearance: model.appearance, request: model.request,
-      reading: readAloud?.readingID, hasVoice: readAloud != nil,
+      reading: readAloud?.readingID, hasVoice: readAloud != nil, offersAside: model.offersAside,
       timeZone: model.clock.calendar.timeZone)
     let builder = ConversationTextBuilder(
       isExpanded: { model.isExpanded($0) },
       isToggled: { model.isExpanded(id: $0, default: $1) },
       isSubagentExpanded: { model.isSubagentExpanded($0) },
       markdown: { MarkdownCache.shared.blocks(for: $0) },
-      isReading: readAloud.map { readAloud in { readAloud.isReading($0) } })
+      isReading: readAloud.map { readAloud in { readAloud.isReading($0) } },
+      offersAside: model.offersAside)
     var page: [ConversationTextBlock] = []
     if firstShown > 0 { page.append(ConversationTextBuilder.earlierMessages(count: firstShown)) }
     var kept:

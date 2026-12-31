@@ -62,6 +62,8 @@
     let conversation: ConversationScreen
     /// The bar under the session, its usage and its notes (#498).
     let inspector: InspectorScreen
+    /// The session's aside (#921), and its button in the title bar.
+    let aside: AsideScreen
     /// What the window asks over everything else (#493, #494), and the dialogs that ask it.
     let questions: WindowQuestions
     private(set) var dialogs: QuestionDialogs?
@@ -164,6 +166,9 @@
         return ComposerSnapshot(shown, app: model)
       }
       inspector = InspectorScreen(model: model)
+      let aside = AsideScreen(model: model)
+      self.aside = aside
+      conversation.offersAside = { [pane = aside.pane] in pane.offersAside($0) }
       creation = CreationShell(model: model)
       terminals = TerminalsScreen(model: model, conversation: conversation)
       frames = FileWindowFrameStore(directory: environment.dataDirectory)
@@ -305,6 +310,7 @@
       notifications.start(in: window)
       SystemAnnouncer.install(on: window)
       inspector.start(in: window)
+      aside.start(in: window)
       questions.chooseDestination = { [weak window] name, chosen in
         ArchiveDestination.choose(over: window, named: name, chosen)
       }

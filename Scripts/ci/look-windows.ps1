@@ -266,7 +266,7 @@ function Save-SessionScreens([string] $Mode) {
     $env:VIBE_ENABLE_MOCK_AGENT = 'only'
   }
   Expect 'the session is listed' { param($r) $r.sessions -gt 0 } 240
-  foreach ($screen in 'block', 'session', 'archived', 'archivedLeft', 'agent', 'drawer', 'ended', 'usage', 'quotas', 'notes', 'notesWindow', 'webEmpty', 'web', 'webQuestion', 'webTrace') {
+  foreach ($screen in 'block', 'session', 'archived', 'archivedLeft', 'agent', 'drawer', 'ended', 'usage', 'quotas', 'notes', 'notesWindow', 'aside', 'asideWindow', 'webEmpty', 'web', 'webQuestion', 'webTrace') {
     Ask "screen $screen"
     Expect "the screen $screen, or why not" { param($r) $r.screen -eq $screen -or $r.screenProblem -eq $screen }
     Start-Sleep -Seconds 2
@@ -300,7 +300,8 @@ function Save-LongRequest {
   }
   Ask 'size 760x640'
   Expect 'the window is narrow, its request still told' { param($r)
-    $r.windowWidth -ge 760 -and $r.windowWidth -lt 860 -and $r.requestsButton -and @($r.requestsButtonPoint).Count -eq 2 }
+    $r.windowWidth -ge 760 -and $r.windowWidth -lt 860 -and $r.requestsButton -and @($r.requestsButtonPoint).Count -eq 2 -and
+    @($r.asideButtonPoint).Count -eq 2 }
   Save-Window 'narrow-request-uk'
 }
 function Show-Request([string] $Screen) {

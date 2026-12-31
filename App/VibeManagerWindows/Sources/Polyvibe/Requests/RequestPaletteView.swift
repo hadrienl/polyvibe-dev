@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import SwiftCrossUI
   import VibeApplication
+  import VibeDesktopComposition
   import VibePresentation
 
   #if os(Windows)
@@ -178,6 +179,7 @@
       if card.reason != nil || card.isTerminalOnly { height += 26 }
       if card.answers.count > 3 { height += 40 * Double(card.answers.count) }
       if card.answers.count == 3 { height += 44 }
+      if card.offersAside { height += 44 }
       return height
     }
 
@@ -233,6 +235,7 @@
     /// the reason over them.
     private var answersHeight: Int {
       58 + (card.answers.count == 3 ? 44 : 0) + (card.reason != nil || card.isTerminalOnly ? 26 : 0)
+        + (card.offersAside ? 44 : 0)
     }
 
     private var content: some View {
@@ -340,6 +343,13 @@
           if card.answers.count == 3 {
             terminalButton(.subtle).padding(.leading, -Look.buttonInset)
           }
+        }
+        if card.offersAside {
+          SymbolButton(AsidePane.requestTitle, symbol: .aside, look: .subtle) {
+            // Once the press is over: the aside takes the keyboard.
+            NativeHooks.afterIdle { requests.talkOver(card) }
+          }
+          .padding(.leading, -Look.buttonInset)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)

@@ -188,6 +188,53 @@ shot quotas
 xdotool key Escape
 expect "Escape closes them" "not r['quotasOpen']"
 
+# The session's aside (#921), beside them: asked with the keyboard, answered by the mock agent.
+aside() { expect "$1" "(lambda a, b: $2)(r['aside'], r['asideButton'])"; }
+aside "the aside's button is offered, empty" \
+  "b == ['enabled', 'outline', 'bare', 'Aside'] and r['asideButtonPoint'] and not a['open']"
+click asideButtonPoint
+aside "a click opens the aside, the caret in its field" \
+  "a['open'] and not a['detached'] and a['hasKeyboard'] and not a['messages']"
+sleep 1
+shot aside-empty
+xdotool type --delay 30 "Is it safe"
+aside "the question is written there, and not to the session" \
+  "a['field'] == 'Is it safe' and not r['composerDraft']"
+xdotool key Return
+aside "Enter asks it, and it is answered" \
+  "len(a['messages']) == 2 and 'Is it safe' in a['messages'][0] and 'Mock aside on' in a['messages'][1] and not a['answering'] and not a['failure'] and not a['field'] and b[1] == 'filled'"
+sleep 1
+shot aside
+xdotool key Escape
+aside "Escape closes it, and its button stays filled" "not a['open'] and b[:3] == ['enabled', 'filled', 'bare']"
+sleep 0.5
+click asideButtonPoint
+aside "it is as it was left" "a['open'] and len(a['messages']) == 2 and a['blocksDrawn'] == 2 and a['hasKeyboard']"
+ask "aside detach"
+aside "it goes to a window of its own" "a['open'] and a['detached'] and a['blocksDrawn'] == 2"
+sleep 1
+import -window root "$output/linux-aside-window.png"
+ask "aside erase"
+aside "erased, it is empty and its button too" "a['open'] and not a['messages'] and b[1] == 'outline'"
+ask "aside attach"
+aside "it goes back under its button" "a['open'] and not a['detached'] and a['hasKeyboard']"
+xdotool key Escape
+aside "Escape closes it again" "not a['open']"
+# From a message, whose control is under it.
+ask "sample 6"
+sleep 1
+shot aside-control
+ask "aside quote"
+aside "a message is asked about in the aside" "a['open'] and a['quote'] and a['hasKeyboard']"
+sleep 1
+shot aside-quote
+xdotool key Escape
+aside "Escape closes it once more" "not a['open']"
+ask "select Background"
+expect "another session is shown" "r['selected'] == 'Background'"
+ask "select Front"
+expect "the session has its own conversation again" "r['selected'] == 'Front'"
+
 # The sidebar folded, the palette is out of sight: the request opens it.
 xdotool key alt+shift+0
 expect "Alt+Shift+0 folds the sidebar" "not r['sidebarShown']"
@@ -224,6 +271,12 @@ expect "the conversation shows its session's request, and the sidebar that it wa
   "r['conversationCard'].get('answers', 0) >= 2 and r['waiting'] == ['Front'] and not r['cards']"
 sleep 1
 shot conversation-request
+# Talked over in the aside (#921), it still waits for its answer.
+ask "aside request"
+aside "what the agent asks opens the aside" "a['open'] and a['hasKeyboard'] and r['waiting'] == ['Front']"
+xdotool key Escape
+aside "the aside is closed, the request still there" \
+  "not a['open'] and r['conversationCard'].get('answers', 0) >= 2"
 xdotool key alt+shift+p
 sleep 1
 xdotool key Tab space

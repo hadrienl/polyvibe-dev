@@ -64,7 +64,7 @@
     private let adjustment: UnsafeMutablePointer<GtkAdjustment>
     private let endMark: UnsafeMutablePointer<GtkTextMark>
     /// The blocks shown, and their length in characters — Unicode scalars, as GTK counts them.
-    private var blocks: [ConversationTextBlock] = []
+    private(set) var blocks: [ConversationTextBlock] = []
     private var lengths: [Int] = []
     private var tags: [String: UnsafeMutablePointer<GtkTextTag>] = [:]
     private var paragraphTags: [ParagraphLayout: UnsafeMutablePointer<GtkTextTag>] = [:]
@@ -154,6 +154,9 @@
     private static let copyRoom = 26
     /// Between two cells of a table, half on each side of where a line would be.
     private static let cellSpacing = 32
+
+    /// What a screen reader calls it, when it is not the session's.
+    func setName(_ name: String) { NativeAccessibility.setLabel(name, of: text) }
 
     // MARK: - Changes
 
@@ -848,10 +851,11 @@
 
     /// From an edge of the view to the column the conversation is read in.
     private var side: Int {
-      max((width - reserved - Int(theme.layout.contentWidth)) / 2, Self.sideMargin)
+      max((width - reserved - Int(theme.layout.contentWidth)) / 2, sideMargin)
     }
 
-    private static let sideMargin = 24
+    /// The least left on each side: less in the aside, a third as wide.
+    var sideMargin = 24
 
     /// The same on the right, with what the overview takes.
     private var rightSide: Int { side + reserved }
@@ -1230,7 +1234,7 @@
     }
 
     private func dressOverview() {
-      let margin = Double(Self.sideMargin)
+      let margin = Double(sideMargin)
       // The blocks follow one another: the space between two is in their height.
       driver?.dress(theme, margins: (margin, margin), spacing: 0)
     }
@@ -1470,6 +1474,10 @@
             .toggleBookmark(passage.block, passage: marked ?? passage.index)
           ))
       }
+      if let aside = asideAction(at: offset) {
+        entries.append(
+          (String(localized: "Ask in an Aside", bundle: .target("VibeConversationUI")), aside))
+      }
       menuActions = entries.map(\.action)
       // GMenu reads `_` as the mark of a mnemonic.
       let titles = entries.map { strdup($0.title.replacingOccurrences(of: "_", with: "__")) }
@@ -1478,6 +1486,23 @@
         polyvibe_text_menu_entries(
           UnsafeMutableRawPointer(view), $0.baseAddress, Int32($0.count))
       }
+    }
+
+    /// Asks about the message there, or about the passage selected in it.
+    private func asideAction(at offset: Int) -> ConversationTextAction? {
+      func message(at offset: Int) -> ConversationTextBlock? {
+        ConversationAnchor(offset: offset, lengths: lengths).map { blocks[$0.block] }
+          .flatMap { $0.offersAside ? $0 : nil }
+      }
+      let asked = message(at: offset)
+      if let selected = selectedRange, let message = message(at: selected.lowerBound),
+        message.id == asked?.id || (selected.lowerBound...selected.upperBound).contains(offset)
+      {
+        let words = self.words(in: copiedParts(of: selected) ?? [selected])
+          .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty { return .aside(message.id, excerpt: words) }
+      }
+      return asked.map { .aside($0.id) }
     }
 
     private func menuChosen(_ index: Int) {
@@ -1588,15 +1613,29 @@
 
     /// The messages alone (#913): not the days between them, nor the times under them.
     private func copySelection() -> Bool {
+      guard let selected = selectedRange, let kept = copiedParts(of: selected) else { return false }
+      let words = self.words(in: kept)
+      if !words.isEmpty { SystemActions.hooks.copy(words) }
+      return true
+    }
+
+    private var selectedRange: Swift.Range<Int>? {
       var (start, end) = (GtkTextIter(), GtkTextIter())
-      guard gtk_text_buffer_get_selection_bounds(buffer, &start, &end) != 0 else { return false }
-      let selected = Int(gtk_text_iter_get_offset(&start))..<Int(gtk_text_iter_get_offset(&end))
+      guard gtk_text_buffer_get_selection_bounds(buffer, &start, &end) != 0 else { return nil }
+      return Int(gtk_text_iter_get_offset(&start))..<Int(gtk_text_iter_get_offset(&end))
+    }
+
+    /// What is copied of a selection; `nil` when it is the selection as it is.
+    private func copiedParts(of selected: Swift.Range<Int>) -> [Swift.Range<Int>]? {
       let range = wholeRows(selected)
       let copied = ConversationTextLookup.copied(range, in: blocks, lengths: lengths) {
         Self.writable($0).unicodeScalars.count
       }
-      guard let kept = copied ?? (range == selected ? nil : [range]) else { return false }
-      let words = kept.map { part -> String in
+      return copied ?? (range == selected ? nil : [range])
+    }
+
+    private func words(in parts: [Swift.Range<Int>]) -> String {
+      parts.map { part -> String in
         var (from, to) = (GtkTextIter(), GtkTextIter())
         gtk_text_buffer_get_iter_at_offset(buffer, &from, Int32(part.lowerBound))
         gtk_text_buffer_get_iter_at_offset(buffer, &to, Int32(part.upperBound))
@@ -1605,8 +1644,6 @@
         defer { g_free(text) }
         return String(cString: text)
       }.joined()
-      if !words.isEmpty { SystemActions.hooks.copy(words) }
-      return true
     }
 
     /// A selection, with the whole of the rows drawn as cells it touches: they are shown selected

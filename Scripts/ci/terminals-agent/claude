@@ -5,6 +5,15 @@ case "${1:-}" in
   --version) echo "2.1.288 (Claude Code)"; exit 0 ;;
   auth) echo '{"loggedIn": true}'; exit 0 ;;
 esac
+# A question of the aside (#921): on a fork of the conversation, out of any terminal.
+if [[ " $* " == *" --fork-session "* ]]; then
+  cat >/dev/null
+  cat <<'ANSWER'
+{"type": "assistant", "message": {"content": [{"type": "text", "text": "**After the release.** The old version still reads the old column:\n\n- before it, a machine not updated yet would fail\n- after it, going back stays possible"}]}}
+{"type": "result", "subtype": "success", "is_error": false}
+ANSWER
+  exit 0
+fi
 [[ -t 0 ]] || exit 0
 stty -echo -icanon
 printf '\033[6n'

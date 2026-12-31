@@ -41,6 +41,9 @@
   ///                   `LookProof` has their names
   ///   coordinate <tool> <json>  the first coordinator runs one of its tools, as its agent would:
   ///                   how children are created while their coordinator is folded (#914)
+  ///   aside <what>    the aside (#921): "quote" asks about the last message of the conversation, as
+  ///                   the control under it does, "request" about what the agent asks; "detach",
+  ///                   "attach" and "erase" are its own buttons
   ///   import <path>   what the system's panel answers for a sound's file, put in use
   @MainActor
   enum CreationProof {
@@ -124,6 +127,10 @@
             "webButton": WebViewButton.titleForProof,
             "webButtonPoint": WebViewButton.pointForProof(in: screen.window),
             "webShown": Shell.shared.web.map { String(describing: $0.arrangement.value) } ?? "",
+            // The aside (#921): its button's looks, where it is, and what is on screen.
+            "asideButton": AsideButton.stateForProof,
+            "asideButtonPoint": AsideButton.pointForProof(in: screen.window),
+            "aside": Shell.shared.aside.report,
             // Every account's quotas (#920): their button, and the popover it opens.
             "quotasButton": QuotasButton.titleForProof,
             "quotasButtonPoint": QuotasButton.pointForProof(in: screen.window),
@@ -387,6 +394,16 @@
       case "overview":
         OverviewProof.perform(argument, on: Shell.shared.conversation, model: model)
       case "announce": Announcer.announce(argument)
+      case "aside":
+        let reader = Shell.shared.conversation.reader
+        switch argument {
+        case "quote":
+          if let block = reader.shown.last(where: \.offersAside) {
+            reader.perform(.aside(block.id))
+          }
+        case "request": requests.conversationCard.map { requests.talkOver($0) }
+        default: Shell.shared.aside.pressForProof(argument)
+        }
       case "cut":
         #if os(Linux)
           // No answer without a window: the script fails, instead of taking nothing for whole.
@@ -397,9 +414,15 @@
       case "sample":
         if let count = Int(argument) {
           let session = model.selectedSessionID
-          Shell.shared.conversation.reader.show(
+          let sample =
             session.map { ConversationSample.model(count: count, of: $0) }
-              ?? ConversationSample.model(count: count))
+            ?? ConversationSample.model(count: count)
+          // Asked about as the session's own messages are (#921).
+          if let own = session.flatMap({ model.conversations.existingModel(for: $0) }) {
+            sample.offersAside = own.offersAside
+            sample.openAside = own.openAside
+          }
+          Shell.shared.conversation.reader.show(sample)
         }
       case "settings":
         let pages = Shell.shared.settings.value.groups.flatMap(\.pages)

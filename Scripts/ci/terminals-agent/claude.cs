@@ -16,6 +16,13 @@ static class Claude {
       Console.WriteLine("{\"loggedIn\": true}");
       return 0;
     }
+    // A question of the aside (#921): on a fork of the conversation, out of any terminal.
+    if (Array.IndexOf(arguments, "--fork-session") >= 0) {
+      Console.In.ReadToEnd();
+      Console.WriteLine("{\"type\": \"assistant\", \"message\": {\"content\": [{\"type\": \"text\", \"text\": \"**After the release.** The old version still reads the old column:\\n\\n- before it, a machine not updated yet would fail\\n- after it, going back stays possible\"}]}}");
+      Console.WriteLine("{\"type\": \"result\", \"subtype\": \"success\", \"is_error\": false}");
+      return 0;
+    }
     if (Console.IsInputRedirected) return 0;
     Console.WriteLine("PROOF-AGENT answered");
     Console.WriteLine("Pick one");

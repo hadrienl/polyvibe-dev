@@ -55,6 +55,26 @@ struct ConversationReaderTests {
     }
   }
 
+  @Test("A message is asked about in the aside, whole or by its passage selected (#921)")
+  func aside() async {
+    let view = TextView()
+    let reader = ConversationReader()
+    reader.view = view
+    let model = Self.model(Self.messages(2))
+    var asked: [ReplyQuote?] = []
+    model.openAside = { quote, _ in asked.append(quote) }
+    reader.show(model)
+    reader.perform(.aside("m0"))
+    #expect(asked.isEmpty)
+    model.offersAside = true
+    await settle { view.blocks.allSatisfy(\.offersAside) }
+    #expect(view.blocks.count == 2 && view.blocks.allSatisfy(\.offersAside))
+    reader.perform(.aside("m0"))
+    reader.perform(.aside("m1", excerpt: "with code"))
+    #expect(asked.map { $0?.excerpt } == ["Question 0", "with code"])
+    #expect(asked.map { $0?.author } == [.user, .agent])
+  }
+
   @Test("A long conversation opens on its last page, with a line over it for the earlier ones")
   func lastPage() {
     let view = TextView()

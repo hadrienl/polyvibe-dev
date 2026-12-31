@@ -46,7 +46,7 @@
 
     private let stack: WinUI.StackPanel
     private let elements: ConversationElements
-    private var blocks: [ConversationTextBlock] = []
+    private(set) var blocks: [ConversationTextBlock] = []
     private var isLoadingEarlier = false
     private var contrast: ModelWatch<Bool>?
 
@@ -103,6 +103,9 @@
         MainActor.assumeIsolated { self?.viewChanged() }
       }
     }
+
+    /// What a screen reader calls it, when it is not the session's.
+    func setName(_ name: String) { NativeAccessibility.setLabel(name, of: scrollViewer) }
 
     // MARK: - Changes
 

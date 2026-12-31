@@ -92,6 +92,7 @@ session_screens() {
   expect "r['active'] and r['sessions'] > 0"
   local screen
   for screen in block session archived archivedLeft agent drawer ended usage quotas notes notesWindow \
+    aside asideWindow \
     webEmpty web webQuestion webTrace; do
     ask "screen $screen"
     expect "r['screen'] == '$screen' or r['screenProblem'] == '$screen'"
@@ -137,7 +138,7 @@ request_screens() {
   done
   if [[ -n "$language" ]]; then
     ask "size 760x640"
-    expect "r['windowWidth'] <= 893 and r['requestsButton'] and r['requestsButtonPoint']"
+    expect "r['windowWidth'] <= 893 and r['requestsButton'] and r['requestsButtonPoint'] and r['asideButtonPoint']"
     shot "narrow-request-$language" Polyvibe
   fi
   kill "$app" && wait "$app" 2>/dev/null || true

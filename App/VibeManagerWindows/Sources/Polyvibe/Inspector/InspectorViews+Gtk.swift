@@ -796,11 +796,12 @@
     func takeKeyboard() { gtk_window_present(widgetPointer.cast(GtkWindow.self)) }
   }
 
-  /// The notes in a window of their own, above Polyvibe's.
+  /// The notes, or the aside (#921), in a window of their own, above Polyvibe's.
   @MainActor
   final class GtkNotesWindow {
     var onClosed: (@MainActor () -> Void)?
     var onActive: (@MainActor (Bool) -> Void)?
+    private(set) var isActive = false
     private var window: WidgetPointer?
     private var bar: WidgetPointer?
     private var tools: WidgetPointer?
@@ -836,6 +837,7 @@
         return true
       }
       Signal.onNotify(raw(window), "is-active") { [weak self] in
+        self?.isActive = gtk_window_is_active(native) != 0
         self?.onActive?(gtk_window_is_active(native) != 0)
       }
     }
@@ -872,6 +874,10 @@
       } else {
         gtk_widget_set_visible(window, 1)
       }
+    }
+
+    func takeKeyboard() {
+      if let window { gtk_window_present(window.cast(GtkWindow.self)) }
     }
 
     func close() {

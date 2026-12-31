@@ -218,6 +218,32 @@ try {
   Send '{ENTER}'
   Expect 'the agent has the reply' { param($r) $r.echoes -ccontains 'Thank you' }
 
+  # The aside (#921): its button pressed as a screen reader does, its question asked from its field,
+  # then read in a window of its own, which has a tree of its own. The control under a message has the
+  # same name: the title bar's is the highest.
+  $button = (Get-Window 'Polyvibe').FindAll([System.Windows.Automation.TreeScope]::Descendants,
+    (New-Object System.Windows.Automation.AndCondition @(
+      (New-Object System.Windows.Automation.PropertyCondition $automation::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Button)),
+      (New-Object System.Windows.Automation.PropertyCondition $automation::NameProperty, 'Aside')))) |
+    Sort-Object { $_.Current.BoundingRectangle.Top } | Select-Object -First 1
+  if (-not $button) { throw 'No button named Aside' }
+  $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Expect 'the aside opens' { param($r) $r.aside.open -and $r.aside.hasKeyboard }
+  $focus = Get-Focus
+  if ($focus.name -cne 'Question to the aside') { throw "The aside's field is called $($focus.name)" }
+  Send 'Is it safe'
+  Expect 'the question is written' { param($r) $r.aside.field -ceq 'Is it safe' }
+  Send '{ENTER}'
+  Expect 'the aside answers' { param($r) @($r.aside.messages).Count -eq 2 -and -not $r.aside.answering }
+  Ask 'aside detach'
+  Expect 'the aside is in its window' { param($r) $r.aside.detached }
+  Start-Sleep -Seconds 1
+  Save-Tree 'aside' ([System.IO.File]::ReadAllText($reportPath) | ConvertFrom-Json).aside.title
+  Ask 'aside attach'
+  Expect 'the aside is under its button' { param($r) $r.aside.open -and -not $r.aside.detached -and $r.aside.hasKeyboard }
+  Send '{ESC}'
+  Expect 'the aside closes' { param($r) -not $r.aside.open }
+
   Send '^+p'
   Expect 'Open Quickly opens' { param($r) $r.stage -eq 'quickOpen' -and $r.quickFocused }
   Send 'Session'

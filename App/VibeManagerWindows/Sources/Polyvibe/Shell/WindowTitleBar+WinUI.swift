@@ -165,8 +165,8 @@
   }
 
   /// The main window's title bar: the sidebar's button, the requests it hides while it is folded
-  /// (#922), the menus, Open Quickly, every account's quotas (#920), the web view's button (#918) and
-  /// the settings, on one row with the window's own buttons.
+  /// (#922), the menus, Open Quickly, every account's quotas (#920), the aside's button (#921), the
+  /// web view's (#918) and the settings, on one row with the window's own buttons.
   struct ShellTitleBar: WinUIElementRepresentable {
     @MainActor
     final class Coordinator {
@@ -177,6 +177,8 @@
       var webView: WebViewButton?
       let gauge = WinUI.Button()
       var quotas: QuotasButton?
+      let asideButton = WinUI.Button()
+      var aside: AsideButton?
       let hand = WinUI.Button()
       var requests: RequestsButton?
       let searchWords = WinUI.TextBlock()
@@ -218,6 +220,13 @@
         coordinator.webView = WebViewButton(coordinator.web, shell: shell)
         trailing.insert(coordinator.web, at: 1)
       }
+      Self.shape(coordinator.asideButton)
+      let asideSlot = WinUI.Grid()
+      asideSlot.verticalAlignment = .center
+      asideSlot.margin = WinUI.Thickness(left: 4, top: 0, right: 0, bottom: 0)
+      coordinator.aside = AsideButton(
+        coordinator.asideButton, in: asideSlot, screen: shell.aside)
+      trailing.insert(asideSlot, at: 1)
       if let quotas = QuotasButton.make(coordinator.gauge, model: model) {
         Self.shape(coordinator.gauge)
         coordinator.gauge.margin = WinUI.Thickness(left: 4, top: 0, right: 0, bottom: 0)
@@ -301,13 +310,13 @@
     /// Where the menus of a long language would push the last buttons under the window's own: Open
     /// Quickly loses its words, then the requests theirs, whose count stays; then Open Quickly goes,
     /// then the web view's button, both in the menus. Last, while requests wait, the sidebar's: it is
-    /// in the menus, and the requests' button unfolds the sidebar. The quotas and the settings are
-    /// nowhere else.
+    /// in the menus, and the requests' button unfolds the sidebar. The quotas, the aside and the
+    /// settings are nowhere else.
     private static func fit(
       _ coordinator: Coordinator, to width: Double, menus: Double, buttons: Double
     ) {
-      // The sidebar's, the settings' and the quotas' buttons with their margins.
-      let kept = 50.0 + 48 + (coordinator.quotas == nil ? 0 : 44)
+      // The sidebar's, the settings', the aside's and the quotas' buttons with their margins.
+      let kept = 50.0 + 48 + 44 + (coordinator.quotas == nil ? 0 : 44)
       var room = width - buttons - menus - kept - dragWidth
       let web = coordinator.webView == nil ? 0.0 : 44
       if let requests = coordinator.requests, requests.isShown {
@@ -343,11 +352,12 @@
       name(
         coordinator.sidebar, DesktopMenus.sidebarTitle(isShown: latest.value.isSidebarShown))
       let buttons = [
-        coordinator.sidebar, coordinator.hand, coordinator.gauge, coordinator.web,
-        coordinator.settings,
+        coordinator.sidebar, coordinator.hand, coordinator.gauge, coordinator.asideButton,
+        coordinator.web, coordinator.settings,
       ]
       for button in buttons { NativeLook.makeSubtle(button) }
       coordinator.quotas?.paint(isDark: isDark)
+      coordinator.aside?.paint(isDark: isDark)
       coordinator.requests?.paint(isDark: isDark)
       let text = WinUI.SolidColorBrush(NativeLook.textColor(isDark: isDark))
       let faded = WinUI.SolidColorBrush(NativePalette.color(.secondary, isDark: isDark))
