@@ -194,11 +194,24 @@
     /// Once the field is laid out: asked as its view is made, it has no window yet.
     func focus(_ field: Field) {
       #if os(Linux)
-        if field != .agentSwitch, field != .quickOpen { return holdKeyboard(in: field) }
         draftKeyboard.release()
       #endif
       NativeHooks.afterDelay(seconds: 0.05) { [weak self] in
-        guard let self, let element = self.fields[field] else { return }
+        guard let self else { return }
+        #if os(Linux)
+          if field == .prompt {
+            let asked = self.fields[field]
+            let state =
+              asked.map { DraftKeyboard.isMapped($0) ? "mapped" : "unmapped" }
+              ?? "none"
+            NativeHooks.afterDelay(seconds: 1.2) { [weak self] in
+              let now = self?.fields[field]
+              self?.asks.append(
+                "\(state) \(now === asked ? "same" : "replaced") \(self?.isFocused(.prompt) == true)")
+            }
+          }
+        #endif
+        guard let element = self.fields[field] else { return }
         switch field {
         case .agentSwitch:
           self.focusSwitch(element)
@@ -240,6 +253,7 @@
       #endif
     }
 
+    var asks: [String] = []
     func element(of field: Field) -> NativeInput.Element? { fields[field] }
 
     func isFocused(_ field: Field) -> Bool {

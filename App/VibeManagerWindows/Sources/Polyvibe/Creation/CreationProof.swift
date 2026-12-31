@@ -150,6 +150,7 @@
             "canCreate": model.newSessionModel?.canSubmit ?? false,
             "prompt": model.newSessionModel?.draft.initialPrompt ?? "",
             "promptFocused": screen.isFocused(.prompt),
+            "asks": screen.asks,
             "nameFocused": screen.isFocused(.name),
             "draftKeyboard": draftKeyboard(on: screen),
             "draftNamePoint": draftNamePoint(on: screen),
@@ -397,6 +398,8 @@
         }
       case "focus":
         if let composer = Shell.shared.conversation.composer.element { NativeInput.focus(composer) }
+      case "leave":
+        if model.isPresentingNewSession { model.discardNewSessionDraft() }
       case "late":
         lateStage.isLate = true
         model.beginNewSession()

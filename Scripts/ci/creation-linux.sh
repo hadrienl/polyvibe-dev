@@ -96,6 +96,28 @@ create Background
 create Front
 expect "both sessions are kept" "r['sessions'] == 502"
 
+# Essai : 25 brouillons, machine libre puis chargee.
+try_drafts() {
+  for _ in $(seq 1 25); do
+    xdotool key ctrl+shift+n
+    sleep 2
+    xdotool key --window "$(xdotool getactivewindow)" Escape
+    ask "select Front"
+    sleep 1
+    ask "leave draft"
+    sleep 1
+  done
+  /usr/bin/python3 -c 'import json, sys, collections
+print("ESSAI", sys.argv[2], dict(collections.Counter(json.load(open(sys.argv[1]))["asks"])))' "$POLYVIBE_CREATION_REPORT" "$1"
+}
+try_drafts libre
+busy=()
+for _ in $(seq 1 $(($(nproc) * 3))); do (while :; do :; done) & busy+=($!); done
+pids+=("${busy[@]}")
+try_drafts chargee
+kill "${busy[@]}"
+sleep 3
+
 # The keyboard of a draft (#960), after another one: its view comes late, as on a machine at work.
 ask "late draft"
 expect "a draft shown late has the caret in its prompt" "r['stage'] == 'draft' and r['promptFocused']"

@@ -35,6 +35,10 @@
         })
     }
 
+    static func isMapped(_ field: NativeInput.Element) -> Bool {
+      gtk_widget_get_mapped(field.widgetPointer) != 0
+    }
+
     func release() {
       request += 1
       isHeld = false
