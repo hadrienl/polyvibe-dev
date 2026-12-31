@@ -71,6 +71,7 @@ function Move-Pointer([double] $X, [double] $Part) {
 # went wrong is said, and nothing is clicked here.
 function Move-To([string] $Place, [string] $Hovered = '') {
   foreach ($try in 1..10) {
+    if ($process.HasExited) { throw "FAILED: the application ended, exit code 0x$('{0:X8}' -f $process.ExitCode) (the pointer sent to $Place)" }
     $point = $null
     $now = $null
     try {
@@ -82,7 +83,11 @@ function Move-To([string] $Place, [string] $Hovered = '') {
         $now = (Get-Report).overview
         $there = @($now.$Place)
         if ($there.Count -eq 2 -and [Math]::Abs($there[0] - $point[0]) -lt 2 -and
-          [Math]::Abs($there[1] - $point[1]) -lt 2 -and (-not $Hovered -or $now.$Hovered)) { return }
+          [Math]::Abs($there[1] - $point[1]) -lt 2 -and (-not $Hovered -or $now.$Hovered)) {
+          # Seen from the run's page too: a button slow to be there or to be enabled is worth a look.
+          if ($try -gt 1) { Write-Host "::warning title=overview-windows, ${mode}::The pointer got to $Place at try $try" }
+          return
+        }
       }
     } catch { $null = $_ <# Read while it is being replaced: read again. #> }
     $cursor = [System.Windows.Forms.Cursor]::Position
@@ -92,7 +97,7 @@ function Move-To([string] $Place, [string] $Hovered = '') {
       "$($found.ClassName) '$($found.Name)' of process $($found.ProcessId)"
     } catch { 'unknown' }
     $hover = if ($Hovered -and $now) { $now.$Hovered } else { 'not read' }
-    Write-Host "$Place, try ${try}: sent to $point, now at $($now.$Place), pointer at $cursor over $under (Polyvibe is $($process.Id)), hovered: $hover"
+    Write-Host "$Place, try ${try}: sent to $point, now at $($now.$Place), pointer at $cursor over $under (Polyvibe is $($process.Id)), hovered: $hover, can run: $(if ($now) { $now.canRun } else { 'not read' })"
     Start-Sleep -Milliseconds 300
   }
   Save-Screen 'failed'
@@ -151,6 +156,8 @@ function Test-Overview {
     param($r, $o) $o.days -ge 1 -and $o.unseen -eq -1 -and $o.canRun -and $o.runPoint.Count -eq 2 -and $o.commands -eq 0 }
   Move-To 'runPoint' 'runHovered'
   Save-Screen 'run'
+  # Looked at again: the capture takes a second, in which a message can move the button.
+  Move-To 'runPoint' 'runHovered'
   Send-Click
   $null = Expect 'a click runs the command in the session, once' { param($r, $o) $o.commands -eq 1 }
   $null = Expect 'read at its end, the page follows it' { param($r, $o) $o.unseen -eq -1 -and $o.progress -gt 99 }
@@ -186,6 +193,7 @@ function Test-Overview {
   Save-Screen 'picture'
   Move-To 'passagePoint'
   Save-Screen 'offer'
+  Move-To 'passagePoint'
   Send-Click
   $null = Expect 'a click beside the last passage marks it, not the message' {
     param($r, $o) $o.bookmarks -eq 1 -and $o.marked.Count -eq 1 -and $o.marked[0] -gt 0 }
