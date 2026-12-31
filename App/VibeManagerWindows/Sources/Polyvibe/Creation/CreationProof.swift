@@ -1,6 +1,7 @@
 #if os(Linux) || os(Windows)
   import Dispatch
   import Foundation
+  import Observation
   import VibeApplication
   import VibeConversationDocument
   import VibeDesktopComposition
@@ -41,6 +42,9 @@
   ///                   `LookProof` has their names
   ///   coordinate <tool> <json>  the first coordinator runs one of its tools, as its agent would:
   ///                   how children are created while their coordinator is folded (#914)
+  ///   late draft      opens a draft whose view comes late, as on a machine at work (#960)
+  ///   hold <seconds>  how long a draft holds the keyboard it asks for (GTK)
+  ///   lose keyboard   takes the keyboard from what has it in the window, as GTK may (GTK)
   ///   import <path>   what the system's panel answers for a sound's file, put in use
   @MainActor
   enum CreationProof {
@@ -80,6 +84,15 @@
     private static var terminal = ""
     /// The number of the last `cut`, and the titles it found.
     private static var cut: (number: Int, titles: [String]) = (-1, [])
+
+    /// While it is late, the window does not show yet what the model asks for.
+    @MainActor @Observable
+    final class LateStage {
+      fileprivate(set) var isLate = false
+    }
+    static let lateStage = LateStage()
+    /// How many times the keyboard was taken.
+    private static var losses = 0
 
     static func run(
       on screen: CreationScreen, requests: RequestPalettePresentation,
@@ -137,6 +150,9 @@
             "canCreate": model.newSessionModel?.canSubmit ?? false,
             "prompt": model.newSessionModel?.draft.initialPrompt ?? "",
             "promptFocused": screen.isFocused(.prompt),
+            "nameFocused": screen.isFocused(.name),
+            "draftKeyboard": draftKeyboard(on: screen),
+            "draftNamePoint": draftNamePoint(on: screen),
             "switchFocused": screen.isFocused(.agentSwitch),
             "sessions": model.sessions.count,
             "running": model.sessions.filter { launcher.isRunning($0.id) }.map(\.name),
@@ -250,6 +266,30 @@
       return []
     }
 
+    /// How the draft holds the keyboard (#960).
+    private static func draftKeyboard(on screen: CreationScreen) -> [String: Any] {
+      #if os(Linux)
+        return [
+          "held": screen.draftKeyboard.isHeld, "seconds": screen.draftKeyboard.seconds,
+          "losses": losses,
+        ]
+      #else
+        return [:]
+      #endif
+    }
+
+    /// Where a script clicks to go to the name of the draft.
+    private static func draftNamePoint(on screen: CreationScreen) -> [Double] {
+      #if os(Linux)
+        if let window = screen.window, let field = screen.element(of: .name),
+          let place = NativeDrawerTab.middle(of: field)
+        {
+          return NativeDrawerTab.pointer(at: place, in: window)
+        }
+      #endif
+      return []
+    }
+
     /// Every entry, those of the submenus after the one that opens them.
     private static func titles(_ items: [InspectorMenuItem]) -> [String] {
       items.flatMap { item -> [String] in
@@ -357,6 +397,21 @@
         }
       case "focus":
         if let composer = Shell.shared.conversation.composer.element { NativeInput.focus(composer) }
+      case "late":
+        lateStage.isLate = true
+        model.beginNewSession()
+        NativeHooks.afterDelay(seconds: 0.4) { lateStage.isLate = false }
+      case "hold":
+        #if os(Linux)
+          if let seconds = Double(argument) { screen.draftKeyboard.seconds = seconds }
+        #endif
+      case "lose":
+        #if os(Linux)
+          if let window = screen.window {
+            NativeHooks.dropFocus(in: window)
+            losses += 1
+          }
+        #endif
       case "allow":
         guard let request = requests.cards.first else { return }
         Task { await model.answer(.allowOnce, to: request.id) }

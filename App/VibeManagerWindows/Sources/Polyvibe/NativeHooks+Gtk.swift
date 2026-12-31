@@ -25,6 +25,11 @@
       gtk_window_set_titlebar(windowPointer(window), header)
     }
 
+    /// Nothing in the window has the keyboard any more: for the interface proof (#960).
+    static func dropFocus(in window: NativeWindow) {
+      gtk_window_set_focus(windowPointer(window), nil)
+    }
+
     private static var hasLeftSearch = false
 
     /// GTK gives the keyboard to the first field of a window it opens, the sidebar's search: nothing

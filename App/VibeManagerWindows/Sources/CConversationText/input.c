@@ -151,3 +151,47 @@ void polyvibe_pointer_connect(void *widget, PolyvibePointerHandler handler, void
   g_signal_connect_data(controller, "event", G_CALLBACK(pointer_event), pointer, pointer_free, 0);
   gtk_widget_add_controller(GTK_WIDGET(widget), controller);
 }
+
+// What the user does by hand in the window, whichever widget gets it (#960).
+
+typedef struct {
+  PolyvibeMovesHandler moved;
+  void *context;
+  PolyvibeRelease release;
+} Moves;
+
+static void moves_free(gpointer data, GClosure *closure) {
+  Moves *moves = data;
+  if (moves->release) moves->release(moves->context);
+  g_free(moves);
+}
+
+// The letters typed do not move the keyboard, nor does a modifier alone.
+static gboolean key_moves(GdkEvent *event) {
+  if (gdk_key_event_is_modifier(event)) return FALSE;
+  guint key = gdk_key_event_get_keyval(event);
+  if (key == GDK_KEY_Tab || key == GDK_KEY_ISO_Left_Tab || key == GDK_KEY_KP_Tab) return TRUE;
+  if (key >= GDK_KEY_F1 && key <= GDK_KEY_F35) return TRUE;
+  GdkModifierType shortcut = GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK;
+  return (gdk_event_get_modifier_state(event) & shortcut) != 0;
+}
+
+static gboolean moves_event(GtkEventControllerLegacy *controller, GdkEvent *event, Moves *moves) {
+  GdkEventType type = gdk_event_get_event_type(event);
+  if (type == GDK_BUTTON_PRESS || type == GDK_TOUCH_BEGIN ||
+      (type == GDK_KEY_PRESS && key_moves(event)))
+    moves->moved(moves->context);
+  return FALSE;
+}
+
+void polyvibe_moves_connect(void *window, PolyvibeMovesHandler moved, void *context,
+                            PolyvibeRelease release) {
+  Moves *moves = g_new0(Moves, 1);
+  moves->moved = moved;
+  moves->context = context;
+  moves->release = release;
+  GtkEventController *controller = gtk_event_controller_legacy_new();
+  gtk_event_controller_set_propagation_phase(controller, GTK_PHASE_CAPTURE);
+  g_signal_connect_data(controller, "event", G_CALLBACK(moves_event), moves, moves_free, 0);
+  gtk_widget_add_controller(GTK_WIDGET(window), controller);
+}
