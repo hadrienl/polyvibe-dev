@@ -33,6 +33,7 @@
     private let window: WidgetPointer
     private let content: WidgetPointer
     private let scroller: OpaquePointer
+    private let bar: WidgetPointer
     private var shown: FloatingPanelForm?
     private var firstAnswer: WidgetPointer?
     private static let avatarPoints = 72
@@ -48,6 +49,7 @@
       avatar = gtk_button_new()
       picture = AvatarImageWidget.make(points: Self.avatarPoints)
       scroller = OpaquePointer(scrolled)
+      bar = gtk_header_bar_new()
       floats = polyvibe_panel_prepare(UnsafeMutableRawPointer(window)) != 0
       for set in [
         gtk_widget_set_margin_top, gtk_widget_set_margin_bottom, gtk_widget_set_margin_start,
@@ -58,6 +60,11 @@
       gtk_scrolled_window_set_policy(scroller, GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC)
       gtk_scrolled_window_set_child(scroller, content)
       gtk_window_set_title(native, title)
+      // GTK's own title bar, as the other windows': one drawn by the window manager would not follow
+      // the application's theme.
+      gtk_header_bar_set_decoration_layout(OpaquePointer(bar), ":close")
+      gtk_widget_add_css_class(bar, "polyvibe-plain")
+      gtk_window_set_titlebar(native, bar)
       gtk_button_set_child(
         UnsafeMutableRawPointer(avatar).assumingMemoryBound(to: GtkButton.self), picture)
       gtk_widget_add_css_class(avatar, "flat")
@@ -101,7 +108,10 @@
         x: Float(gtk_widget_get_width(widget)) / 2, y: Float(gtk_widget_get_height(widget)) / 2)
       var point = graphene_point_t()
       guard gtk_widget_compute_point(widget, window, &middle, &point) != 0 else { return nil }
-      return (Double(point.x), Double(point.y))
+      // From the corner of what X11 calls the window: GTK draws its shadow in it.
+      var (left, top) = (0.0, 0.0)
+      gtk_native_get_surface_transform(gtk_widget_get_native(window), &left, &top)
+      return (Double(point.x) + left, Double(point.y) + top)
     }
 
     func show() {
@@ -161,6 +171,9 @@
       let isEmpty = shown.map { $0.header.isEmpty && $0.elements.isEmpty } ?? true
       let scrolled = UnsafeMutableRawPointer(scroller).assumingMemoryBound(to: GtkWidget.self)
       gtk_widget_set_visible(scrolled, isEmpty && hasAvatar ? 0 : 1)
+      // Over the avatar alone, the title would make the window wider than it.
+      gtk_header_bar_set_title_widget(
+        OpaquePointer(bar), isEmpty && hasAvatar ? gtk_label_new(nil) : nil)
       var natural: Int32 = 0
       gtk_widget_measure(content, GTK_ORIENTATION_VERTICAL, Self.width, nil, &natural, nil, nil)
       gtk_scrolled_window_set_min_content_height(scroller, min(natural, 520))

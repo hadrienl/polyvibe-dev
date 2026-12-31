@@ -235,6 +235,77 @@ void polyvibe_text_keeps_page(void *widget) {
   g_signal_connect_object(place, "changed", G_CALLBACK(laid_out), widget, 0);
 }
 
+// New text has no height until GTK lays it out, which it can leave to the drawing itself: the frame
+// is then drawn with its grounds and icons at the top and its text out of sight (see `agree`), and
+// stays so while the window's other views are made. Seen between GTK's own layout and the drawing.
+//
+// Without heights, GTK takes the last line for the one at the top, and lays out from there down:
+// the value told again would lay out nothing. So the whole text is asked for, from its start: the
+// margin changed and put back makes GTK lay it out again even if it thinks it has, and the new
+// allocation has it done before this frame is drawn. The offset is put right after that.
+static void settle(GdkFrameClock *clock, GtkWidget *text) {
+  (void)clock;
+  GtkTextView *view = GTK_TEXT_VIEW(text);
+  GtkTextBuffer *buffer = gtk_text_view_get_buffer(view);
+  GtkAdjustment *place = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(text));
+  if (!place || !gtk_widget_get_mapped(text) || gtk_widget_get_height(text) <= 0) return;
+  if (gtk_text_buffer_get_char_count(buffer) == 0) return;
+  // What depends on its width is set before the drawing too: told once the application is idle, it
+  // was drawn for the width before for as long.
+  int width = gtk_widget_get_width(text);
+  gboolean widened = width != GPOINTER_TO_INT(g_object_get_data(G_OBJECT(text), "polyvibe-width"));
+  if (widened) {
+    g_object_set_data(G_OBJECT(text), "polyvibe-width", GINT_TO_POINTER(width));
+    g_signal_emit_by_name(text, POLYVIBE_TEXT_WIDENS);
+  }
+  GtkTextIter first;
+  int top = 0, height = 0;
+  gtk_text_buffer_get_start_iter(buffer, &first);
+  gtk_text_view_get_line_yrange(view, &first, &top, &height);
+  if (height == 0 || widened) {
+    // Not for ever: each try asks for a frame.
+    int tries = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(text), "polyvibe-settles"));
+    if (tries >= 8) return;
+    g_object_set_data(G_OBJECT(text), "polyvibe-settles", GINT_TO_POINTER(tries + 1));
+    int margin = gtk_text_view_get_bottom_margin(view);
+    gtk_text_view_set_bottom_margin(view, margin + 1);
+    gtk_text_view_set_bottom_margin(view, margin);
+    GtkTextMark *start = gtk_text_buffer_create_mark(buffer, NULL, &first, TRUE);
+    gtk_text_view_scroll_to_mark(view, start, 0, FALSE, 0, 0);
+    gtk_text_buffer_delete_mark(buffer, start);
+    gtk_widget_queue_allocate(text);
+    return;
+  }
+  g_object_set_data(G_OBJECT(text), "polyvibe-settles", NULL);
+  GdkRectangle seen;
+  gtk_text_view_get_visible_rect(view, &seen);
+  if (seen.y != (int)gtk_adjustment_get_value(place) - gtk_text_view_get_top_margin(view))
+    g_signal_emit_by_name(place, "value-changed");
+}
+
+static void settle_realized(GtkWidget *text, gpointer data) {
+  (void)data;
+  GdkFrameClock *clock = gtk_widget_get_frame_clock(text);
+  if (clock)
+    g_signal_connect_object(clock, "layout", G_CALLBACK(settle), text, G_CONNECT_AFTER);
+}
+
+static void settle_unrealized(GtkWidget *text, gpointer data) {
+  (void)data;
+  GdkFrameClock *clock = gtk_widget_get_frame_clock(text);
+  if (clock) g_signal_handlers_disconnect_by_func(clock, G_CALLBACK(settle), text);
+}
+
+void polyvibe_text_settles(void *widget) {
+  if (!GTK_IS_TEXT_VIEW(widget)) return;
+  if (!g_signal_lookup(POLYVIBE_TEXT_WIDENS, GTK_TYPE_TEXT_VIEW))
+    g_signal_new(POLYVIBE_TEXT_WIDENS, GTK_TYPE_TEXT_VIEW, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+                 G_TYPE_NONE, 0);
+  g_signal_connect(widget, "realize", G_CALLBACK(settle_realized), NULL);
+  g_signal_connect(widget, "unrealize", G_CALLBACK(settle_unrealized), NULL);
+  if (gtk_widget_get_realized(widget)) settle_realized(widget, NULL);
+}
+
 void polyvibe_editor_slot(void *widget) {
   if (!GTK_IS_SCROLLED_WINDOW(widget)) return;
   GtkWidget *text = gtk_scrolled_window_get_child(widget);

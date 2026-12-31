@@ -35,10 +35,12 @@
     private static var webView: WebViewButton?
     private static var aside: AsideButton?
     private static var quotas: QuotasButton?
+    private static var requests: RequestsButton?
 
     /// The window's own buttons, in its header bar as GNOME's applications have them (#881): the
-    /// sidebar and what opens a session at the start, every account's quotas (#920), the web view's
-    /// (#918) and the settings beside the main menu.
+    /// sidebar, the requests it hides while it is folded (#922) and what opens a session at the
+    /// start, every account's quotas (#920), the aside (#921), the web view's (#918) and the settings
+    /// beside the main menu.
     static func installTools(on window: NativeWindow, shell: Shell) {
       let gtkWindow = UnsafeMutableRawPointer(window.widgetPointer)
         .assumingMemoryBound(to: GtkWindow.self)
@@ -54,6 +56,9 @@
         gtk_widget_set_tooltip_text(toggle, title)
         NativeAccessibility.setLabel(title, of: toggle)
       }
+      let waiting = RequestsButton(model: model)
+      requests = waiting
+      gtk_header_bar_pack_start(OpaquePointer(header), waiting.button.widgetPointer)
       gtk_header_bar_pack_start(
         OpaquePointer(header),
         NativeLook.toolButton(.add, title: CreationWording.newSession) {

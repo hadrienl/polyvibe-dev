@@ -283,6 +283,34 @@ function Save-SessionScreens([string] $Mode) {
 # What the agents ask (#896): in the sidebar, in the conversation, in the floating panel; then a
 # question of the window's.
 function Save-RequestScreens([string] $Mode) {
+  Start-Requests $Mode $Executable
+  foreach ($screen in 'palette', 'paletteFolded', 'request', 'question', 'panel', 'panelQuestion', 'menu', 'dialog') {
+    Show-Request $screen
+    Save-Screen "requests-$screen-$Mode"
+    Expect "the screen $screen" { param($r) $r.screen -eq $screen } 2
+  }
+}
+# The title bar with the most in it: a request that waits, the sidebar folded (#922), in Ukrainian,
+# where its words are long, in a narrow window.
+function Save-LongRequest {
+  Start-Requests 'uk' (Copy-Translated 'uk')
+  foreach ($screen in 'palette', 'paletteFolded') {
+    Show-Request $screen
+    Expect "the screen $screen, uk" { param($r) $r.screen -eq $screen } 2
+  }
+  Ask 'size 760x640'
+  Expect 'the window is narrow, its request still told' { param($r)
+    $r.windowWidth -ge 760 -and $r.windowWidth -lt 860 -and $r.requestsButton -and @($r.requestsButtonPoint).Count -eq 2 -and
+    @($r.asideButtonPoint).Count -eq 2 }
+  Save-Window 'narrow-request-uk'
+}
+function Show-Request([string] $Screen) {
+  Ask "screen $Screen"
+  # Two agents start first, each a PowerShell.
+  Expect "the screen $Screen, or why not" { param($r) $r.screen -eq $Screen -or $r.screenProblem -eq $Screen } 150
+  Start-Sleep -Seconds 2
+}
+function Start-Requests([string] $Mode, [string] $Program) {
   $data = Join-Path $work "requests-$Mode"
   New-Item -ItemType Directory $data | Out-Null
   $script:reportPath = Join-Path $work "report-requests-$Mode.json"
@@ -290,18 +318,10 @@ function Save-RequestScreens([string] $Mode) {
   $env:POLYVIBE_CREATION_REPORT = $reportPath
   # Held: an agent that ends asks nothing.
   $env:VIBE_MOCK_BEHAVIOUR = '--hold'
-  $script:process = Start-Process $Executable -PassThru -RedirectStandardOutput (Join-Path $Output "app-requests-$Mode.log") -RedirectStandardError (Join-Path $Output "app-requests-$Mode.err.log")
+  $script:process = Start-Process $Program -PassThru -RedirectStandardOutput (Join-Path $Output "app-requests-$Mode.log") -RedirectStandardError (Join-Path $Output "app-requests-$Mode.err.log")
   Remove-Item Env:VIBE_MOCK_BEHAVIOUR
   $null = $process.Handle
   Expect 'the window without a session' { param($r) $r.sessions -eq 0 } 240
-  foreach ($screen in 'palette', 'request', 'question', 'panel', 'panelQuestion', 'menu', 'dialog') {
-    Ask "screen $screen"
-    # Two agents start first, each a PowerShell.
-    Expect "the screen $screen, or why not" { param($r) $r.screen -eq $screen -or $r.screenProblem -eq $screen } 150
-    Start-Sleep -Seconds 2
-    Save-Screen "requests-$screen-$Mode"
-    Expect "the screen $screen" { param($r) $r.screen -eq $screen } 2
-  }
 }
 # The notifications of the requests, which outlive the application: the notifications' journey, on the
 # same machine, finds the bell of the notification center by its place when the center is empty.
@@ -433,6 +453,9 @@ try {
       Save-LongLanguage 'uk' 760
       # Little more than Open Quickly needs to keep its words beside French menus (`ShellTitleBar.fit`).
       Save-LongLanguage 'fr' 960
+      Save-LongRequest
+      Stop-Process -Id $process.Id -Force
+      $process.WaitForExit()
     }
     Save-SessionScreens $mode
     Assert-Stack $process "the screens of a session, $mode"

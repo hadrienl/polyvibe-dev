@@ -2075,6 +2075,10 @@ the type and the buttons that come with it.
   The quotas' button and its popover are the Mac's too: `AccountQuotasPane` decides the dial's needle,
   its words and the lines, which the inspector's native lines draw, and `QuotaSignIn` is shared with
   the Mac. Left out: "Open Usage Window", a window these systems do not have.
+  While the sidebar is folded, `RequestsButton` says after its button how many requests wait in it
+  (#922). The Mac opens the palette in a popover from there; here the press unfolds the sidebar on it,
+  as Alt+Shift+P does. A title bar too narrow for everything gives up the words of Open Quickly, those of
+  the requests, whose count stays, then Open Quickly, the web view's button, and at last the sidebar's.
 - **Two columns** (`ShellColumns`), the sidebar folded and resized by its edge on both systems, by the
   layout the Mac keeps too (`WorkspaceLayoutController`): SwiftCrossUI's split view has no divider on
   Windows. Folded, the sidebar is hidden and not taken away: its list is made once.

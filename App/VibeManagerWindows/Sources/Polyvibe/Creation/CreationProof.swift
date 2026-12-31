@@ -136,6 +136,9 @@
             "quotasButtonPoint": QuotasButton.pointForProof(in: screen.window),
             "quotasOpen": QuotasButton.shown?.isOpen ?? false,
             "quotasCaptions": QuotasButton.captionsForProof,
+            // The requests that wait while the sidebar is folded (#922): empty without the button.
+            "requestsButton": RequestsButton.titleForProof,
+            "requestsButtonPoint": RequestsButton.pointForProof(in: screen.window),
             "webInTurn": Shell.shared.web?.arrangement.value == .inTurn(showsWeb: true),
             "stage": screen.showsQuickOpen.value ? "quickOpen" : name(of: screen.stage.value),
             "canCreate": model.newSessionModel?.canSubmit ?? false,
