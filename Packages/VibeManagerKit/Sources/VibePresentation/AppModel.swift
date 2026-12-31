@@ -257,6 +257,7 @@ public final class AppModel {
   var waitingDialogs: [SessionID: AgentRequest] = [:]
   @ObservationIgnored var waitingDialogReads: [SessionID: WaitingDialogRead] = [:]
   @ObservationIgnored var answeredStartupDialogs: [SessionID: AnsweredStartupDialog] = [:]
+  @ObservationIgnored var namedDialogReadings: [SessionID: NamedDialogReading] = [:]
   @ObservationIgnored var waitingDialogWatch: Task<Void, Never>?
   /// The screens followed for a permission under Codex's automatic review, until its dialog shows.
   @ObservationIgnored var permissionDialogReads:

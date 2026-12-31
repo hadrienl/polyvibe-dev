@@ -32,6 +32,15 @@ public struct AgentActivityState: Hashable, Sendable {
   /// A request was taken away on a guess: the dialog on screen may be one the queue no longer
   /// holds, however few are left in it. The doubt then lasts until the queue drains.
   var isTrackLost = false
+  /// The permissions taken away with no word of their end: never drawn when one reported after them
+  /// was, or settled on a guess. Codex keeps several and shows the last one asked first (0.180):
+  /// one of these may still be drawn, and its dialog, read off the screen, brings it back (#915).
+  var setAside: [AgentRequest] = []
+  /// Those of them a key may just have answered: the dialog it left may still be on screen, and
+  /// brings none of them back until the screen showed something else.
+  var heldBack: Set<AgentRequestID> = []
+  /// The screen named one request of several that wait: the next one drawn is not known.
+  var isOutOfOrder = false
   /// A dialog the CLI said was drawn that no request reported yet is known to be (#273): its
   /// report, read from another file, may come after what the terminal wrote. It stands until
   /// something says the dialog was answered — never for a length of time (#280).
@@ -145,6 +154,7 @@ public enum AgentActivityMachine {
       next.lastOutputAt = nil
       next.lastUserInputAt = nil
       next.clearRequests()
+      next.setAside = []
       next.resultsOwed = 0
       next.clearSubagents()
 
@@ -153,6 +163,7 @@ public enum AgentActivityMachine {
       next.isTurnUnprompted = false
       next.lastOutputAt = nil
       next.clearRequests()
+      next.setAside = []
       next.resultsOwed = 0
       next.clearSubagents()
 
@@ -189,6 +200,7 @@ public enum AgentActivityMachine {
         || bytes == [0x0D]
       {
         next.drawnBeforeReport = nil
+        next.holdBack(like: next.isFirstRequestUncertain ? nil : next.requests.first)
       }
       // A dialog only announced is answered in the terminal: a key that answers dialogs there is
       // taken as its answer, as nothing else will say it was. A form or a question takes words,
@@ -210,7 +222,9 @@ public enum AgentActivityMachine {
         if next.requests.isEmpty {
           next.activity = .working
         } else {
-          next.settleFirstRequest(isKnownAnswered: !next.isFirstRequestUncertain)
+          let isKnown = !next.isFirstRequestUncertain
+          next.settleFirstRequest(isKnownAnswered: isKnown)
+          if !isKnown { next.holdBack(like: nil) }
         }
       case .working where interruptKeys.contains(bytes):
         next.activity = .idle
@@ -221,6 +235,7 @@ public enum AgentActivityMachine {
     case .answerSent(let id):
       guard let first = next.requests.first, first.id == id else { break }
       next.drawnBeforeReport = nil
+      next.holdBack(like: first)
       next.settleFirstRequest(isKnownAnswered: true)
       if case .elicitation = first.content { next.resultsOwed += 1 }
       if case .inTerminal(let prompt) = first.content {
@@ -336,7 +351,9 @@ public enum AgentActivityMachine {
     case .toolFinished(let tool, let agentID, let subject):
       // A tool finishing says nothing of an announced dialog: tools run side by side, and another
       // may end while it is still up (#271, #273).
+      let ended = AgentToolReference(tool: tool, agentID: agentID, subject: subject)
       guard !next.requests.isEmpty else {
+        next.forgetSetAside(ended)
         // Sub-agents run tools side by side: one finishing answers nothing another is waiting on.
         if case .awaitingUser = next.activity, let pending = next.pendingTool, pending != tool {
           break
@@ -344,7 +361,7 @@ public enum AgentActivityMachine {
         next.activity = .working
         break
       }
-      next.settle(AgentToolReference(tool: tool, agentID: agentID, subject: subject))
+      next.settle(ended)
     case .dialogAnnounced(let prompt):
       // Claude Code's notification repeats a dialog its `PermissionRequest` already reported, and
       // may come once it is answered: it only stands for one when nothing drawn waits (#273). A
@@ -412,6 +429,7 @@ public enum AgentActivityMachine {
       // plan?" is — and its word read before the end's.
       next.dropAnnouncedRequests { [.network, .permission, .other].contains($0.kind) }
       next.requests.removeAll { !$0.isShown }
+      next.setAside = []
       next.resultsOwed = 0
       if next.requests.isEmpty { next.clearRequests() }
       next.activity = next.requests.first.map { .awaitingUser($0.kind) } ?? .idle
@@ -433,11 +451,13 @@ public enum AgentActivityMachine {
     case .interrupted:
       next.activity = .idle
       next.clearRequests()
+      next.setAside = []
       next.resultsOwed = 0
       next.endTurnBesideSubagents()
     case .agentEnded:
       next.activity = .idle
       next.clearRequests()
+      next.setAside = []
       next.resultsOwed = 0
       next.clearSubagents()
     case .waitingForInput:
@@ -565,8 +585,7 @@ extension AgentActivityState {
   }
 
   /// Marks the request drawn. Reported before it and never drawn, the other permissions were
-  /// settled with no dialog — the CLI draws its dialogs in the order it reported them — and
-  /// nothing said so.
+  /// settled with no dialog, most likely, and nothing said so: they are set aside.
   mutating func markDrawn(at index: Int) {
     let id = requests[index].id
     let settled = Set(
@@ -574,6 +593,7 @@ extension AgentActivityState {
         !$0.isShown && !$0.content.isAnnouncedOnly && $0.kind == .approval
       }.map(\.id))
     requests[index].isShown = true
+    setAside += requests.filter { settled.contains($0.id) }
     requests.removeAll { settled.contains($0.id) }
     if let first = requests.first, first.id != id, !first.content.isAnnouncedOnly {
       // Another request drawn before it still waits: which dialog is on screen is not known.
@@ -610,6 +630,44 @@ extension AgentActivityState {
     drawnCandidates = []
     isFirstRequestUncertain = false
     isTrackLost = false
+    isOutOfOrder = false
+  }
+
+  /// The request a dialog read whole off the screen names is the one drawn, whatever was drawn or
+  /// taken away before it: it goes first, those before it still waiting behind.
+  mutating func bringForward(_ request: AgentRequest) {
+    var drawn = request
+    drawn.isShown = true
+    setAside.removeAll { $0.id == request.id }
+    requests.removeAll { $0.id == request.id }
+    // Announced as they came, not as they are drawn: the next one is known once it is read.
+    // A long command, quoted in part, waits as well without being marked drawn.
+    if heldRequestCount > 0 { isOutOfOrder = true }
+    requests.insert(drawn, at: 0)
+    drawnCandidates = []
+    isFirstRequestUncertain = false
+    activity = .awaitingUser(drawn.kind)
+  }
+
+  /// A key answered `answered`, or a dialog not known when `nil`: those set aside that it may have
+  /// been, their command the same but for its blanks, are held back.
+  mutating func holdBack(like answered: AgentRequest?) {
+    func command(_ request: AgentRequest) -> String? {
+      guard case .permission(let permission) = request.content, permission.tool == .shell
+      else { return nil }
+      return permission.subject.map(AgentDrawnDialog.withoutBlanks)
+    }
+    let alike = setAside.filter { answered == nil || command($0) == answered.flatMap(command) }
+    heldBack.formUnion(alike.map(\.id))
+  }
+
+  /// A tool ended: the request set aside it names was settled after all.
+  @discardableResult
+  mutating func forgetSetAside(_ reference: AgentToolReference) -> Bool {
+    guard let index = setAside.firstIndex(where: { $0.reference.match(reference) == .same })
+    else { return false }
+    setAside.remove(at: index)
+    return true
   }
 
   /// Queues what an agent asked. Its dialog drawn, a request already announced by its tool is
@@ -702,7 +760,10 @@ extension AgentActivityState {
   /// `isKnownAnswered` says it was the one answered; otherwise it was a guess.
   mutating func settleFirstRequest(isKnownAnswered: Bool) {
     guard !requests.isEmpty else { return }
-    requests.removeFirst()
+    let first = requests.removeFirst()
+    if !isKnownAnswered, first.kind == .approval, !first.content.isAnnouncedOnly {
+      setAside.append(first)
+    }
     if requests.isEmpty {
       clearRequests()
     } else if !isKnownAnswered {
@@ -711,6 +772,8 @@ extension AgentActivityState {
     } else if heldRequestCount == 1, !isTrackLost {
       // Alone, the one left is the dialog on screen.
       isFirstRequestUncertain = false
+    } else if isOutOfOrder {
+      isFirstRequestUncertain = true
     }
     if requests.isEmpty {
       activity = .working
@@ -733,6 +796,9 @@ extension AgentActivityState {
         // Alone, the one left is the dialog on screen — unless a guess already lost track.
         isFirstRequestUncertain = heldRequestCount > 1 || isTrackLost
       }
+    } else if forgetSetAside(reference) {
+      // Settled with no dialog, as it was taken to be: it says nothing of those that wait.
+      return
     } else if let first = requests.first, first.reference.match(reference) == .likely {
       settleFirstRequest(isKnownAnswered: false)
     }

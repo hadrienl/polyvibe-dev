@@ -2830,6 +2830,13 @@ drew nothing: the composer said "Answer the request first" and nothing else did.
   terminal, the card of the agent's start, or a panel the application holds open, which may be the
   dialog itself — and whether a request was hidden, never a word of it. Only a card taken away is
   noted (`dialog.unreportedGone`). The Mac does not run this watch.
+- **Several requests at once (#915).** Codex announces each as it comes, but shows one, then the
+  last asked of those that wait (0.180): the queue's first is not always the one drawn. The dialog
+  read off the screen says which it is, and that request's card is the one shown. A command taken
+  away because one reported after it was drawn first is set aside until its tool or the turn ends:
+  drawn after all, its review over late, it comes back with its card. While it is set aside, a
+  dialog that fits it as well as the request answered gets no key; and once a key may have answered
+  it, it waits for the screen to show something else before it comes back.
 - **A question of the agent's start (#915)** was said only after the ten seconds of silence its hooks
   are given. The same watch reads it: three readings in a row that end on a dialog over the
   keys that take and leave it, no prompt at rest, bring that very request at once, taken away as it

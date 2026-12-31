@@ -198,6 +198,7 @@ private actor Written {
 private struct Fixture {
   let logs = ScriptedActivityLogs()
   let tracker: TrackAgentActivity
+  let store = MemoryActivityStore()
   let screen = Screen()
   let written = Written()
   let answer: AnswerAgentRequest
@@ -210,7 +211,7 @@ private struct Fixture {
     }
   ) {
     tracker = TrackAgentActivity(
-      logs: logs, store: MemoryActivityStore(), now: { clock?.now ?? t1 }, sleep: sleep,
+      logs: logs, store: store, now: { clock?.now ?? t1 }, sleep: sleep,
       persistenceDelay: .seconds(3600))
     let screen = screen
     let written = written
@@ -838,6 +839,190 @@ struct DialogOnScreenTests {
     await fixture.screen.show("tool: echo-box write_note")
     #expect(await fixture.answer(.allowOnce, to: tool) == .sent)
     #expect(await fixture.written.bytes == [[0x79]])
+  }
+
+  @Test("Of three commands asked at once, the last is drawn after the first: its card comes (#915)")
+  func lastAskedDrawnFirst() async {
+    let fixture = Fixture()
+    await fixture.start()
+    let first = await fixture.ask("touch a")
+    let second = await fixture.ask("touch b")
+    let third = await fixture.ask("touch c")
+    // Codex says each as it comes, the first one's dialog on screen all along.
+    for command in ["touch a", "touch b", "touch c"] {
+      await fixture.tracker.terminalNotification(fixture.id, "whole:\(command)")
+    }
+    #expect(await fixture.answering(first) == .inTerminalOnly(.uncertain))
+    await fixture.screen.show("$ touch a")
+    // The first is the one drawn: said so once, and answered from its card.
+    #expect(await fixture.answer.nameDialog(in: fixture.id))
+    #expect(await !fixture.answer.nameDialog(in: fixture.id))
+    #expect(await fixture.answer(.allowOnce, to: first) == .sent)
+    // Two wait: which one is drawn is not known until the screen is read.
+    #expect(await fixture.answering(second) == .inTerminalOnly(.uncertain))
+    await fixture.screen.show("$ touch c")
+    #expect(await fixture.answer.nameDialog(in: fixture.id))
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [third, second])
+    #expect(await fixture.answering(third) == .fromPalette([.allowOnce, .deny]))
+    #expect(await fixture.answer(.allowOnce, to: third) == .sent)
+    await fixture.screen.show("$ touch b")
+    #expect(await fixture.answer(.allowOnce, to: second) == .sent)
+    #expect(await fixture.written.bytes.count == 3)
+  }
+
+  @Test(
+    "Three long commands, quoted in part: after the first, the next is read off the screen (#915)",
+    arguments: [true, false])
+  func longCommandsAtOnce(isNamedAhead: Bool) async {
+    let fixture = Fixture()
+    await fixture.start()
+    let first = await fixture.ask("touch alpha")
+    let second = await fixture.ask("touch alpine")
+    let third = await fixture.ask("touch alps")
+    for _ in 0..<3 { await fixture.tracker.terminalNotification(fixture.id, "start:touch alp") }
+    await fixture.screen.show("$ touch alpha")
+    // Named by the watch, or by the answer itself.
+    if isNamedAhead { #expect(await fixture.answer.nameDialog(in: fixture.id)) }
+    #expect(await fixture.answer(.allowOnce, to: first) == .sent)
+    #expect(await fixture.answering(second) == .inTerminalOnly(.uncertain))
+    await fixture.screen.show("$ touch alps")
+    #expect(await fixture.answer.nameDialog(in: fixture.id))
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [third, second])
+  }
+
+  @Test("The dialog is named before anyone answers, never while an answer is typed (#915)")
+  func namedAhead() async {
+    let fixture = Fixture()
+    await fixture.start()
+    let first = await fixture.ask("touch a")
+    let second = await fixture.ask("touch b")
+    for command in ["touch a", "touch b"] {
+      await fixture.tracker.terminalNotification(fixture.id, "whole:\(command)")
+    }
+    await fixture.screen.show("$ touch b")
+    #expect(await !fixture.answer.nameDialog(in: fixture.id) { true })
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [first, second])
+    #expect(await fixture.answer.nameDialog(in: fixture.id))
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [second, first])
+    #expect(await fixture.written.bytes.isEmpty)
+  }
+
+  @Test("A command set aside while its review went on comes back with its dialog (#915)")
+  func reviewedLate() async {
+    let fixture = Fixture()
+    await fixture.start()
+    let late = await fixture.ask("touch a")
+    let drawn = await fixture.ask("touch b")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:touch b")
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [drawn])
+    await fixture.screen.show("$ touch b")
+    #expect(await fixture.answer(.allowOnce, to: drawn) == .sent)
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.isEmpty == true)
+    // Another command's dialog brings nothing back.
+    await fixture.screen.show("$ touch z")
+    #expect(await !fixture.answer.nameDialog(in: fixture.id))
+    await fixture.screen.show("$ touch a")
+    #expect(await fixture.answer.nameDialog(in: fixture.id))
+    #expect(await fixture.answering(late) == .fromPalette([.allowOnce, .deny]))
+    #expect(await fixture.answer(.allowOnce, to: late) == .sent)
+    #expect(await fixture.written.bytes.count == 2)
+  }
+
+  @Test("Answered in the terminal, a command does not come back over the screen it left (#915)")
+  func answeredInTheTerminal() async {
+    let fixture = Fixture()
+    await fixture.start()
+    let first = await fixture.ask("touch a")
+    let second = await fixture.ask("touch b")
+    for command in ["touch a", "touch b"] {
+      await fixture.tracker.terminalNotification(fixture.id, "whole:\(command)")
+    }
+    // Answered before the screen was read: taken away on a guess, its dialog not redrawn yet.
+    await fixture.tracker.userInput(fixture.id, [0x79])
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [second])
+    for text in ["$ touch a", "", "cut: 37", "$ touch a"] {
+      await fixture.screen.show(text)
+      #expect(await !fixture.answer.nameDialog(in: fixture.id), "\(text)")
+      #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [second])
+    }
+    // The next one drawn, the first may be asked after all.
+    await fixture.screen.show("$ touch b")
+    #expect(await fixture.answer.nameDialog(in: fixture.id))
+    #expect(await fixture.answer(.allowOnce, to: second) == .sent)
+    await fixture.screen.show("$ touch a")
+    #expect(await fixture.answer.nameDialog(in: fixture.id))
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [first])
+  }
+
+  @Test("A patch like one set aside, no word of its dialog, is shown to be answered there (#915)")
+  func hiddenLikeOneSetAside() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("a.txt", event: "patch")
+    let command = await fixture.ask("touch b")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:touch b")
+    await fixture.screen.show("$ touch b")
+    #expect(await fixture.answer(.allowOnce, to: command) == .sent)
+    let patch = await fixture.ask("a.txt", event: "patch")
+    let shown = "Destination: /p/a.txt\n› 1. Yes, proceed (y)\n  2. No (esc)"
+    #expect(await !fixture.tracker.dialogOnScreen(shown, readBefore: shown, isFor: patch))
+    #expect(await fixture.tracker.dialogUnnamedOnScreen(shown, readBefore: shown, isFor: patch))
+    #expect(
+      await fixture.tracker.state(for: fixture.id)?.drawnCandidates.contains(patch) == true)
+    #expect(await fixture.tracker.dialogSeen(shown, insteadOf: patch) == .severalRequests)
+  }
+
+  @Test("A request set aside as the application closes leaves a doubt for the next launch (#915)")
+  func setAsideThenRelaunched() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("a.txt", event: "patch")
+    _ = await fixture.ask("touch b")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:touch b")
+    #expect(await fixture.tracker.state(for: fixture.id)?.isFirstRequestUncertain == false)
+    await fixture.tracker.flush()
+    #expect(await fixture.store.stored[fixture.id]?.isFirstRequestUncertain == true)
+  }
+
+  @Test("A patch set aside does not come back: its files may be another's (#915)")
+  func patchSetAside() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("a.txt", event: "patch")
+    _ = await fixture.ask("touch b")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:touch b")
+    await fixture.screen.show("Destination: /p/a.txt")
+    #expect(await !fixture.answer.nameDialog(in: fixture.id))
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.count == 1)
+  }
+
+  @Test("A patch of the same files as one set aside is answered in the terminal (#915)")
+  func patchLikeOneSetAside() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("a.txt", event: "patch")
+    let command = await fixture.ask("touch b")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:touch b")
+    await fixture.screen.show("$ touch b")
+    #expect(await fixture.answer(.allowOnce, to: command) == .sent)
+    let patch = await fixture.ask("a.txt", event: "patch")
+    await fixture.tracker.terminalNotification(fixture.id, "file:a.txt")
+    await fixture.screen.show("Destination: /p/a.txt")
+    #expect(await fixture.answer(.allowOnce, to: patch) == .otherDialog)
+    #expect(await fixture.written.bytes.count == 1)
+  }
+
+  @Test("A dialog that fits a command set aside too is answered in the terminal (#915)")
+  func fitsOneSetAside() async {
+    let fixture = Fixture()
+    await fixture.start()
+    _ = await fixture.ask("if x:\nrun")
+    let request = await fixture.ask("if x:\n  run")
+    await fixture.tracker.terminalNotification(fixture.id, "whole:if x:\n  run")
+    #expect(await fixture.tracker.state(for: fixture.id)?.requests.map(\.id) == [request])
+    await fixture.screen.show("$ if x:\n> run")
+    #expect(await fixture.answer(.allowOnce, to: request) == .otherDialog)
+    #expect(await fixture.written.bytes.isEmpty)
   }
 
   @Test("Two calls of the same MCP tool read the same: neither is answered from outside")

@@ -173,6 +173,22 @@ struct AnnouncedDialogTests {
     #expect(later.requests[0].isShown)
   }
 
+  @Test("One set aside is forgotten once its tool ends or the turn does, not by another's end")
+  func setAside() {
+    let later = feed(
+      permission(shown: false, command: "ls"), permission(shown: false, command: "rm x"),
+      .dialogDrawn(AgentDrawnDialog(.command("rm x"))))
+    #expect(later.setAside.map(\.reference.subject) == ["ls"])
+    let ended = feed(.toolFinished("Bash", subject: "ls"), to: later)
+    #expect(ended.setAside.isEmpty)
+    // The one that waits still does.
+    #expect(ended.requests.map(\.reference.subject) == ["rm x"])
+    let other = feed(.toolFinished("Bash", subject: "rm x"), to: later)
+    #expect(other.requests.isEmpty)
+    #expect(other.setAside.map(\.reference.subject) == ["ls"])
+    #expect(feed(.turnEnded, to: later).setAside.isEmpty)
+  }
+
   @Test("A dialog said drawn is forgotten once something says it was answered")
   func drawnThenAnswered() {
     let drawn = feed(.dialogDrawn(AgentDrawnDialog(.command("ls"))))
