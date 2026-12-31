@@ -76,4 +76,4 @@ jobs:
       - name: Test
         if: ${{ !cancelled() }}
         working-directory: Packages/VibeManagerKit
-        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'FollowConversationTests|ConversationReaderTests|ConversationOverviewDriverTests|ConversationResumeTests'
+        run: swift test --skip-build --force-resolved-versions --build-system native --filter 'FollowConversationTests|ConversationReaderTests|ConversationOverviewDriverTests|ConversationResumeTests|SubagentTests|ConversationWorkspace'
