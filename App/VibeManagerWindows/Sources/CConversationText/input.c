@@ -171,6 +171,8 @@ static gboolean key_moves(GdkEvent *event) {
   if (gdk_key_event_is_modifier(event)) return FALSE;
   guint key = gdk_key_event_get_keyval(event);
   if (key == GDK_KEY_Tab || key == GDK_KEY_ISO_Left_Tab || key == GDK_KEY_KP_Tab) return TRUE;
+  if (key >= GDK_KEY_Left && key <= GDK_KEY_Down) return TRUE;
+  if (key >= GDK_KEY_KP_Left && key <= GDK_KEY_KP_Down) return TRUE;
   if (key >= GDK_KEY_F1 && key <= GDK_KEY_F35) return TRUE;
   GdkModifierType shortcut = GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK;
   return (gdk_event_get_modifier_state(event) & shortcut) != 0;
