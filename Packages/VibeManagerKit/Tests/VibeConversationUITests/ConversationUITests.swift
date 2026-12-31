@@ -1096,6 +1096,12 @@ struct ConversationModelTests {
     model.received(ConversationSnapshot(entries: [said[0]], availability: .loading))
     #expect(model.blocks.map(\.id) == ["one", "two"])
     #expect(model.snapshot.availability == .available)
+    // A long one comes in pieces (#924).
+    var piece = ConversationSnapshot(entries: [said[0]], availability: .available)
+    piece.isReadingHistory = true
+    model.received(piece)
+    #expect(model.blocks.map(\.id) == ["one", "two"])
+    #expect(!model.isUpToDate)
     model.received(ConversationSnapshot(entries: said, availability: .available))
     #expect(model.blocks.map(\.id) == ["one", "two", "three"])
   }

@@ -158,7 +158,7 @@ struct ConversationOverviewDriverTests {
     #expect(!bench.band.isDragged)
   }
 
-  @Test("It waits for the history to be read, and is drawn once then (#924)")
+  @Test("It waits for the history to be read, and is drawn then (#924)")
   func waitsForHistory() async {
     let bench = Bench()
     let model = ConversationModel(sessionID: SessionID(), measureUnits: { _ in [] })
@@ -168,13 +168,17 @@ struct ConversationOverviewDriverTests {
     bench.reader.show(model)
     let drawings = bench.band.drawings.count
     #expect(bench.band.placement == nil)
+    // Asked for meanwhile, a moment is brought up in the end.
+    model.revealMoment("m100")
+    try? await Task.sleep(for: .milliseconds(30))
+    #expect(bench.page.blocks.map(\.id) == ["status"])
 
     model.apply(Bench.snapshot(1_000, revision: 2))
-    await bench.settle { bench.band.placement != nil && bench.page.blocks.count > 1 }
+    await bench.settle { bench.page.first == "m100" }
 
     #expect(bench.band.placement != nil)
     #expect(bench.band.drawings.count > drawings)
-    #expect(bench.page.blocks.last?.id == "m999")
+    #expect(bench.page.first == "m100")
   }
 
   @Test("Older messages drawn closer, the frame still goes where the click is")

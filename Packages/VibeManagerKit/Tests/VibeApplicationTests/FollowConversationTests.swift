@@ -137,6 +137,7 @@ private struct PiecesTail: TranscriptTailing {
   }
   func read(_ file: URL) async -> [TranscriptRecord] { [] }
 
+  func reset() { pieces.continuation.yield(.reset) }
   func write(_ lines: [String], isCaughtUp: Bool) {
     pieces.continuation.yield(
       .records(lines.map(TranscriptRecord.init(text:)), isCaughtUp: isCaughtUp))
@@ -295,12 +296,59 @@ struct FollowConversationTests {
     let start = await next(&iterator) { $0.entries.count == 2 }
     #expect(start?.availability == .available)
     #expect(start?.isReadingHistory == true)
+    // Replaced before its end was read: still a first reading, of the new file.
+    tail.reset()
+    tail.write(["user:again"], isCaughtUp: false)
+    let again = await next(&iterator) { $0.entries.count == 1 }
+    #expect(again?.isReadingHistory == true)
     tail.write([], isCaughtUp: true)
     let end = await next(&iterator) { !$0.isReadingHistory }
-    #expect(end?.entries.count == 2)
+    #expect(end?.entries.count == 1)
     tail.write(["agent:more"], isCaughtUp: true)
-    let live = await next(&iterator) { $0.entries.count == 3 }
+    let live = await next(&iterator) { $0.entries.count == 2 }
     #expect(live?.isReadingHistory == false)
+  }
+
+  @Test("A transcript two chapters name is read once, and the reading ends (#924)")
+  func sharedTranscript() async throws {
+    let file = URL(fileURLWithPath: "/t/one.jsonl")
+    let tail = ScriptedTail([file: ["user:hi", "agent:hello"]])
+    let follow = FollowConversation(
+      agents: Registry(providers: [
+        LineProvider(descriptor: alpha, files: [file]),
+        LineProvider(descriptor: beta, files: [file]),
+      ]), tail: tail, refreshInterval: .milliseconds(100), publishInterval: .milliseconds(10))
+    var session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "one"))
+    _ = try session.switchAgent(
+      to: SessionAgentConfiguration(providerID: "beta", resumeIdentifier: "one"),
+      handover: .initialPrompt, at: Date())
+    var iterator = await follow.follow(session).makeAsyncIterator()
+    let read = await next(&iterator) { $0.availability == .available && !$0.isReadingHistory }
+    #expect(read?.entries.count == 2)
+  }
+
+  @Test("A file that appears later hides nothing of a history already read (#924)")
+  func laterTranscript() async throws {
+    let one = URL(fileURLWithPath: "/t/one-1.jsonl")
+    let two = URL(fileURLWithPath: "/t/one-2.jsonl")
+    let files = FileList([one])
+    let tail = ScriptedTail([one: ["user:hi"], two: ["user:next"]])
+    let follow = FollowConversation(
+      agents: Registry(providers: [GrowingProvider(descriptor: alpha, files: files)]), tail: tail,
+      refreshInterval: .milliseconds(50), publishInterval: .milliseconds(10))
+    let session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "one"))
+    var iterator = await follow.follow(session).makeAsyncIterator()
+    _ = await next(&iterator) { $0.entries.count == 1 && !$0.isReadingHistory }
+    files.value = [one, two]
+    await follow.lookAgain(for: session.id)
+    var hidden = false
+    _ = await next(&iterator) {
+      hidden = hidden || $0.isReadingHistory
+      return $0.entries.count == 2
+    }
+    #expect(!hidden)
   }
 
   @Test("A file emptied: its conversation is emptied, not left as it was (#249)")

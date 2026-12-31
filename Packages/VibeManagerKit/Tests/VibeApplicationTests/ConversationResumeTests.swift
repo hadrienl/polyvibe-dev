@@ -59,6 +59,9 @@ private actor CountingTail: TranscriptTailing {
   private var continuations: [URL: AsyncStream<TranscriptChunk>.Continuation] = [:]
   private(set) var starts: [URL: [UInt64?]] = [:]
   private(set) var delivered = 0
+  /// Whether the files hold more than what was delivered, and whether a follow is left waiting.
+  private var holdsMore = false
+  private var isStuck = false
 
   nonisolated func follow(_ file: URL, from position: TranscriptPosition?) -> AsyncStream<
     TranscriptChunk
@@ -74,6 +77,7 @@ private actor CountingTail: TranscriptTailing {
   ) {
     starts[file, default: []].append(position?.offset)
     continuations[file] = continuation
+    guard !isStuck else { return }
     var start = Int(position?.offset ?? 0)
     if let position, position.inode != inode(of: file) {
       continuation.yield(.reset)
@@ -92,7 +96,7 @@ private actor CountingTail: TranscriptTailing {
       inode: inode(of: file), offset: UInt64(contents[file]?.count ?? 0), fingerprint: Data())
     continuation.yield(
       .records(
-        lines.map { TranscriptRecord(["line": $0]) }, through: position, isCaughtUp: true))
+        lines.map { TranscriptRecord(["line": $0]) }, through: position, isCaughtUp: !holdsMore))
   }
 
   func read(_ file: URL) async -> [TranscriptRecord] {
@@ -111,6 +115,10 @@ private actor CountingTail: TranscriptTailing {
   func replace(_ file: URL, with lines: [String]) {
     contents[file] = lines
     inodes[file] = inode(of: file) + 1
+  }
+
+  func set(holdsMore: Bool, isStuck: Bool = false) {
+    (self.holdsMore, self.isStuck) = (holdsMore, isStuck)
   }
 
   func resetCounts() {
@@ -181,6 +189,24 @@ struct ConversationResumeTests {
     #expect(await tail.starts[file("one")] == [2])
     #expect(await tail.delivered == 1)
     #expect(await follow.parkedSessionIDs == [one.id])
+  }
+
+  @Test("Put aside before its end, a history is still being read when it is followed again (#924)")
+  func resumesMidway() async {
+    let tail = CountingTail()
+    let follow = makeFollow(tail)
+    let one = session("one")
+    await tail.set(holdsMore: true)
+    await tail.write(["user:hi", "agent:hello"], to: file("one"))
+    _ = await self.follow(one, with: follow) { $0.entries.count == 2 }
+
+    await tail.set(holdsMore: true, isStuck: true)
+    let resumed = await self.follow(one, with: follow) { $0.entries.count == 2 }
+    #expect(resumed.allSatisfy(\.isReadingHistory))
+
+    await tail.set(holdsMore: false)
+    let read = await self.follow(one, with: follow) { !$0.isReadingHistory }
+    #expect(read.last?.entries.count == 2)
   }
 
   @Test("A file replaced meanwhile is read again, what was shown staying until it is")
