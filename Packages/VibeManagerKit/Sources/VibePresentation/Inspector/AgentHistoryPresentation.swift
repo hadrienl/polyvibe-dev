@@ -160,7 +160,7 @@ package struct AgentHistoryPresentation: Equatable {
   package static func size(_ bytes: Int) -> String {
     guard bytes >= 1_024 else { return String(localized: "\(bytes) bytes", bundle: .module) }
     let kibibytes = (Double(bytes) / 1_024).formatted(
-      .number.precision(.fractionLength(1)).grouping(.never))
+      .number.precision(.fractionLength(1)).grouping(.never).locale(.interface))
     return String(
       localized: "\(kibibytes) KiB", bundle: .module, comment: "A size in kibibytes: “1.5 KiB”.")
   }

@@ -7,6 +7,7 @@
   import VibeConversationDocument
   import VibeDesktopComposition
   import VibePresentation
+  import VibeDomain
 
   /// The overview beside the conversation on Linux (#903): the picture `OverviewDrawing` paints,
   /// under the button of the moments' kinds. A scale lies over it, seen by nobody: it is what Tab
@@ -185,7 +186,7 @@
       if shown.more > 0 {
         gtk_box_append(
           preview.cast(GtkBox.self),
-          Self.label("+\(shown.more.formatted())", lines: 1, "heading"))
+          Self.label("+\(shown.more.formatted(.number.locale(.interface)))", lines: 1, "heading"))
       }
       gtk_widget_set_visible(preview, 1)
       // Level with its icon, and whole on the page.

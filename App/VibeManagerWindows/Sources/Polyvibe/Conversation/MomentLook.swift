@@ -96,7 +96,8 @@
 
     static func name(of filter: ConversationOverviewDriver.Filter) -> String {
       filter.count > 0
-        ? "\(name(of: filter.kind)) (\(filter.count.formatted()))" : name(of: filter.kind)
+        ? "\(name(of: filter.kind)) (\(filter.count.formatted(.number.locale(.interface))))"
+        : name(of: filter.kind)
     }
 
     /// Who wrote a message, or the kind of what happened; and when.

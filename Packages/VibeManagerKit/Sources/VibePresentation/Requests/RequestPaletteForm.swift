@@ -196,7 +196,7 @@ public final class RequestPalettePresentation {
   }
 
   private static func age(of date: Date, now: Date) -> String {
-    let formatter = Date.RelativeFormatStyle(presentation: .named)
+    let formatter = Date.RelativeFormatStyle(presentation: .named, locale: .interface)
     // Dated a moment ahead of the last reading, it would be "in 3 seconds".
     return formatter.format(min(date, max(now, Date())))
   }

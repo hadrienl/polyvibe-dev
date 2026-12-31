@@ -2257,7 +2257,7 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   the system's: dates, lists, durations and figures are given `Locale.interface` (`VibeDomain`), the
   language of the texts in the region the system asks for it in: `en-GB` is not `en-US`. A text formatted
   without a locale is in English there (#946): `Date.interfaceText(date:time:)` replaces
-  `formatted(date:time:)`. The sizes of files (`ByteCountFormatter`, which has no locale) and the currency
+  `formatted(date:time:)`. The sizes `ByteCountFormatter` writes (it has no locale) and the currency
   shown before one is chosen still follow Foundation's.
 - **Back to the end (#619):** the rule and the count are the model's (`ConversationScrollState`), told
   by `ConversationOverviewDriver` what the page shows, with the overview or without. A page that stops before the

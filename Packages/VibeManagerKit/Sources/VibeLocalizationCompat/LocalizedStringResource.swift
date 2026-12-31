@@ -21,7 +21,8 @@
     public var bundle: BundleDescription
 
     public init(
-      _ keyAndValue: String.LocalizationValue, table: String? = nil, locale: Locale = .current,
+      _ keyAndValue: String.LocalizationValue, table: String? = nil,
+      locale: Locale = PortableLocalization.systemLocale,
       bundle: BundleDescription = .main, comment _: StaticString? = nil
     ) {
       self.init(
@@ -31,7 +32,8 @@
 
     public init(
       _ key: StaticString, defaultValue: String.LocalizationValue, table: String? = nil,
-      locale: Locale = .current, bundle: BundleDescription = .main, comment _: StaticString? = nil
+      locale: Locale = PortableLocalization.systemLocale, bundle: BundleDescription = .main,
+      comment _: StaticString? = nil
     ) {
       self.init(
         key: key.description, defaultValue: defaultValue, table: table, locale: locale,
@@ -63,7 +65,8 @@
     /// formatted in `locale`. A key no catalog has reads in English.
     public init(
       localized keyAndValue: String.LocalizationValue, table: String? = nil,
-      bundle: LocalizedStringResource.BundleDescription? = nil, locale: Locale = .current,
+      bundle: LocalizedStringResource.BundleDescription? = nil,
+      locale: Locale = PortableLocalization.systemLocale,
       comment _: StaticString? = nil
     ) {
       self = PortableLocalization.string(
@@ -75,7 +78,8 @@
     /// The text of `key` in the language of the system, `defaultValue` when no catalog has it.
     public init(
       localized key: StaticString, defaultValue: String.LocalizationValue, table: String? = nil,
-      bundle: LocalizedStringResource.BundleDescription? = nil, locale: Locale = .current,
+      bundle: LocalizedStringResource.BundleDescription? = nil,
+      locale: Locale = PortableLocalization.systemLocale,
       comment _: StaticString? = nil
     ) {
       self = PortableLocalization.string(

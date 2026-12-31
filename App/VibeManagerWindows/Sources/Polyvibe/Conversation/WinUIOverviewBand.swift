@@ -9,6 +9,7 @@
   import WinSDK
   import WinUI
   import WindowsFoundation
+  import VibeDomain
 
   /// The overview beside the conversation on Windows (#903): the picture `OverviewDrawing` paints, in
   /// one `Image`, under the button of the moments' kinds; the icons of the moments and the frame of
@@ -303,7 +304,8 @@
       if shown.more > 0 {
         stack.children.append(
           text(
-            "+\(shown.more.formatted())", theme.secondaryText, size: 12, lines: 1, isBold: true))
+            "+\(shown.more.formatted(.number.locale(.interface)))", theme.secondaryText, size: 12,
+            lines: 1, isBold: true))
       }
       preview.child = stack
       preview.margin = WinUI.Thickness(left: 8, top: 0, right: width + 8, bottom: 0)
