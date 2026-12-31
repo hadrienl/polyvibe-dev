@@ -3103,7 +3103,13 @@ artifacts. Nothing is signed yet (#514); the updates (#515) and the releases (#5
   silent installation gives up while it is open. The agents left running are not stopped, which
   Restart Manager would do: Windows refuses to write over a program that runs but lets it be renamed,
   so the installer renames each file (`Polyvibe.exe.1.replaced`) just before it puts the new one in place.
-  Windows then gives the running host its new name, and `ExecutablePeerVerifier` knows that suffix:
+  A program that reads the file, as an antivirus does, may refuse that for a moment (#925): it is
+  tried again for ten seconds, shared by all the files. The programs and libraries, all at the top of
+  the folder, are asked for before the first file is written: one still held then stops the
+  installation, which says so and has changed nothing (exit code 7 when silent). A file held later than
+  that, for longer, makes the installation fail as before, and the names are given back. The log has
+  the file and Windows' error. The installer's window does not answer while it waits.
+  Once renamed, the running host has its new name for Windows, and `ExecutablePeerVerifier` knows that suffix:
   the new version takes the host back. The renamed files go at the end, those in use at the next
   installation. One that fails or is cancelled gives them all their names back.
 - **Uninstalling** removes the program and the name of its notifications (#508), and keeps the data (`%LOCALAPPDATA%\com.hadrienl.VibeManager`)
@@ -3154,7 +3160,8 @@ artifacts. Nothing is signed yet (#514); the updates (#515) and the releases (#5
   launch and closed at once. The CI had not seen it, its runs redirecting that output;
   `installer-windows.ps1` redirects nothing.
 - **Proof in the CI:** `installer-windows.ps1` installs as a user who is no administrator, installs over
-  a version whose program still runs, opens each, and uninstalls. `appimage-linux.sh` does the same
+  a version whose program still runs, with its files held for good and then for a moment, opens each,
+  and uninstalls. `appimage-linux.sh` does the same
   with the real AppImage, mounted, and `shell-linux.sh` runs on it. `distribution-linux.sh` opens the
   package on Ubuntu 24.04 and 26.04, Fedora 43 and 44, with the declared libraries only;
   `distributions-linux.sh` runs the four at once, shows their output as it comes, and fails the one
