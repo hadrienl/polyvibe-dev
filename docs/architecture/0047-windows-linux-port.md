@@ -2781,6 +2781,11 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   - GNOME: Alt+Space on the panel, then "Always on Top";
   - KDE Plasma: Alt+F3 on the panel (Alt+Space is KRunner's), then "More Actions", "Keep Above
     Others". A window rule on its title keeps it so.
+- **GTK's tooltips (#928):** up to 4.20 at least, GTK starts a tooltip's delay when the pointer leaves
+  the window, if it has dropped the last one: it opened over the application in front, and the
+  pointer coming to the panel moved it there, off the screen, with a `Gdk-CRITICAL`. The
+  application's widgets have no tooltip while the pointer is over none of its windows
+  (`polyvibe_tooltips_follow_pointer`); the web view's pages are WebKitGTK's, and are not covered.
 - **Not ported:** a large paste turned into a file in the draft; the undo of Discard; the draft's
   symbol and colour; a preview of the option under the pointer; in the panel, the global
   shortcut ⌃⌥⌘P and an answer in free words, for which it opens the session; the panel's place from

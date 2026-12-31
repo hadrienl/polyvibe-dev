@@ -81,12 +81,16 @@ create() {
 }
 
 expect "500 sessions are shown" "r['sessions'] == 500 and r['active']"
-# Clicks where the report says, in the active window.
-click() {
-  local point=$1 x y
+# Moves the pointer, or clicks, where the report says, in the active window.
+point_at() {
+  local x y
   read -r x y < <(/usr/bin/python3 -c 'import json, sys
-print(*[round(x) for x in json.load(open(sys.argv[1]))[sys.argv[2]]])' "$POLYVIBE_CREATION_REPORT" "$point")
-  xdotool mousemove --window "$(xdotool getactivewindow)" "$x" "$y" click 1
+print(*[round(x) for x in json.load(open(sys.argv[1]))[sys.argv[2]]])' "$POLYVIBE_CREATION_REPORT" "$1")
+  xdotool mousemove --window "$(xdotool getactivewindow)" "$x" "$y"
+}
+click() {
+  point_at "$1"
+  xdotool click 1
 }
 create Background
 create Front
@@ -281,6 +285,27 @@ open_agent_menu
 xdotool key Escape
 expect "Escape closes it" "not r['agentMenuOpen']"
 
+# The windows without a frame on screen: tooltips and menus.
+popups() {
+  local id
+  for id in $(xwininfo -root -children | grep -oE '^ +0x[0-9a-f]+'); do
+    xwininfo -id "$id" 2>/dev/null | awk -v id="$id" '
+      /Width:/ {width = $2} /Height:/ {height = $2}
+      /Map State: IsViewable/ {viewable = 1} /Override Redirect State: yes/ {popup = 1}
+      END {if (viewable && popup && width > 20 && height > 10) print id}'
+  done
+}
+# The pointer rests on the button: its tooltip, which a key hides. The pointer does not move until
+# another application covers the window: GTK then opened the tooltip over it (#928).
+xdotool mousemove 5 5
+sleep 1
+point_at agentMenuPoint
+sleep 1.5
+[[ -n "$(popups)" ]] || fail "the button under the pointer shows no tooltip"
+echo "OK: the button under the pointer shows its tooltip"
+xdotool key shift
+sleep 1
+
 # Off by default, as on the Mac.
 ask "panel on"
 # Another application in front: the panel shows over it and leaves it the keyboard.
@@ -291,6 +316,9 @@ other=${others[0]:-}
 [[ -n "$other" ]] || fail "the other application's window is not found"
 xdotool windowactivate "$other"
 expect "Polyvibe is no longer in front" "not r['active']"
+sleep 1
+[[ -z "$(popups)" ]] || fail "a tooltip of Polyvibe is over the other application"
+echo "OK: no tooltip is left over the other application"
 ask "ask Background"
 expect "the panel shows the request" "r['panel'] and r['panelAnswer']"
 sleep 1
