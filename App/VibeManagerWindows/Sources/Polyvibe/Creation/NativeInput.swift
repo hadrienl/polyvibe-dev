@@ -113,8 +113,10 @@
       }
 
       /// The keyboard goes to the first control in `element`.
-      static func focusFirst(in element: Element) {
-        gtk_widget_child_focus(element.widgetPointer, GTK_DIR_TAB_FORWARD)
+      @discardableResult
+      static func focusFirst(in element: Element) -> Bool {
+        gtk_widget_get_mapped(element.widgetPointer) != 0
+          && gtk_widget_child_focus(element.widgetPointer, GTK_DIR_TAB_FORWARD) != 0
       }
 
       /// GTK tells each change as it is made: what a field holds is what the model was told.
@@ -222,9 +224,10 @@
       }
 
       /// The keyboard goes to the first control in `element`.
-      static func focusFirst(in element: Element) {
+      @discardableResult
+      static func focusFirst(in element: Element) -> Bool {
         let first = try? WinUI.FocusManager.findFirstFocusableElement(element)
-        _ = try? (first as? WinUI.UIElement)?.focus(.keyboard)
+        return (try? (first as? WinUI.UIElement)?.focus(.keyboard)) ?? false
       }
 
       /// What a field holds, told to the application or not yet.

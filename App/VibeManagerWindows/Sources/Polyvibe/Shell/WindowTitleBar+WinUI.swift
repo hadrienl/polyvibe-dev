@@ -164,9 +164,9 @@
     var openSettings: @MainActor () -> Void
   }
 
-  /// The main window's title bar: the sidebar's button, the menus, Open Quickly, every account's
-  /// quotas (#920), the web view's button (#918) and the settings, on one row with the window's own
-  /// buttons.
+  /// The main window's title bar: the sidebar's button, the requests it hides while it is folded
+  /// (#922), the menus, Open Quickly, every account's quotas (#920), the web view's button (#918) and
+  /// the settings, on one row with the window's own buttons.
   struct ShellTitleBar: WinUIElementRepresentable {
     @MainActor
     final class Coordinator {
@@ -177,6 +177,8 @@
       var webView: WebViewButton?
       let gauge = WinUI.Button()
       var quotas: QuotasButton?
+      let hand = WinUI.Button()
+      var requests: RequestsButton?
       let searchWords = WinUI.TextBlock()
       let searchKeys = WinUI.TextBlock()
       var glyphs: [WinUI.TextBlock] = []
@@ -222,24 +224,21 @@
         coordinator.quotas = quotas
         trailing.insert(coordinator.gauge, at: 1)
       }
-      parts.arrange(leading: [coordinator.sidebar, menu], trailing: trailing)
-      parts.root.sizeChanged.addHandler { [coordinator] _, args in
-        MainActor.assumeIsolated {
-          guard let args else { return }
-          Self.fit(
-            coordinator, to: Double(args.newSize.width), menus: menu.actualWidth,
-            buttons: parts.buttonsWidth)
-        }
+      let requests = RequestsButton(coordinator.hand, model: model)
+      coordinator.hand.margin = WinUI.Thickness(left: 0, top: 0, right: 4, bottom: 0)
+      coordinator.requests = requests
+      parts.arrange(
+        leading: [coordinator.sidebar, coordinator.hand, menu], trailing: trailing)
+      let share: @MainActor () -> Void = { [weak coordinator, weak menu, weak parts] in
+        guard let coordinator, let menu, let parts, parts.root.actualWidth > 0 else { return }
+        Self.fit(
+          coordinator, to: parts.root.actualWidth, menus: menu.actualWidth,
+          buttons: parts.buttonsWidth)
       }
+      parts.root.sizeChanged.addHandler { _, _ in MainActor.assumeIsolated { share() } }
       // Its titles are measured after the first size of the bar.
-      menu.sizeChanged.addHandler { [coordinator, weak menu] _, _ in
-        MainActor.assumeIsolated {
-          guard let menu, parts.root.actualWidth > 0 else { return }
-          Self.fit(
-            coordinator, to: parts.root.actualWidth, menus: menu.actualWidth,
-            buttons: parts.buttonsWidth)
-        }
-      }
+      menu.sizeChanged.addHandler { _, _ in MainActor.assumeIsolated { share() } }
+      requests.resized = share
       return parts.root
     }
 
@@ -299,15 +298,27 @@
     /// The least left to move the window by.
     private static let dragWidth = 24.0
 
-    /// Where the menus of a long language would push the last buttons under the window's own, Open
-    /// Quickly goes first, then the web view's button: both are in the menus, the quotas are not.
+    /// Where the menus of a long language would push the last buttons under the window's own: Open
+    /// Quickly loses its words, then the requests theirs, whose count stays; then Open Quickly goes,
+    /// then the web view's button, both in the menus. Last, while requests wait, the sidebar's: it is
+    /// in the menus, and the requests' button unfolds the sidebar. The quotas and the settings are
+    /// nowhere else.
     private static func fit(
       _ coordinator: Coordinator, to width: Double, menus: Double, buttons: Double
     ) {
       // The sidebar's, the settings' and the quotas' buttons with their margins.
       let kept = 50.0 + 48 + (coordinator.quotas == nil ? 0 : 44)
-      let room = width - buttons - menus - kept - dragWidth
+      var room = width - buttons - menus - kept - dragWidth
       let web = coordinator.webView == nil ? 0.0 : 44
+      if let requests = coordinator.requests, requests.isShown {
+        let full = requests.fullWidth
+        let hasWords = room >= full + 40 + web
+        requests.setCompact(!hasWords)
+        room -= hasWords ? full : requests.compactWidth
+      }
+      let isTight = room < 0 && coordinator.requests?.isShown == true
+      let sidebar: WinUI.Visibility = isTight ? .collapsed : .visible
+      if coordinator.sidebar.visibility != sidebar { coordinator.sidebar.visibility = sidebar }
       let search: WinUI.Visibility = room >= 40 + web ? .visible : .collapsed
       if coordinator.search.visibility != search { coordinator.search.visibility = search }
       let webShown: WinUI.Visibility = room >= web ? .visible : .collapsed
@@ -332,10 +343,12 @@
       name(
         coordinator.sidebar, DesktopMenus.sidebarTitle(isShown: latest.value.isSidebarShown))
       let buttons = [
-        coordinator.sidebar, coordinator.gauge, coordinator.web, coordinator.settings,
+        coordinator.sidebar, coordinator.hand, coordinator.gauge, coordinator.web,
+        coordinator.settings,
       ]
       for button in buttons { NativeLook.makeSubtle(button) }
       coordinator.quotas?.paint(isDark: isDark)
+      coordinator.requests?.paint(isDark: isDark)
       let text = WinUI.SolidColorBrush(NativeLook.textColor(isDark: isDark))
       let faded = WinUI.SolidColorBrush(NativePalette.color(.secondary, isDark: isDark))
       for glyph in coordinator.glyphs { glyph.foreground = text }

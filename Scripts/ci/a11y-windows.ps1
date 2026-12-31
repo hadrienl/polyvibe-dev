@@ -230,6 +230,20 @@ try {
   Expect 'the request is in the palette' { param($r) (@($r.cards) -join ',') -eq 'Reader' }
   Start-Sleep -Seconds 1
   Save-Tree 'palette' -NoTabs
+  # The sidebar folded, a button of the title bar says it (#922), which the keyboard reaches.
+  Send '%+(0)'
+  Expect 'a button says it, the sidebar folded' {
+    param($r) -not $r.sidebarShown -and $r.requestsButton -ceq 'Pending requests: 1' }
+  Save-Tree 'requests-button' -NoTabs
+  foreach ($stop in 1..60) {
+    if ((Get-Focus).name -ceq 'Pending requests: 1') { break }
+    Send '{TAB}'
+    Start-Sleep -Milliseconds 150
+  }
+  if ((Get-Focus).name -cne 'Pending requests: 1') { throw 'Tab does not reach the requests'' button' }
+  Write-Host 'OK: Tab reaches the requests'' button'
+  Send '{ENTER}'
+  Expect 'it shows the palette' { param($r) $r.sidebarShown -and $r.requestsButton -ceq '' }
 
   if ([A11y]::Listen((Get-Window 'Polyvibe'))) {
     Ask 'announce Heard by Narrator'

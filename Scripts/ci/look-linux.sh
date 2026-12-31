@@ -111,15 +111,23 @@ session_screens() {
 }
 # What the agents ask (#896): in the sidebar, in the conversation, in the floating panel; then a
 # question of the window's.
+# With a language, the header bar with the most in it alone: a request that waits, the sidebar folded
+# (#922), in a narrow window.
 request_screens() {
-  local mode=$1 screen
+  local mode=$1 language=${2:-} screen spoken=()
+  local screens=(palette paletteFolded)
+  if [[ -n "$language" ]]; then
+    spoken=(LANGUAGE="$language" LC_ALL=C.UTF-8)
+  else
+    screens+=(request question panel panelQuestion menu dialog)
+  fi
   mkdir "$work/requests-$mode"
   export POLYVIBE_CREATION_REPORT="$work/report-requests-$mode.json"
   # Held: an agent that ends asks nothing.
-  VIBE_MOCK_BEHAVIOUR=--hold VIBE_DATA_DIRECTORY="$work/requests-$mode" "$executable" >"$output/app-requests-$mode.log" 2>&1 &
+  env "${spoken[@]}" VIBE_MOCK_BEHAVIOUR=--hold VIBE_DATA_DIRECTORY="$work/requests-$mode" "$executable" >"$output/app-requests-$mode.log" 2>&1 &
   app=$!
   expect "r['active'] and r['sessions'] == 0"
-  for screen in palette request question panel panelQuestion menu dialog; do
+  for screen in "${screens[@]}"; do
     ask "screen $screen"
     expect "r['screen'] == '$screen' or r['screenProblem'] == '$screen'"
     sleep 2
@@ -127,6 +135,11 @@ request_screens() {
     expect "r['screen'] == '$screen'"
     echo "OK: requests $screen, $mode"
   done
+  if [[ -n "$language" ]]; then
+    ask "size 760x640"
+    expect "r['windowWidth'] <= 893 and r['requestsButton'] and r['requestsButtonPoint']"
+    shot "narrow-request-$language" Polyvibe
+  fi
   kill "$app" && wait "$app" 2>/dev/null || true
   app=
 }
@@ -216,7 +229,10 @@ print(json.load(open(sys.argv[1]))["settingsPages"])' "$POLYVIBE_CREATION_REPORT
     kill "$app" && wait "$app" 2>/dev/null || true
     app=
   done
-  if [[ "$mode" == light ]]; then long_language; fi
+  if [[ "$mode" == light ]]; then
+    long_language
+    request_screens uk uk
+  fi
   session_screens "$mode"
   request_screens "$mode"
 done

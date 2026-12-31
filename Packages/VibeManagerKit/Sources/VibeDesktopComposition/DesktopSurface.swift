@@ -132,10 +132,12 @@ enum GnomeStyle {
 
       """
     guard !increasedContrast else {
-      // The accent alone is not left to the theme: its words and its icon are white.
+      // The accent is not left to the theme: its words and its icon are white. Nor are a question's
+      // answers, which it joins, some of their borders left out, in a window that draws its own bar.
       return surfaces + """
         button.customButton.polyvibe-accent { background: \(accentFill); color: white; }
         button.customButton.polyvibe-accent:disabled { background: none; }
+        window.csd .dialog-action-area button { border-style: solid; border-radius: 5px; }
 
         """
     }
@@ -150,6 +152,7 @@ enum GnomeStyle {
       }
       headerbar > windowhandle > box { border: none; box-shadow: none; }
       window:backdrop headerbar { background: \(hex(.sidebar)); }
+      headerbar.polyvibe-plain, window:backdrop headerbar.polyvibe-plain { background: none; }
       headerbar button, headerbar menubutton > button {
         background: none; border: none; box-shadow: none; border-radius: 9px;
         min-width: 34px; min-height: 34px; padding: 0; margin: 0 1px;
@@ -158,6 +161,7 @@ enum GnomeStyle {
         background: \(ink(7)); font-weight: normal; min-width: 260px; min-height: 32px;
         padding: 0 12px;
       }
+      headerbar button.polyvibe-requests { padding: 0 10px; }
       headerbar button.polyvibe-quick-open:hover { background: \(ink(10)); }
       headerbar button.polyvibe-quick-open:active { background: \(ink(16)); }
       headerbar button:hover, headerbar menubutton > button:hover { background: \(ink(7)); }
@@ -166,6 +170,7 @@ enum GnomeStyle {
       headerbar popover button {
         background: \(ink(10)); min-width: 16px; min-height: 24px; padding: 5px 10px; margin: 0;
       }
+      headerbar popover button.link { min-height: 0; padding: 0; }
       headerbar popover button:hover { background: \(ink(15)); }
       headerbar popover button:active { background: \(ink(30)); }
       windowcontrols > button, windowcontrols > button:hover, windowcontrols > button:active {

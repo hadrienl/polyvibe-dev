@@ -72,8 +72,12 @@ void *polyvibe_question_show(void *window, const char *title, const char *messag
       gtk_label_set_xalign(GTK_LABEL(line), 0.5);
     }
   }
-  // Its title is not to touch the bar over it.
-  gtk_widget_set_margin_top(gtk_dialog_get_content_area(GTK_DIALOG(dialog)), 12);
+  // GTK's own title bar, as the other windows': one drawn by the window manager would not follow the
+  // application's theme. Without words, or it would say the application's name over the question.
+  GtkWidget *bar = gtk_header_bar_new();
+  gtk_header_bar_set_title_widget(GTK_HEADER_BAR(bar), gtk_label_new(NULL));
+  gtk_widget_add_css_class(bar, "polyvibe-plain");
+  gtk_window_set_titlebar(GTK_WINDOW(dialog), bar);
   if (check) {
     question->check = gtk_check_button_new_with_label(check);
     gtk_widget_set_halign(question->check, GTK_ALIGN_CENTER);

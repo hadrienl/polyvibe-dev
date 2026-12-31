@@ -51,16 +51,14 @@
       guard request > answered else { return }
       NativeHooks.afterDelay(seconds: 0.1) { [weak self] in
         guard let self, let model = self.model, request > self.answered else { return }
-        guard let cards = model.pendingRequests.isEmpty ? self.conversation : self.cards else {
-          if attempts > 1 {
-            self.take(request, attempts: attempts - 1)
-          } else {
-            self.answered = request
-          }
-          return
+        // Made already in a folded sidebar, they take nothing until it is unfolded.
+        let cards = model.pendingRequests.isEmpty ? self.conversation : self.cards
+        let isTaken = cards.map { NativeInput.focusFirst(in: $0) } ?? false
+        if !isTaken, attempts > 1 {
+          self.take(request, attempts: attempts - 1)
+        } else {
+          self.answered = request
         }
-        self.answered = request
-        NativeInput.focusFirst(in: cards)
       }
     }
   }

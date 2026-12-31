@@ -157,7 +157,8 @@
       case "archivedLeft":
         Shell.shared.showArchivedForProof?(false)
         return true
-      case "palette", "request", "question", "panel", "panelQuestion", "menu", "dialog":
+      case "palette", "paletteFolded", "request", "question", "panel", "panelQuestion", "menu",
+        "dialog":
         return await showRequest(name)
       default: return false
       }
@@ -207,7 +208,12 @@
           #"{"command":"make release && git push origin main","description":"Publish the release"}"#,
           in: "Background")
         return await until { requests.cards.count == 1 }
+      case "paletteFolded":
+        // Folded by the user once the request came, which had opened it (#922).
+        model.layout.setSidebarVisible(false)
+        return await until { !RequestsButton.titleForProof.isEmpty }
       case "request":
+        model.layout.setSidebarVisible(true)
         ask(
           "PermissionRequest", tool: "Bash",
           #"{"command":"swift test --filter VibeDesktopCompositionTests"}"#, in: "Front")

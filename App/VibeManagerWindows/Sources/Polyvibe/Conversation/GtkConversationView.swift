@@ -1647,6 +1647,14 @@
 
     // MARK: - Clicks and keys
 
+    /// Its messages are all in sight, and stay there: drawn whole from the first frame.
+    func showsWhole() {
+      polyvibe_text_settles(text.widgetPointer)
+      GtkSignals.onVoid(UnsafeMutableRawPointer(text.widgetPointer), POLYVIBE_TEXT_WIDENS) {
+        [weak self] in self?.widthChanged()
+      }
+    }
+
     private func connectSignals() {
       let widget = text.widgetPointer
       if let click = gtk_gesture_click_new() {

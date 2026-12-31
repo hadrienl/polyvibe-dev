@@ -272,6 +272,27 @@ try {
   $null = Expect 'the session on screen is the same, the panel hidden' {
     param($r) $r.selected -eq 'Front' -and -not $r.panel }
 
+  # Folded again while a request waits, the title bar says so (#922): its button shows the palette, the
+  # keyboard on its card.
+  $null = Expect 'no button of the requests while none waits' { param($r) $r.requestsButton -ceq '' }
+  Ask 'ask Background'
+  $null = Expect 'another request comes' {
+    param($r) (@($r.cards) -join ',') -eq 'Background' -and $r.requestsButton -ceq '' }
+  Send '%+(0)'
+  $null = Expect 'the sidebar folded, a button says that a request waits' {
+    param($r) -not $r.sidebarShown -and $r.requestsButton -ceq 'Pending requests: 1' -and
+      @($r.requestsButtonPoint).Count -eq 2 }
+  Start-Sleep -Seconds 1
+  Save-Screen 'requests-button'
+  Invoke-PanelClick 'requestsButtonPoint'
+  $null = Expect 'a click shows the palette, and the button goes' {
+    param($r) $r.sidebarShown -and $r.requestsButton -ceq '' }
+  Start-Sleep -Seconds 1
+  Send '{TAB}'
+  Send ' '
+  $null = Expect 'the card has the keyboard: Tab then Space answers it' {
+    param($r) @($r.cards).Count -eq 0 -and $r.selected -eq 'Front' }
+
   # The request of the session on screen: in its conversation, answered there (#886).
   Ask 'ask Front'
   $null = Expect 'the conversation shows its session''s request, and the sidebar that it waits' {

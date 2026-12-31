@@ -109,6 +109,7 @@
 
       func makeGtkWidget(context _: Context) -> Gtk.Box {
         let box = Gtk.Box(orientation: .vertical)
+        screen.native.showsWhole()
         box.add(screen.native.root)
         gtk_widget_set_can_target(box.widgetPointer, 0)
         gtk_widget_set_can_focus(box.widgetPointer, 0)
