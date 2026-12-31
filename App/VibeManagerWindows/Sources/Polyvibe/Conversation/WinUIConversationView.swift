@@ -46,7 +46,7 @@
 
     private let stack: WinUI.StackPanel
     private let elements: ConversationElements
-    private var blocks: [ConversationTextBlock] = []
+    private(set) var blocks: [ConversationTextBlock] = []
     private var isLoadingEarlier = false
     private var contrast: ModelWatch<Bool>?
 

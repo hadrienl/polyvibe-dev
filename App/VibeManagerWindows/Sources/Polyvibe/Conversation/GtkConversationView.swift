@@ -64,7 +64,7 @@
     private let adjustment: UnsafeMutablePointer<GtkAdjustment>
     private let endMark: UnsafeMutablePointer<GtkTextMark>
     /// The blocks shown, and their length in characters — Unicode scalars, as GTK counts them.
-    private var blocks: [ConversationTextBlock] = []
+    private(set) var blocks: [ConversationTextBlock] = []
     private var lengths: [Int] = []
     private var tags: [String: UnsafeMutablePointer<GtkTextTag>] = [:]
     private var paragraphTags: [ParagraphLayout: UnsafeMutablePointer<GtkTextTag>] = [:]
@@ -1487,18 +1487,21 @@
       }
     }
 
-    /// Asks about the passage selected, in the message it starts in, else about the message there.
+    /// Asks about the message there, or about the passage selected in it.
     private func asideAction(at offset: Int) -> ConversationTextAction? {
       func message(at offset: Int) -> ConversationTextBlock? {
         ConversationAnchor(offset: offset, lengths: lengths).map { blocks[$0.block] }
           .flatMap { $0.offersAside ? $0 : nil }
       }
-      if let selected = selectedRange, let message = message(at: selected.lowerBound) {
+      let asked = message(at: offset)
+      if let selected = selectedRange, let message = message(at: selected.lowerBound),
+        message.id == asked?.id || (selected.lowerBound...selected.upperBound).contains(offset)
+      {
         let words = self.words(in: copiedParts(of: selected) ?? [selected])
           .trimmingCharacters(in: .whitespacesAndNewlines)
         if !words.isEmpty { return .aside(message.id, excerpt: words) }
       }
-      return message(at: offset).map { .aside($0.id) }
+      return asked.map { .aside($0.id) }
     }
 
     private func menuChosen(_ index: Int) {

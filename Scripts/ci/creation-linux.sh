@@ -209,9 +209,9 @@ xdotool key Escape
 aside "Escape closes it, and its button stays filled" "not a['open'] and b[:3] == ['enabled', 'filled', 'bare']"
 sleep 0.5
 click asideButtonPoint
-aside "it is as it was left" "a['open'] and len(a['messages']) == 2 and a['hasKeyboard']"
+aside "it is as it was left" "a['open'] and len(a['messages']) == 2 and a['blocksDrawn'] == 2 and a['hasKeyboard']"
 ask "aside detach"
-aside "it goes to a window of its own" "a['open'] and a['detached'] and len(a['messages']) == 2"
+aside "it goes to a window of its own" "a['open'] and a['detached'] and a['blocksDrawn'] == 2"
 sleep 1
 import -window root "$output/linux-aside-window.png"
 ask "aside erase"
@@ -241,6 +241,12 @@ expect "the conversation shows its session's request, and the sidebar that it wa
   "r['conversationCard'].get('answers', 0) >= 2 and r['waiting'] == ['Front'] and not r['cards']"
 sleep 1
 shot conversation-request
+# Talked over in the aside (#921), it still waits for its answer.
+ask "aside request"
+aside "what the agent asks opens the aside" "a['open'] and a['hasKeyboard'] and r['waiting'] == ['Front']"
+xdotool key Escape
+aside "the aside is closed, the request still there" \
+  "not a['open'] and r['conversationCard'].get('answers', 0) >= 2"
 xdotool key alt+shift+p
 sleep 1
 xdotool key Tab space

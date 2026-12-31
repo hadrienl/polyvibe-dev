@@ -219,11 +219,13 @@ try {
   Expect 'the agent has the reply' { param($r) $r.echoes -ccontains 'Thank you' }
 
   # The aside (#921): its button pressed as a screen reader does, its question asked from its field,
-  # then read in a window of its own, which has a tree of its own.
-  $button = (Get-Window 'Polyvibe').FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+  # then read in a window of its own, which has a tree of its own. The control under a message has the
+  # same name: the title bar's is the highest.
+  $button = (Get-Window 'Polyvibe').FindAll([System.Windows.Automation.TreeScope]::Descendants,
     (New-Object System.Windows.Automation.AndCondition @(
       (New-Object System.Windows.Automation.PropertyCondition $automation::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Button)),
-      (New-Object System.Windows.Automation.PropertyCondition $automation::NameProperty, 'Aside'))))
+      (New-Object System.Windows.Automation.PropertyCondition $automation::NameProperty, 'Aside')))) |
+    Sort-Object { $_.Current.BoundingRectangle.Top } | Select-Object -First 1
   if (-not $button) { throw 'No button named Aside' }
   $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
   Expect 'the aside opens' { param($r) $r.aside.open -and $r.aside.hasKeyboard }

@@ -453,8 +453,8 @@ let package = Package(
       name: "VibeDesktopCompositionTests",
       dependencies: [
         "VibeDesktopComposition", "VibeAgents", "VibeApplication", "VibeAvatar", "VibeBrowser",
-        "VibeDomain", "VibePresentation", "VibeProcess", "VibeLocalizationTesting",
-        "VibeTerminal", "VibeTerminalReading", "VibeStandInAgentFixture",
+        "VibeConversationDocument", "VibeDomain", "VibePresentation", "VibeProcess",
+        "VibeLocalizationTesting", "VibeTerminal", "VibeTerminalReading", "VibeStandInAgentFixture",
         .product(name: "Crypto", package: "swift-crypto"),
       ]),
   ]

@@ -6,6 +6,7 @@
     import CGtk
     import Gtk
   #elseif os(Windows)
+    import UWP
     import WinUI
   #endif
 
@@ -62,10 +63,15 @@
       private var isEnabled: Bool { gtk_widget_get_sensitive(button.widgetPointer) != 0 }
     #else
       private let picture = AsidePicture()
+      /// Around the button: WinUI shows no tooltip on a disabled one, whose place this then gets.
+      private let slot: WinUI.Grid
 
       /// The title bar gives the button its size.
-      init(_ button: WinUI.Button, screen: AsideScreen) {
+      init(_ button: WinUI.Button, in slot: WinUI.Grid, screen: AsideScreen) {
         self.button = button
+        self.slot = slot
+        slot.background = WinUI.SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
+        slot.children.append(button)
         button.content = picture.element
         button.click.addHandler { [pane = screen.pane] _, _ in
           MainActor.assumeIsolated { pane.toggle() }
@@ -80,7 +86,7 @@
         WinUI.AutomationProperties.setItemStatus(button, state.spokenState)
         WinUI.AutomationProperties.setHelpText(
           button, state.tooltip == state.title ? "" : state.tooltip)
-        WinUI.ToolTipService.setToolTip(button, state.tooltip)
+        WinUI.ToolTipService.setToolTip(slot, state.tooltip)
         picture.show(isFilled: state.exists, isMarked: state.hasNewAnswer)
         (button as? WinUI.Button)?.isEnabled = state.isEnabled
         // It has a colour of its own, which WinUI does not fade.

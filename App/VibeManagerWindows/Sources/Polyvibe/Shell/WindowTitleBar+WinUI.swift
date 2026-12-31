@@ -177,7 +177,7 @@
       var webView: WebViewButton?
       let gauge = WinUI.Button()
       var quotas: QuotasButton?
-      let asideSlot = WinUI.Button()
+      let asideButton = WinUI.Button()
       var aside: AsideButton?
       let searchWords = WinUI.TextBlock()
       let searchKeys = WinUI.TextBlock()
@@ -218,10 +218,13 @@
         coordinator.webView = WebViewButton(coordinator.web, shell: shell)
         trailing.insert(coordinator.web, at: 1)
       }
-      Self.shape(coordinator.asideSlot)
-      coordinator.asideSlot.margin = WinUI.Thickness(left: 4, top: 0, right: 0, bottom: 0)
-      coordinator.aside = AsideButton(coordinator.asideSlot, screen: shell.aside)
-      trailing.insert(coordinator.asideSlot, at: 1)
+      Self.shape(coordinator.asideButton)
+      let asideSlot = WinUI.Grid()
+      asideSlot.verticalAlignment = .center
+      asideSlot.margin = WinUI.Thickness(left: 4, top: 0, right: 0, bottom: 0)
+      coordinator.aside = AsideButton(
+        coordinator.asideButton, in: asideSlot, screen: shell.aside)
+      trailing.insert(asideSlot, at: 1)
       if let quotas = QuotasButton.make(coordinator.gauge, model: model) {
         Self.shape(coordinator.gauge)
         coordinator.gauge.margin = WinUI.Thickness(left: 4, top: 0, right: 0, bottom: 0)
@@ -339,7 +342,7 @@
       name(
         coordinator.sidebar, DesktopMenus.sidebarTitle(isShown: latest.value.isSidebarShown))
       let buttons = [
-        coordinator.sidebar, coordinator.gauge, coordinator.asideSlot, coordinator.web,
+        coordinator.sidebar, coordinator.gauge, coordinator.asideButton, coordinator.web,
         coordinator.settings,
       ]
       for button in buttons { NativeLook.makeSubtle(button) }

@@ -208,14 +208,14 @@ public final class AsideEditing {
   /// bookmarked, run, read aloud or asked about.
   public let messages: ConversationModel
   private let pane: AsidePane
-  private let aside: AsideConversation
+  /// The model's, looked up each time: it makes another once the session was archived.
+  private var aside: AsideConversation { pane.model.asides.conversation(for: sessionID) }
   private var revision = 0
   private var isEnded = false
 
   init(pane: AsidePane, sessionID: SessionID) {
     self.pane = pane
     self.sessionID = sessionID
-    aside = pane.model.asides.conversation(for: sessionID)
     messages = ConversationModel(sessionID: sessionID, measureUnits: { _ in [] })
     messages.agentName =
       pane.model.conversations.existingModel(for: sessionID)?.agentName ?? ""

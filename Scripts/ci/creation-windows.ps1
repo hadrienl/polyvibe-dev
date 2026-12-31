@@ -276,10 +276,10 @@ try {
   Start-Sleep -Milliseconds 500
   Invoke-PanelClick 'asideButtonPoint'
   $null = Expect 'it is as it was left' {
-    param($r) $r.aside.open -and @($r.aside.messages).Count -eq 2 -and $r.aside.hasKeyboard }
+    param($r) $r.aside.open -and $r.aside.blocksDrawn -eq 2 -and $r.aside.hasKeyboard }
   Ask 'aside detach'
   $null = Expect 'it goes to a window of its own' {
-    param($r) $r.aside.open -and $r.aside.detached -and @($r.aside.messages).Count -eq 2 }
+    param($r) $r.aside.open -and $r.aside.detached -and $r.aside.blocksDrawn -eq 2 }
   Start-Sleep -Seconds 1
   Save-Screen 'aside-window'
   Ask 'aside erase'
@@ -319,6 +319,13 @@ try {
       @($r.cards).Count -eq 0 }
   Start-Sleep -Seconds 1
   Save-Screen 'conversation-request'
+  # Talked over in the aside (#921), it still waits for its answer.
+  Ask 'aside request'
+  $null = Expect 'what the agent asks opens the aside' {
+    param($r) $r.aside.open -and $r.aside.hasKeyboard -and (@($r.waiting) -join ',') -eq 'Front' }
+  Send '{ESC}'
+  $null = Expect 'the aside is closed, the request still there' {
+    param($r) -not $r.aside.open -and $r.conversationCard.answers -ge 2 }
   Send '%+p'
   Start-Sleep -Seconds 1
   Send '{TAB}'

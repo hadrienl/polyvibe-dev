@@ -44,6 +44,7 @@
       let view: NativeAsideView
       let window: NativeNotesWindow?
       let contents: InspectorWatch<AsideEditing.Contents>
+      let draft: InspectorWatch<String>
       let focus: InspectorWatch<Int>
       let themes: InspectorWatch<DesktopConversationThemes>
     }
@@ -78,6 +79,9 @@
       guard let opening else { return }
       let editing = pane.editing(for: opening)
       #if os(Windows)
+        // Empty: the reader writes what changes from what it wrote in the view before.
+        reader.view = nil
+        reader.show(nil)
         let native = makeConversation()
       #endif
       reader.view = native
@@ -95,17 +99,24 @@
         let made = kept ?? NativeNotesWindow(size: windowSize ?? pane.size, above: window)
         made.onClosed = { [pane] in pane.windowClosed(opening) }
         made.onActive = { [pane] in pane.windowIsActive($0) }
+        // Kept for another session, it is not said again to have the keyboard.
+        if made.isActive { pane.windowIsActive(true) }
         detached = made
       }
       let workspace = pane.model.conversations
-      let asked = editing.focusRequest
+      var asked = editing.focusRequest
       shown = Shown(
         opening: opening, editing: editing, view: view, window: detached,
         contents: InspectorWatch({ editing.contents }) { contents in
           view.show(contents)
           detached?.setTitle(contents.title)
         },
-        focus: InspectorWatch({ editing.focusRequest }) { if $0 != asked { view.focus() } },
+        // The session closed, or its aside erased, empties it.
+        draft: InspectorWatch({ editing.draft }) { _ in view.followDraft() },
+        focus: InspectorWatch({ editing.focusRequest }) {
+          if $0 > asked { view.focus() }
+          asked = $0
+        },
         themes: InspectorWatch({
           DesktopConversationThemes(workspace: workspace, session: editing.themeName)
         }) { view.applyThemes($0) })
@@ -132,6 +143,7 @@
       guard let shown else { return }
       self.shown = nil
       shown.contents.cancel()
+      shown.draft.cancel()
       shown.focus.cancel()
       shown.themes.cancel()
       shown.view.end()
@@ -168,6 +180,7 @@
         "title": contents.title, "quote": contents.quote?.excerpt ?? "",
         "answering": contents.isAnswering, "failure": contents.failure ?? "",
         "field": shown.view.fieldForProof, "hasKeyboard": shown.view.hasKeyboardForProof,
+        "blocksDrawn": shown.view.blocksForProof,
         "messages": reader.shown.map { block in
           block.paragraphs.map { $0.spans.map(\.text).joined() }.joined(separator: "\n")
         },

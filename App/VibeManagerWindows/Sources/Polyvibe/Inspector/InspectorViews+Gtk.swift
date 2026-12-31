@@ -801,6 +801,7 @@
   final class GtkNotesWindow {
     var onClosed: (@MainActor () -> Void)?
     var onActive: (@MainActor (Bool) -> Void)?
+    private(set) var isActive = false
     private var window: WidgetPointer?
     private var bar: WidgetPointer?
     private var tools: WidgetPointer?
@@ -836,6 +837,7 @@
         return true
       }
       Signal.onNotify(raw(window), "is-active") { [weak self] in
+        self?.isActive = gtk_window_is_active(native) != 0
         self?.onActive?(gtk_window_is_active(native) != 0)
       }
     }

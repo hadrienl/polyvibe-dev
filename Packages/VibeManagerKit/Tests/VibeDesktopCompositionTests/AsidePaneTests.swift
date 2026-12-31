@@ -123,6 +123,24 @@ struct AsidePaneTests {
     await composed.cleanUp()
   }
 
+  @Test("Archived and brought back, the session's aside is a new one in the window left open")
+  func released() async throws {
+    let composed = try await Self.compose()
+    let pane = AsidePane(model: composed.model)
+    let id = try #require(composed.open).id
+    pane.toggle()
+    let editing = pane.editing(for: try #require(pane.opening))
+    editing.draft = "Half a question"
+    composed.model.asides.release(id)
+    #expect(editing.draft.isEmpty)
+    editing.draft = "Is it kept?"
+    editing.send()
+    #expect(await Self.eventually { editing.messages.blocks.count == 2 })
+    #expect(composed.model.asides.existing(id)?.messages.count == 2)
+    #expect(pane.button.exists)
+    await composed.cleanUp()
+  }
+
   @Test("Detached, it is kept there; its window closed, it goes back under its button")
   func placement() async throws {
     let composed = try await Self.compose()

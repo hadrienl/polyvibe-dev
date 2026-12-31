@@ -197,7 +197,7 @@
       Signal.on(raw(sendButton), "clicked") { [weak self] in self?.act { $0.press() } }
       Signal.on(UnsafeMutableRawPointer(buffer), "changed") { [weak self] in
         guard let self, !self.applying else { return }
-        self.editing.draft = self.written
+        self.keep(self.written)
       }
       NativeInput.observeKeys(of: Gtk.Widget(text)) { [weak self] key in
         switch key.name {
@@ -352,8 +352,24 @@
       return String(cString: text)
     }
 
+    /// What was typed, unless the draft changed meanwhile without the field: that is what is kept.
+    private func keep(_ text: String) {
+      guard editing.draft == lastDraft else { return writeField() }
+      lastDraft = text
+      editing.draft = text
+    }
+
+    /// The draft as the field last had it.
+    private lazy var lastDraft = editing.draft
+
+    /// The draft changed: written in the field, unless it came from there.
+    func followDraft() {
+      if !applying, editing.draft != lastDraft { writeField() }
+    }
+
     private func writeField() {
       let wanted = editing.draft
+      lastDraft = wanted
       guard wanted != written else { return }
       applying = true
       gtk_text_buffer_set_text(buffer, wanted, gint(wanted.utf8.count))
@@ -370,6 +386,7 @@
     func end() { applying = true }
 
     var fieldForProof: String { written }
+    var blocksForProof: Int { conversation.blocks.count }
     var hasKeyboardForProof: Bool { gtk_widget_has_focus(text) != 0 }
   }
 #endif

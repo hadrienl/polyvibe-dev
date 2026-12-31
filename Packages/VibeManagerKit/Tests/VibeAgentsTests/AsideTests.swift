@@ -135,7 +135,7 @@ struct AsideCommandTests {
   }
 }
 
-// The CLI is stood for by `/bin/sh` scripts, which Windows cannot run (#487).
+// The CLI is stood for by scripts: `/bin/sh`'s, and batch files on Windows (#921).
 @Suite("Asides: the process that answers (#677)", .timeLimit(.minutes(2)))
 struct CommandLineAsideAnswererTests {
   private struct Provider: AgentProvider {

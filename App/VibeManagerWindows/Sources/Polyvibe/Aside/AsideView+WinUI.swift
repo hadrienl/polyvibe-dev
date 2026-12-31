@@ -257,6 +257,7 @@
       warning.foreground = brush(theme.warning)
       reason.foreground = brush(theme.warning)
       removeGlyph.foreground = brush(theme.text)
+      field.foreground = brush(theme.text)
       field.placeholderForeground = quiet
       if let family = theme.messageFontFamily { field.fontFamily = WinUI.FontFamily(family) }
       card.background = brush(theme.raised)
@@ -289,12 +290,26 @@
         .replacingOccurrences(of: "\r", with: "\n")
     }
 
+    /// What was typed, unless the draft changed meanwhile without the field: that is what is kept.
     private func commit() {
-      if !isEnded { editing.draft = written }
+      guard !isEnded else { return }
+      guard editing.draft == lastDraft else { return writeField() }
+      let text = written
+      lastDraft = text
+      editing.draft = text
+    }
+
+    /// The draft as the field last had it.
+    private lazy var lastDraft = editing.draft
+
+    /// The draft changed: written in the field, unless it came from there.
+    func followDraft() {
+      if !isEnded, editing.draft != lastDraft { writeField() }
     }
 
     private func writeField() {
       let wanted = editing.draft
+      lastDraft = wanted
       guard wanted != written else { return }
       field.text = wanted.replacingOccurrences(of: "\n", with: "\r")
       NativeInput.moveCaretToEnd(of: field)
@@ -321,6 +336,7 @@
     }
 
     var fieldForProof: String { written }
+    var blocksForProof: Int { conversation.blocks.count }
     var hasKeyboardForProof: Bool { field.focusState != .unfocused }
   }
 #endif
