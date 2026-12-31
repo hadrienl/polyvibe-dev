@@ -43,7 +43,28 @@
       let commands = (screen.reader.model?.blocks ?? []).filter {
         if case .entry(let entry) = $0, case .notice(.shell) = entry.content { true } else { false }
       }
-      return [
+      #if os(Linux)
+        let wrapped = native.wrappedCells
+      #else
+        let wrapped = -1
+      #endif
+      #if os(Windows)
+        // What the pointer is over for WinUI: a script clicks once it is where it was sent.
+        let isOverRun = (native.runButton as? WinUI.Button)?.isPointerOver ?? false
+        let isOverWayToEnd = (native.wayToEndButton as? WinUI.Button)?.isPointerOver ?? false
+      #else
+        let (isOverRun, isOverWayToEnd) = (false, false)
+      #endif
+      // Apart from the others: the compiler takes its time over a long literal.
+      let passages: [String: Any] = [
+        "pictures": native.drawnPictures,
+        "wrappedCells": wrapped,
+        "runHovered": isOverRun,
+        "wayToEndHovered": isOverWayToEnd,
+        "passagePoint": middle(native.passagePoint),
+        "marked": screen.reader.shown.last { $0.mark != nil }?.marked.sorted() ?? [],
+      ]
+      let state: [String: Any] = [
         // The days, the button that runs a command and the one back to the end (#913).
         "days": screen.reader.shown.filter { $0.headCount > 0 }.count,
         "runPoint": middle(run),
@@ -74,6 +95,7 @@
         "page": screen.reader.shown.count,
         "scrollBar": screen.native.hasScrollBar,
       ]
+      return state.merging(passages) { first, _ in first }
     }
 
     static func perform(_ command: String, on screen: ConversationScreen, model: AppModel) {

@@ -46,6 +46,17 @@ struct ConversationOverviewDriverTests {
     func scrollToEnd() { go(to: end) }
     func selectedBlockID() -> String? { selected }
     func light(_ blockID: String?) { lit = blockID }
+    var selection: (blockID: String, passage: Int)?
+    /// Passages of 20 points, one under the other.
+    func place(ofPassage passage: Int, in blockID: String) -> (top: Double, height: Double)? {
+      let block = blocks.first { $0.id == blockID }
+      return block?.paragraphs.contains { $0.passage == passage } == true
+        ? (Double(passage) * 20, 20) : nil
+    }
+    func scroll(to blockID: String, passage: Int) {
+      scroll(to: blockID, offset: place(ofPassage: passage, in: blockID)?.top ?? 0)
+    }
+    func selectedPassage() -> (blockID: String, passage: Int)? { selection }
     var distanceToEnd: Double { max(end - top, 0) }
     func showWayToEnd(_ unseen: Int?) { self.unseen = unseen }
 
@@ -90,7 +101,8 @@ struct ConversationOverviewDriverTests {
     /// - Parameter compresses: the older messages drawn closer, as they are unless the setting says
     ///   otherwise; without, a place in the drawing is the same part of the conversation.
     init(messages count: Int = 1_000, width: Double = 1_100, compresses: Bool = false) {
-      model = ConversationModel(sessionID: SessionID(), measureUnits: { _ in [] })
+      model = ConversationModel(
+        sessionID: SessionID(), measureUnits: { ConversationPassages.units(in: $0) })
       model.appearance.compressesOlderOverview = compresses
       driver = ConversationOverviewDriver(reader: reader)
       reader.view = page
@@ -389,5 +401,43 @@ struct ConversationOverviewDriverTests {
     bench.page.scrollToEnd()
     await bench.settle { bench.page.unseen == nil }
     #expect(bench.page.unseen == nil)
+  }
+
+  @Test("Toggle Bookmark marks the passage selected, and Next Moment goes back to it (#913)")
+  func passageBookmark() async {
+    let bench = Bench(messages: 0)
+    var snapshot = ConversationSnapshot(
+      entries: (0..<40).map {
+        ConversationEntry(id: "m\($0)", content: .agentText("One\n\nTwo\n\nThree \($0)"))
+      }, availability: .available)
+    snapshot.revision = 2
+    snapshot.unchangedPrefix = 0
+    bench.model.apply(snapshot)
+    await bench.settle { bench.page.blocks.count == 40 }
+
+    bench.page.selection = ("m30", 2)
+    #expect(bench.model.toggleBookmarkInView())
+    #expect(bench.model.bookmarks == ["m30#u2"])
+    bench.page.selection = nil
+    bench.driver.press(.home)
+    #expect(bench.model.revealNextMoment())
+    await bench.settle { bench.page.first == "m30" }
+    #expect(bench.page.top == 3_040)
+  }
+
+  @Test("Without a selection, the first passage that starts in what is read is marked (#913)")
+  func visiblePassageBookmark() async {
+    let bench = Bench(messages: 0)
+    var snapshot = ConversationSnapshot(
+      entries: (0..<40).map {
+        ConversationEntry(id: "m\($0)", content: .agentText("One\n\nTwo\n\nThree \($0)"))
+      }, availability: .available)
+    snapshot.revision = 2
+    snapshot.unchangedPrefix = 0
+    bench.model.apply(snapshot)
+    await bench.settle { bench.page.blocks.count == 40 }
+    bench.page.scroll(to: "m10", offset: 15)
+    #expect(bench.model.toggleBookmarkInView())
+    #expect(bench.model.bookmarks == ["m10#u1"])
   }
 }

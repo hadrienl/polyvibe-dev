@@ -314,6 +314,14 @@ struct ConversationReaderTests {
     await settle { view.changes.count == 2 }
     #expect(view.changes.last?.range == 1..<2)
     #expect(view.blocks.map(\.mark) == [.offered, .set, .offered, .offered])
+    #expect(view.blocks[1].marked == [0])
+
+    // Taken away, it leaves nothing for a click to find.
+    reader.perform(.toggleBookmark("m1"))
+    await settle { view.blocks[1].mark == .offered }
+    #expect(view.blocks[1].marked.isEmpty)
+    reader.perform(.toggleBookmark("m1"))
+    await settle { view.blocks[1].mark == .set }
 
     let shown = view.blocks
     model.appearance.showsOverview = false

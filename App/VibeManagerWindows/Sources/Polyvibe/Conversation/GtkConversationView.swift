@@ -35,10 +35,17 @@
     private var reserved = 0
     /// The block a moment brought up, and the one under the pointer.
     private var litBlock: String?
-    private var pointedBlock: String?
+    private var pointed: Passage?
+
+    /// A passage of a message, which a bookmark is set on (#913).
+    private struct Passage: Equatable {
+      var block: String
+      var index: Int
+    }
     /// Where the page is sent: a point of a block, or its end.
     private enum Destination: Equatable {
       case block(String, offset: Double)
+      case passage(String, Int)
       case end
     }
     /// Where the page was just sent, and until when it is brought there again: GTK lays the lines
@@ -46,6 +53,8 @@
     /// short of the one wanted.
     private var sent: (to: Destination, until: ContinuousClock.Instant)?
     private static let settlingTime = Duration.milliseconds(500)
+    /// Until when a page scrolled to its end may still be on its way there, without being held.
+    private var nearsEnd: ContinuousClock.Instant?
     private var tellsRows = false
 
     private let text: Gtk.TextView
@@ -63,6 +72,15 @@
     /// The buttons that copy a block of code: where each block starts, how far its right edge is from
     /// the view's, and what it says.
     private var copies: [CodeButton] = []
+    /// The images of the messages (#913); none in the settings' preview.
+    var pictures: ConversationPictures? {
+      didSet { pictures?.changed = { [weak self] in self?.pictureChanged($0) } }
+    }
+    /// Those drawn, by their key, and where: the line each is over.
+    private var textures: [String: UnsafeMutableRawPointer] = [:]
+    private var picturesShown: [(place: PolyvibeTextPicture, attachment: MessageAttachment)] = []
+    /// The words of the cells drawn apart, in the order they were given to C.
+    private var cells: [[ConversationSpan]] = []
 
     /// A button beside a block of code: the one at its edge copies it, the one before it runs it.
     private struct CodeButton {
@@ -144,6 +162,8 @@
         // Drawn beside the text: written again, it would lose the reader's place.
         blocks.replaceSubrange(change.range, with: change.blocks)
         showBands()
+        // Where a new bookmark is.
+        tellRows()
         return
       }
       // Not the end of a page that stops before the conversation's: nobody follows that one.
@@ -173,8 +193,13 @@
       if change.kind == .replaced || (wasAtEnd && opens) {
         send(to: .end)
       } else if wasAtEnd, change.kind != .start {
-        // Not held there: the reader may go up between two changes of an answer.
-        showEndMark()
+        if change.blocks.contains(where: { !$0.pictures.isEmpty }) {
+          // Held there: an image read before the page has scrolled lays its message out again.
+          send(to: .end)
+        } else {
+          // Not held there: the reader may go up between two changes of an answer.
+          showEndMark()
+        }
       } else if let anchor {
         scroll(to: anchor.moved(by: change, lengths: lengths))
       }
@@ -245,6 +270,7 @@
       blocks.replaceSubrange(range, with: replacement)
       layouts.replaceSubrange(range, with: laidOut)
       dropUnusedTags()
+      forgetPictures()
     }
 
     /// Each width of a bubble has a tag of its own: a message that grows leaves one at each step.
@@ -285,7 +311,9 @@
           let length = Self.writable(span.text).unicodeScalars.count
           guard length > 0 else { continue }
           let sign = Self.sign(index, of: paragraph)
-          if sign < length { apply(tag(for: span.style), from: position, to: position + length) }
+          if sign < length, !place.isVeiled {
+            apply(tag(for: span.style), from: position, to: position + length)
+          }
           if sign > 0 { apply(hiddenTag, from: position, to: position + sign) }
           position += length
         }
@@ -341,14 +369,16 @@
     private var misstyled: Int {
       var count = 0
       var start = 0
-      for (block, length) in zip(blocks, lengths) {
+      for (blockIndex, (block, length)) in zip(blocks, lengths).enumerated() {
         var position = start
         start += length
-        for paragraph in block.paragraphs {
+        for (place, paragraph) in zip(layouts[blockIndex].paragraphs, block.paragraphs) {
           for (index, span) in paragraph.spans.enumerated() {
             let written = Self.writable(span.text).unicodeScalars.count
             defer { position += written }
-            guard written > 0, Self.sign(index, of: paragraph) == 0 else { continue }
+            guard written > 0, !place.isVeiled, Self.sign(index, of: paragraph) == 0 else {
+              continue
+            }
             let own = tag(for: span.style)
             var iter = GtkTextIter()
             for offset in Set([position, position + written - 1]) {
@@ -401,7 +431,8 @@
       paragraphTagsMade += 1
       let name = "paragraph-\(paragraphTagsMade)"
       let tag = polyvibe_paragraph_tag_new(
-        UnsafeMutableRawPointer(table), name, Int32(layout.above), Int32(layout.below)
+        UnsafeMutableRawPointer(table), name, Int32(layout.above),
+        Int32(layout.below + layout.cells)
       ).assumingMemoryBound(to: GtkTextTag.self)
       if !layout.tabs.isEmpty {
         polyvibe_paragraph_tag_tabs(
@@ -410,6 +441,7 @@
       if layout.isCentered { polyvibe_paragraph_tag_center(UnsafeMutableRawPointer(tag)) }
       if layout.isTrailing { polyvibe_paragraph_tag_trail(UnsafeMutableRawPointer(tag)) }
       if layout.isFlat { polyvibe_paragraph_tag_flatten(UnsafeMutableRawPointer(tag)) }
+      if layout.isVeiled { polyvibe_paragraph_tag_veil(UnsafeMutableRawPointer(tag)) }
       paragraphTags[layout] = tag
       setMargins(of: tag, layout)
       return tag
@@ -433,6 +465,19 @@
       var isTrailing = false
       /// The empty line that ends a block: the space under it is its own, whatever the font.
       var isFlat = false
+      /// A row whose cells are drawn apart, their words wrapped.
+      var isVeiled = false
+      /// The height of those cells, under the line of the row and inside its frame.
+      var cells = 0
+    }
+
+    /// A cell of a table too wide for the column: from the left of its row, and from its top.
+    private struct CellLayout {
+      var paragraph: Int
+      var x: Int
+      var width: Int
+      var spans: [ConversationSpan]
+      var markup: String
     }
 
     /// An icon beside a title, from an edge of the column.
@@ -462,6 +507,9 @@
       var paragraphs: [ParagraphLayout]
       var bands: [BandLayout]
       var icons: [IconLayout] = []
+      var cells: [CellLayout] = []
+      /// Whether it holds a table, whose rows are laid out for the width of the column.
+      var hasTable = false
     }
 
     private func layout(of block: ConversationTextBlock) -> BlockLayout {
@@ -483,6 +531,11 @@
         places[index].above = 6
         places[index].below = 12
       }
+      // Over its name.
+      for (index, paragraph) in block.paragraphs.enumerated() {
+        guard let room = pictureRoom(of: paragraph) else { continue }
+        places[index].above += Int(room.height.rounded(.up)) + Self.pictureGap
+      }
       let isStatus = block.id == "status"
       if isStatus {
         places[0].isCentered = true
@@ -496,6 +549,8 @@
           Int(theme.layout.blockSpacing * (isCard ? 0.45 : 0.6))
       }
       var tables: [Int: Int] = [:]
+      var cells: [CellLayout] = []
+      let column = width - side - rightSide
       for (index, paragraph) in block.paragraphs.enumerated() {
         guard case .row(_, isHeader: true) = paragraph.kind else { continue }
         let end =
@@ -506,7 +561,16 @@
           guard case .row(let cells, _) = block.paragraphs[row].kind else { return [] }
           return cells.map { cell in cell.reduce(0) { $0 + measure($1) } }
         }
-        let widths = (0..<(rows[0].count)).map { column in rows.map { $0[column] }.max() ?? 0 }
+        let natural = (0..<(rows[0].count)).map { column in rows.map { $0[column] }.max() ?? 0 }
+        // A bubble leaves some of the column on its left.
+        let around =
+          places[index].left + 2 * Self.inset + 4
+          + (paragraph.style.background == .bubble ? 80 + 2 * Self.inset + 8 : 0)
+        let widths =
+          column > 0
+          ? ConversationTableColumns.widths(
+            natural: natural, available: column - around, spacing: Self.cellSpacing) : natural
+        let wraps = widths != natural
         var stop = 0
         let tabs = widths.dropLast().map { width -> Int32 in
           stop += width + Self.cellSpacing
@@ -514,10 +578,25 @@
         }
         tables[index] = stop + (widths.last ?? 0) + 2 * Self.inset + 4
         for row in index..<end {
-          places[row].tabs = tabs
+          places[row].tabs = wraps ? [] : tabs
           // Its frame gives the first and the last their own.
           if row > index { places[row].above = 6 }
           if row < end - 1 { places[row].below = 8 }
+          guard wraps, case .row(let words, _) = block.paragraphs[row].kind else { continue }
+          places[row].isVeiled = true
+          var x = 0
+          var height = 0
+          for (spans, width) in zip(words, widths) {
+            let markup = spans.map(self.markup).joined()
+            cells.append(
+              CellLayout(paragraph: row, x: x, width: width, spans: spans, markup: markup))
+            height = max(
+              height,
+              Int(
+                polyvibe_text_cell_height(UnsafeMutableRawPointer(view), markup, Int32(width))))
+            x += width + Self.cellSpacing
+          }
+          places[row].cells = height
         }
       }
       var bands: [BandLayout] = []
@@ -618,7 +697,108 @@
         }
       }
       let icons = self.icons(of: block, in: &places)
-      return BlockLayout(paragraphs: places, bands: bands, icons: icons)
+      return BlockLayout(
+        paragraphs: places, bands: bands, icons: icons, cells: cells, hasTable: !tables.isEmpty)
+    }
+
+    private static let pictureGap = 6
+
+    /// The size of the image an attachment's line shows, or will: `nil` for its name alone.
+    private func pictureRoom(of paragraph: ConversationParagraph) -> (
+      width: Double, height: Double
+    )? {
+      guard let attachment = paragraph.attachment, let pictures,
+        case let state = pictures.state(of: attachment), state != .missing
+      else { return nil }
+      return ConversationPictures.shownSize(of: state)
+    }
+
+    /// An image was read, or is not there: the messages that show it are laid out again.
+    private func pictureChanged(_ key: String) {
+      let changed = blocks.indices.filter { index in
+        blocks[index].pictures.contains { ConversationPictures.key(of: $0) == key }
+      }
+      guard !changed.isEmpty else { return }
+      let isNearing = destination == nil && nearsEnd.map { ContinuousClock.now < $0 } == true
+      let wasAtEnd = staysAtEnd || isNearing
+      let anchor = wasAtEnd || destination != nil ? nil : topAnchor()
+      let caret = caretAnchors()
+      for index in changed { replace(index..<index + 1, with: [blocks[index]]) }
+      select(caret.insert, caret.bound)
+      showBands()
+      if wasAtEnd {
+        send(to: .end)
+      } else if let anchor {
+        scroll(to: anchor)
+      }
+      tellRows()
+    }
+
+    private func texture(of attachment: MessageAttachment) -> UnsafeMutableRawPointer? {
+      let key = ConversationPictures.key(of: attachment)
+      if let texture = textures[key] { return texture }
+      guard case .shown(let picture)? = pictures?.state(of: attachment) else { return nil }
+      let texture = picture.png.withUnsafeBytes {
+        polyvibe_texture_new($0.baseAddress, UInt($0.count))
+      }
+      textures[key] = texture
+      return texture
+    }
+
+    /// The images of messages no longer on the page are let go.
+    private func forgetPictures() {
+      let shown = blocks.flatMap(\.pictures)
+      pictures?.keep(shown)
+      let keys = Set(shown.map(ConversationPictures.key(of:)))
+      for (key, texture) in textures where !keys.contains(key) {
+        polyvibe_texture_free(texture)
+        textures[key] = nil
+      }
+    }
+
+    /// The image under a point of the widget.
+    private func picture(atX x: Double, y: Double) -> MessageAttachment? {
+      guard !picturesShown.isEmpty else { return nil }
+      var (column, line): (Int32, Int32) = (0, 0)
+      gtk_text_view_window_to_buffer_coords(
+        view, GTK_TEXT_WINDOW_WIDGET, Int32(x), Int32(y), &column, &line)
+      return picturesShown.first { shown in
+        guard Double(column) >= shown.place.x, Double(column) <= shown.place.x + shown.place.width
+        else { return false }
+        var iter = GtkTextIter()
+        var (top, height): (Int32, Int32) = (0, 0)
+        gtk_text_buffer_get_iter_at_offset(buffer, &iter, shown.place.at)
+        gtk_text_view_get_line_yrange(view, &iter, &top, &height)
+        let inside = Double(line - top) - shown.place.y
+        return inside >= 0 && inside <= shown.place.height
+      }?.attachment
+    }
+
+    /// For the interface's proof: the images drawn, and the tables whose words wrap.
+    var drawnPictures: Int { picturesShown.count(where: { $0.place.texture != nil }) }
+    var wrappedCells: Int { cells.count }
+
+    /// A span as Pango reads it, for the cells drawn apart from the text.
+    private func markup(_ span: ConversationSpan) -> String {
+      func escaped(_ text: String) -> String {
+        Self.writable(text).replacingOccurrences(of: "&", with: "&amp;")
+          .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+          .replacingOccurrences(of: "\"", with: "&quot;")
+          .replacingOccurrences(of: "'", with: "&#39;")
+      }
+      let style = span.style
+      var attributes = "foreground=\"\(theme.color(style.color).hex)\""
+      let family =
+        style.isMonospaced ? (theme.codeFontFamily ?? monospace) : theme.messageFontFamily
+      if let family { attributes += " font_family=\"\(escaped(family))\"" }
+      if style.isBold { attributes += " weight=\"bold\"" }
+      if style.isItalic { attributes += " style=\"italic\"" }
+      if style.isStrikethrough { attributes += " strikethrough=\"true\"" }
+      if style.isUnderlined { attributes += " underline=\"single\"" }
+      if style.isCode, !DesktopDisplay.shared.increasedContrast {
+        attributes += " background=\"\(theme.codeBackground.hex)\""
+      }
+      return "<span \(attributes)>\(escaped(span.text))</span>"
     }
 
     /// What a title shows beside its words: whether it is open, what the tool is, how it ended.
@@ -699,6 +879,7 @@
 
     private func layOutColumn(staysAtEnd wasAtEnd: Bool) {
       let anchor = wasAtEnd || destination != nil || blocks.isEmpty ? nil : topAnchor()
+      layOutTables()
       for (layout, tag) in paragraphTags { setMargins(of: tag, layout) }
       showBands()
       if wasAtEnd {
@@ -707,6 +888,20 @@
         scroll(to: anchor)
       }
       tellRows()
+    }
+
+    /// The rows of a table wrap for the width of the column: those it changes are written again.
+    private func layOutTables() {
+      let changed = layouts.indices.filter { index in
+        guard layouts[index].hasTable else { return false }
+        let layout = self.layout(of: blocks[index])
+        return layout.paragraphs != layouts[index].paragraphs
+          || layout.cells.map(\.width) != layouts[index].cells.map(\.width)
+      }
+      guard !changed.isEmpty else { return }
+      let caret = caretAnchors()
+      for index in changed { replace(index..<index + 1, with: [blocks[index]]) }
+      select(caret.insert, caret.bound)
     }
 
     /// The message typed under the page takes some of its height: read to its end, it stays there.
@@ -731,6 +926,9 @@
       var shown: [PolyvibeTextBand] = []
       var icons: [PolyvibeTextIcon] = []
       copies = []
+      cells = []
+      picturesShown = []
+      var cellsShown: [PolyvibeTextCell] = []
       /// The names given to C, until it has read them.
       var names: [UnsafeMutablePointer<CChar>?] = []
       defer { names.forEach { free($0) } }
@@ -748,15 +946,13 @@
           light.fill = packed(theme.accent.faded(0.16))
           shown.append(light)
         }
-        if let mark = block.mark, mark == .set || block.id == pointedBlock {
+        for place in block.mark == .set ? block.bookmarks : [] {
           var icon = PolyvibeTextIcon()
-          let first = block.paragraphs[min(block.headCount, block.paragraphs.count - 1)]
-          let sign = first.spans.isEmpty ? 0 : Self.sign(0, of: first)
-          icon.at = Int32(blockStart + headLength(of: block) + sign)
+          icon.at = Int32(markOffset(ofParagraph: place.paragraph, in: block, from: blockStart))
           icon.x = Double(side - Self.markWidth)
           names.append(strdup(NativeLook.name(of: .bookmark)))
           icon.name = names[names.count - 1].map { UnsafePointer($0) }
-          icon.color = packed(mark == .set ? theme.accent : theme.secondaryText.faded(0.45))
+          icon.color = packed(theme.accent)
           icons.append(icon)
         }
         if block.headCount > 0, let words = block.paragraphs[0].spans.first {
@@ -776,6 +972,22 @@
             shown.append(line)
           }
         }
+        for (index, paragraph) in block.paragraphs.enumerated() {
+          guard let attachment = paragraph.attachment, let room = pictureRoom(of: paragraph) else {
+            continue
+          }
+          var place = PolyvibeTextPicture()
+          place.at = Int32(offset(ofParagraph: index, in: block, from: blockStart))
+          place.x =
+            paragraph.style.isTrailing
+            ? Double(width - rightSide) - room.width
+            : Double(side + layout.paragraphs[index].left)
+          place.y =
+            Double(layout.paragraphs[index].above - Self.pictureGap) - room.height.rounded(.up)
+          (place.width, place.height) = (room.width, room.height)
+          place.texture = texture(of: attachment)
+          picturesShown.append((place, attachment))
+        }
         guard !layout.bands.isEmpty || !layout.icons.isEmpty else { continue }
         var starts = [blockStart]
         for paragraph in blocks[index].paragraphs {
@@ -783,6 +995,19 @@
             $0 + Self.writable($1.text).unicodeScalars.count
           }
           starts.append(starts[starts.count - 1] + length + 1)
+        }
+        for cell in layout.cells {
+          let place = layout.paragraphs[cell.paragraph]
+          var drawn = PolyvibeTextCell()
+          drawn.start = Int32(starts[cell.paragraph])
+          drawn.end = Int32(starts[cell.paragraph + 1])
+          drawn.x = Double(side + place.left + (place.hugged.map(bubbleLeft) ?? 0) + cell.x)
+          drawn.y = Double(place.above)
+          drawn.width = Int32(cell.width)
+          names.append(strdup(cell.markup))
+          drawn.markup = names[names.count - 1].map { UnsafePointer($0) }
+          cellsShown.append(drawn)
+          cells.append(cell.spans)
         }
         for place in layout.icons {
           let paragraph = blocks[index].paragraphs[place.paragraph]
@@ -871,9 +1096,19 @@
       shown.withUnsafeBufferPointer {
         polyvibe_text_bands(UnsafeMutableRawPointer(view), $0.baseAddress, UInt(shown.count))
       }
+      picturesShown.map { $0.place }.withUnsafeBufferPointer {
+        polyvibe_text_pictures(
+          UnsafeMutableRawPointer(view), $0.baseAddress, UInt($0.count), packed(theme.surface))
+      }
+      cellsShown.withUnsafeBufferPointer {
+        polyvibe_text_cells(
+          UnsafeMutableRawPointer(view), $0.baseAddress, UInt($0.count), packed(theme.text),
+          packed(theme.accent.faded(0.3)))
+      }
       icons.withUnsafeBufferPointer {
         polyvibe_text_icons(UnsafeMutableRawPointer(view), $0.baseAddress, UInt(icons.count))
       }
+      showOffer()
     }
 
     /// How long the day over a message is, in characters.
@@ -931,6 +1166,30 @@
     /// The buttons a script presses: for the interface's proof.
     var wayToEndButton: Gtk.Widget? { unseen == nil ? nil : wayToEnd }
     /// Where the button that runs a command is, as parts of the text's width and height.
+    /// Beside the last passage a bookmark can be set on, in the window.
+    var passagePoint: (x: Double, y: Double)? {
+      guard let index = blocks.lastIndex(where: { $0.mark != nil }),
+        let passage = blocks[index].paragraphs.compactMap(\.passage).max()
+      else { return nil }
+      let start = markOffset(
+        ofParagraph: blocks[index].paragraph(ofPassage: passage), in: blocks[index],
+        from: lengths[..<index].reduce(0, +))
+      var iter = GtkTextIter()
+      var line = GdkRectangle()
+      var (x, y): (Int32, Int32) = (0, 0)
+      gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(start))
+      gtk_text_view_get_iter_location(view, &iter, &line)
+      gtk_text_view_buffer_to_window_coords(
+        view, GTK_TEXT_WINDOW_WIDGET, Int32(side - Self.markWidth + 7), line.y + line.height / 2,
+        &x, &y)
+      let (width, height) = (
+        Double(gtk_widget_get_width(text.widgetPointer)),
+        Double(gtk_widget_get_height(text.widgetPointer))
+      )
+      guard width > 0, height > 0 else { return nil }
+      return NativeDrawerTab.point(of: text, x: Double(x) / width, y: Double(y) / height)
+    }
+
     var runPlace: (x: Double, y: Double)? {
       guard let run = copies.last(where: { $0.command != nil }) else { return nil }
       var iter = GtkTextIter()
@@ -1043,23 +1302,38 @@
       tellRows()
     }
 
-    private func showEndMark() { gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1) }
+    private func showEndMark() {
+      nearsEnd = ContinuousClock.now + .milliseconds(300)
+      gtk_text_view_scroll_to_mark(view, endMark, 0, 1, 0, 1)
+    }
+
+    /// The reader scrolls: the page is no longer sent anywhere.
+    private func letGo() {
+      sent = nil
+      nearsEnd = nil
+    }
 
     private func reachDestination() {
       switch destination {
       case nil: sent = nil
       case .end: showEndMark()
-      case .block(let id, let offset):
-        guard let index = blocks.firstIndex(where: { $0.id == id }) else {
-          sent = nil
-          return
-        }
-        let start = lengths[..<index].reduce(0, +)
-        let place = place(ofBlockAt: start, length: lengths[index])
-        let wanted = place.top + min(offset, max(place.height - 1, 0)) + topMargin
-        let end = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
-        gtk_adjustment_set_value(adjustment, min(wanted, max(end, 0)))
+      case .passage(let id, let passage):
+        let place = place(ofPassage: passage, in: id)
+        go(to: id, offset: place.map { max($0.top - 8, 0) } ?? 0)
+      case .block(let id, let offset): go(to: id, offset: offset)
       }
+    }
+
+    private func go(to id: String, offset: Double) {
+      guard let index = blocks.firstIndex(where: { $0.id == id }) else {
+        sent = nil
+        return
+      }
+      let start = lengths[..<index].reduce(0, +)
+      let place = place(ofBlockAt: start, length: lengths[index])
+      let wanted = place.top + min(offset, max(place.height - 1, 0)) + topMargin
+      let end = gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)
+      gtk_adjustment_set_value(adjustment, min(wanted, max(end, 0)))
     }
 
     private var topMargin: Double { Double(gtk_text_view_get_top_margin(view)) }
@@ -1075,29 +1349,155 @@
         .map { blocks[$0.block] }
     }
 
-    /// The block whose bookmark is under a point of the widget, beside its first line.
-    private func markedBlock(atX x: Double, y: Double) -> ConversationTextBlock? {
+    /// The start of a paragraph of the block written from `start`, past the sign of a title, which
+    /// is hidden.
+    private func markOffset(
+      ofParagraph index: Int, in block: ConversationTextBlock, from start: Int
+    ) -> Int {
+      let paragraph = block.paragraphs[index]
+      return offset(ofParagraph: index, in: block, from: start)
+        + (paragraph.spans.isEmpty ? 0 : Self.sign(0, of: paragraph))
+    }
+
+    private func offset(
+      ofParagraph index: Int, in block: ConversationTextBlock, from start: Int
+    ) -> Int {
+      block.paragraphs.prefix(index).reduce(start) { offset, paragraph in
+        paragraph.spans.reduce(offset + 1) {
+          $0 + Self.writable($1.text).unicodeScalars.count
+        }
+      }
+    }
+
+    /// The passage at a character of the text, in a message a bookmark can be set on.
+    private func passage(atOffset offset: Int) -> Passage? {
+      guard let anchor = ConversationAnchor(offset: offset, lengths: lengths) else { return nil }
+      let block = blocks[anchor.block]
+      guard block.mark != nil else { return nil }
+      var end = 0
+      let paragraph =
+        block.paragraphs.firstIndex { paragraph in
+          end += paragraph.spans.reduce(1) { $0 + Self.writable($1.text).unicodeScalars.count }
+          return anchor.offset < end
+        } ?? block.paragraphs.count - 1
+      return Passage(block: block.id, index: block.passage(atParagraph: paragraph))
+    }
+
+    /// The passage under a point of the widget, or level with it.
+    private func passage(atY y: Double) -> Passage? {
+      var (bufferX, bufferY, top): (Int32, Int32, Int32) = (0, 0, 0)
+      gtk_text_view_window_to_buffer_coords(
+        view, GTK_TEXT_WINDOW_WIDGET, 0, Int32(y), &bufferX, &bufferY)
+      var iter = GtkTextIter()
+      gtk_text_view_get_line_at_y(view, &iter, bufferY, &top)
+      return passage(atOffset: Int(gtk_text_iter_get_offset(&iter)))
+    }
+
+    /// Sets a bookmark on the passage, or takes the one beside it away.
+    private func toggleBookmark(_ passage: Passage) {
+      let marked = blocks.first { $0.id == passage.block }?.bookmark(beside: passage.index)
+      perform(.toggleBookmark(passage.block, passage: marked ?? passage.index))
+    }
+
+    /// The bookmark offered beside the passage under the pointer: drawn apart, so that a pointer
+    /// going down lines of code has nothing else made again.
+    private func showOffer() {
+      guard let pointed, let index = blocks.firstIndex(where: { $0.id == pointed.block }),
+        blocks[index].bookmark(beside: pointed.index) == nil
+      else { return polyvibe_text_pointed_icon(UnsafeMutableRawPointer(view), nil) }
+      let start = lengths[..<index].reduce(0, +)
+      var icon = PolyvibeTextIcon()
+      icon.at = Int32(
+        markOffset(
+          ofParagraph: blocks[index].paragraph(ofPassage: pointed.index), in: blocks[index],
+          from: start))
+      icon.x = Double(side - Self.markWidth)
+      icon.color = theme.secondaryText.faded(0.45).packed
+      NativeLook.name(of: .bookmark).withCString { name in
+        icon.name = name
+        polyvibe_text_pointed_icon(UnsafeMutableRawPointer(view), &icon)
+      }
+    }
+
+    /// The passage whose bookmark is under a point of the widget, beside its first line.
+    private func markedPassage(atX x: Double, y: Double) -> Passage? {
       guard x >= Double(side - Self.markWidth - 2), x < Double(side - 2),
-        let block = block(atY: y), block.mark != nil,
-        let index = blocks.firstIndex(where: { $0.id == block.id })
+        let passage = passage(atY: y),
+        let index = blocks.firstIndex(where: { $0.id == passage.block })
       else { return nil }
+      let block = blocks[index]
       var (bufferX, bufferY): (Int32, Int32) = (0, 0)
       gtk_text_view_window_to_buffer_coords(
         view, GTK_TEXT_WINDOW_WIDGET, Int32(x), Int32(y), &bufferX, &bufferY)
       var iter = GtkTextIter()
-      // Beside its first line, under the day it opens.
-      let start = lengths[..<index].reduce(0, +) + headLength(of: block)
+      let start = markOffset(
+        ofParagraph: block.paragraph(ofPassage: passage.index), in: block,
+        from: lengths[..<index].reduce(0, +))
       gtk_text_buffer_get_iter_at_offset(buffer, &iter, Int32(start))
       var line = GdkRectangle()
       gtk_text_view_get_iter_location(view, &iter, &line)
-      return bufferY >= line.y - 5 && bufferY <= line.y + line.height + 5 ? block : nil
+      return bufferY >= line.y - 5 && bufferY <= line.y + line.height + 5 ? passage : nil
     }
 
-    private func pointed(at block: ConversationTextBlock?) {
-      let id = block?.mark == nil ? nil : block?.id
-      guard id != pointedBlock else { return }
-      pointedBlock = id
-      showBands()
+    private func pointed(at passage: Passage?) {
+      guard passage != pointed else { return }
+      pointed = passage
+      showOffer()
+    }
+
+    // MARK: - The menu
+
+    /// What a click on each entry of the menu does, as it was offered.
+    private var menuActions: [ConversationTextAction] = []
+
+    /// The entries of the menu for the passage it opens on: its command, its bookmark.
+    ///
+    /// - Parameter offset: the character under the pointer, or at the caret.
+    private func offerMenu(at offset: Int) {
+      var entries: [(title: String, action: ConversationTextAction)] = []
+      if let run = copies.last(where: { $0.start <= offset }), let command = run.command,
+        run.canRun, offset <= run.start + run.code.unicodeScalars.count
+      {
+        entries.append((MomentLook.runCommand, .runCommand(command)))
+      }
+      if let passage = passage(atOffset: offset),
+        let block = blocks.first(where: { $0.id == passage.block })
+      {
+        let marked = block.bookmark(beside: passage.index)
+        entries.append(
+          (
+            marked == nil ? MomentLook.addBookmark : MomentLook.removeBookmark,
+            .toggleBookmark(passage.block, passage: marked ?? passage.index)
+          ))
+      }
+      menuActions = entries.map(\.action)
+      // GMenu reads `_` as the mark of a mnemonic.
+      let titles = entries.map { strdup($0.title.replacingOccurrences(of: "_", with: "__")) }
+      defer { titles.forEach { free($0) } }
+      titles.map { UnsafePointer<CChar>($0) }.withUnsafeBufferPointer {
+        polyvibe_text_menu_entries(
+          UnsafeMutableRawPointer(view), $0.baseAddress, Int32($0.count))
+      }
+    }
+
+    private func menuChosen(_ index: Int) {
+      guard menuActions.indices.contains(index) else { return }
+      perform(menuActions[index])
+    }
+
+    private func connectMenu() {
+      polyvibe_text_menu_connect(
+        UnsafeMutableRawPointer(view),
+        { context, offset in
+          guard let context else { return }
+          let page = Unmanaged<GtkConversationView>.fromOpaque(context).takeUnretainedValue()
+          MainActor.assumeIsolated { page.offerMenu(at: Int(offset)) }
+        },
+        { context, index in
+          guard let context else { return }
+          let page = Unmanaged<GtkConversationView>.fromOpaque(context).takeUnretainedValue()
+          MainActor.assumeIsolated { page.menuChosen(Int(index)) }
+        }, Unmanaged.passUnretained(self).toOpaque())
     }
 
     // MARK: - The caret
@@ -1190,11 +1590,12 @@
     private func copySelection() -> Bool {
       var (start, end) = (GtkTextIter(), GtkTextIter())
       guard gtk_text_buffer_get_selection_bounds(buffer, &start, &end) != 0 else { return false }
-      let range = Int(gtk_text_iter_get_offset(&start))..<Int(gtk_text_iter_get_offset(&end))
-      let kept = ConversationTextLookup.copied(range, in: blocks, lengths: lengths) {
+      let selected = Int(gtk_text_iter_get_offset(&start))..<Int(gtk_text_iter_get_offset(&end))
+      let range = wholeRows(selected)
+      let copied = ConversationTextLookup.copied(range, in: blocks, lengths: lengths) {
         Self.writable($0).unicodeScalars.count
       }
-      guard let kept else { return false }
+      guard let kept = copied ?? (range == selected ? nil : [range]) else { return false }
       let words = kept.map { part -> String in
         var (from, to) = (GtkTextIter(), GtkTextIter())
         gtk_text_buffer_get_iter_at_offset(buffer, &from, Int32(part.lowerBound))
@@ -1206,6 +1607,31 @@
       }.joined()
       if !words.isEmpty { SystemActions.hooks.copy(words) }
       return true
+    }
+
+    /// A selection, with the whole of the rows drawn as cells it touches: they are shown selected
+    /// whole, whatever part of their hidden words the pointer took.
+    private func wholeRows(_ range: Swift.Range<Int>) -> Swift.Range<Int> {
+      var (lower, upper) = (range.lowerBound, range.upperBound)
+      var start = 0
+      for (index, length) in lengths.enumerated() {
+        defer { start += length }
+        guard !layouts[index].cells.isEmpty, start < range.upperBound,
+          start + length > range.lowerBound
+        else { continue }
+        var position = start
+        for (place, paragraph) in zip(layouts[index].paragraphs, blocks[index].paragraphs) {
+          let end = paragraph.spans.reduce(position) {
+            $0 + Self.writable($1.text).unicodeScalars.count
+          }
+          if place.isVeiled, position < range.upperBound, end > range.lowerBound {
+            lower = min(lower, position)
+            upper = max(upper, end)
+          }
+          position = end + 1
+        }
+      }
+      return lower..<upper
     }
 
     private func copy(_ code: String) {
@@ -1246,9 +1672,7 @@
             }
             return
           }
-          if let block = markedBlock(atX: x, y: y) {
-            return perform(.toggleBookmark(block.id))
-          }
+          if let passage = markedPassage(atX: x, y: y) { return toggleBookmark(passage) }
           guard let action = action(atX: x, y: y)
           else { return }
           perform(action)
@@ -1257,11 +1681,11 @@
       }
       if let motion = gtk_event_controller_motion_new() {
         GtkSignals.onPoint(UnsafeMutableRawPointer(motion), "motion") { [unowned self] x, y in
-          pointed(at: block(atY: y))
+          pointed(at: passage(atY: y))
           let code = codeButton(atX: x, y: y)
           let isLink =
             code.map { !$0.runs || $0.button.canRun }
-            ?? (markedBlock(atX: x, y: y) != nil || action(atX: x, y: y) != nil)
+            ?? (markedPassage(atX: x, y: y) != nil || action(atX: x, y: y) != nil)
           gtk_widget_set_cursor_from_name(widget, isLink ? "pointer" : "text")
           let tooltip =
             code.map {
@@ -1279,6 +1703,7 @@
         }
         gtk_widget_add_controller(widget, motion)
       }
+      connectMenu()
       GtkSignals.onVoid(UnsafeMutableRawPointer(widget), "copy-clipboard") { [unowned self] in
         // Before GTK's own, which copies all of it.
         if copySelection() { g_signal_stop_emission_by_name(widget, "copy-clipboard") }
@@ -1287,13 +1712,13 @@
       if let wheel = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL) {
         gtk_event_controller_set_propagation_phase(wheel, GTK_PHASE_CAPTURE)
         GtkSignals.onScroll(UnsafeMutableRawPointer(wheel), "scroll") { [weak self] _, _ in
-          self?.sent = nil
+          self?.letGo()
           return false
         }
         gtk_widget_add_controller(scrolled.widgetPointer, wheel)
       }
       NativeInput.observeKeys(of: text) { [weak self] key in
-        self?.sent = nil
+        self?.letGo()
         guard let self, key.name == .enter, key.isPlain, let action = self.actionAtCaret() else {
           return false
         }
@@ -1349,6 +1774,8 @@
 
     /// The action of the span under a point of the widget.
     private func action(atX x: Double, y: Double) -> ConversationTextAction? {
+      if let picture = picture(atX: x, y: y) { return .view(picture) }
+      if let action = cellAction(atX: x, y: y) { return action }
       var bufferX: Int32 = 0
       var bufferY: Int32 = 0
       gtk_text_view_window_to_buffer_coords(
@@ -1358,6 +1785,18 @@
       if isOnText, let action = action(at: iter) { return action }
       guard x >= Double(side), x <= Double(width - rightSide) else { return nil }
       return titleAction(at: iter)
+    }
+
+    /// The link under a point, in a cell drawn apart from the text.
+    private func cellAction(atX x: Double, y: Double) -> ConversationTextAction? {
+      var byte: Int32 = 0
+      let index = Int(polyvibe_text_cell_at(UnsafeMutableRawPointer(view), x, y, &byte))
+      guard cells.indices.contains(index) else { return nil }
+      var end = 0
+      return cells[index].first { span in
+        end += Self.writable(span.text).utf8.count
+        return Int(byte) < end
+      }?.action
     }
 
     private func titleAction(at iter: GtkTextIter) -> ConversationTextAction? {
@@ -1405,7 +1844,7 @@
     }
 
     func scroll(by distance: Double) {
-      sent = nil
+      letGo()
       gtk_adjustment_set_value(adjustment, gtk_adjustment_get_value(adjustment) + distance)
     }
 
@@ -1423,6 +1862,30 @@
     func selectedBlockID() -> String? {
       guard gtk_text_buffer_get_has_selection(buffer) != 0 else { return nil }
       return caretAnchors().insert.map { blocks[$0.block] }.flatMap { $0.mark == nil ? nil : $0.id }
+    }
+
+    func scroll(to blockID: String, passage: Int) {
+      send(to: .passage(blockID, passage))
+    }
+
+    func place(ofPassage passage: Int, in blockID: String) -> (top: Double, height: Double)? {
+      guard let index = blocks.firstIndex(where: { $0.id == blockID }) else { return nil }
+      let block = blocks[index]
+      guard let first = block.paragraphs.firstIndex(where: { $0.passage == passage }),
+        let last = block.paragraphs.lastIndex(where: { $0.passage == passage })
+      else { return nil }
+      let start = lengths[..<index].reduce(0, +)
+      let from = offset(ofParagraph: first, in: block, from: start)
+      let to = offset(ofParagraph: last + 1, in: block, from: start)
+      let place = place(ofBlockAt: from, length: to - from)
+      guard place.height > 0 else { return nil }
+      return (place.top - self.place(ofBlockAt: start, length: 1).top, place.height)
+    }
+
+    func selectedPassage() -> (blockID: String, passage: Int)? {
+      var (start, end) = (GtkTextIter(), GtkTextIter())
+      guard gtk_text_buffer_get_selection_bounds(buffer, &start, &end) != 0 else { return nil }
+      return passage(atOffset: Int(gtk_text_iter_get_offset(&start))).map { ($0.block, $0.index) }
     }
 
     func light(_ blockID: String?) {

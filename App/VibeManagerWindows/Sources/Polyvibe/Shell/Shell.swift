@@ -110,7 +110,7 @@
         projectIcons: FileSystemProjectIconFinder(encodePNG: codec.projectIcon),
         makeWebEngine: WebEngine.make, notifications: notifications, crashKeeper: Self.crashKeeper)
       self.environment = environment
-      let conversation = ConversationScreen()
+      let conversation = ConversationScreen(dataDirectory: environment.dataDirectory)
       self.conversation = conversation
       conversation.reader.aroundApply = { [diagnostics = environment.diagnostics] write in
         diagnostics.step("ui.conversationDrawn", write)

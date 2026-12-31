@@ -125,6 +125,10 @@ extension ConversationTextBuilder {
       if let plan = call.parameter(.plan) {
         paragraphs += MarkdownText(indent: indent).paragraphs(markdown(plan))
       }
+    case .image:
+      // Read once it is whole.
+      if call.state == .succeeded { paragraphs.append(producedImage(of: call, indent: indent)) }
+      paragraphs += parameters(of: call, indent: indent)
     default:
       paragraphs += parameters(of: call, indent: indent)
     }
@@ -135,6 +139,33 @@ extension ConversationTextBuilder {
       paragraphs += self.output(output, indent: indent)
     }
     return paragraphs
+  }
+
+  /// The image a call made, as `ProducedImageView` shows it: a file that exists, of an image's type.
+  private func producedImage(of call: ToolCall, indent: Int) -> ConversationParagraph {
+    // Looked for on another computer, the user's name and password would be sent to it.
+    guard !ConversationPictures.isOnNetwork(call.parameter(.path) ?? ""),
+      let file = call.producedImage
+    else {
+      return ConversationParagraph(
+        style: ConversationParagraphStyle(indent: indent),
+        spans: [
+          ConversationSpan(
+            String(
+              localized: "The image is no longer where the agent saved it.", bundle: .module),
+            style: ConversationSpanStyle(color: .secondary))
+        ], kind: .line)
+    }
+    var line = ConversationParagraph(
+      style: ConversationParagraphStyle(indent: indent),
+      spans: [
+        ConversationSpan(
+          "📎 " + file.lastPathComponent, style: ConversationSpanStyle(color: .accent),
+          action: .reveal(file.path))
+      ], kind: .attachment)
+    line.attachment = MessageAttachment(
+      id: call.callID, kind: .image, source: .file(file), name: file.lastPathComponent)
+    return line
   }
 
   private func parameters(of call: ToolCall, indent: Int) -> [ConversationParagraph] {

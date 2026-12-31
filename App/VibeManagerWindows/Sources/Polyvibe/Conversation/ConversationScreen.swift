@@ -35,6 +35,8 @@
     let composer = FieldText()
     let composerFocus = ComposerFocus()
     let composerRoom = EditorRoom()
+    /// The images of the messages (#913): WinUI reads them from files, GTK from memory.
+    private let pictures: ConversationPictures
     private var shownID: SessionID?
     private var hasShown = false
     /// What the model puts in the composer itself: a message sent, a command chosen, a dictation.
@@ -44,6 +46,7 @@
     /// with what the reader already wrote.
     private(set) lazy var native: NativeConversationView = {
       let native = NativeConversationView()
+      native.pictures = pictures
       native.perform = { [weak reader] action in reader?.perform(action) }
       native.reachedTop = { [weak reader] in reader?.showEarlier() }
       native.reachedEnd = { [weak reader] in reader?.showLater() }
@@ -55,7 +58,17 @@
       return native
     }()
 
-    init() {
+    /// - Parameter dataDirectory: the application's own folder, which one copy of it uses at a time.
+    init(dataDirectory: URL) {
+      let codec = DesktopImageCodec()
+      #if os(Windows)
+        let writesFiles = true
+      #else
+        let writesFiles = false
+      #endif
+      pictures = ConversationPictures(
+        folder: dataDirectory.appendingPathComponent("ConversationPictures", isDirectory: true),
+        writesFiles: writesFiles, encode: { try codec.conversationPicture($0, side: $1) })
       reader = ConversationReader()
       overview = ConversationOverviewDriver(reader: reader)
       overview.revealed = { Announcer.announce(MomentLook.description(of: $0)) }
@@ -65,6 +78,12 @@
       }
       reader.openURL = { Self.open($0) }
       reader.reveal = { NativeHooks.reveal(path: $0) }
+      reader.viewPicture = { [pictures] attachment in
+        Task {
+          // Opens outside: a PNG the application has just written, never the file of a transcript.
+          if let copy = await pictures.copy(of: attachment) { Self.open(copy) }
+        }
+      }
     }
 
     /// The field's own text, never the model's: read while the window is laid out, `model.draft`
@@ -107,14 +126,20 @@
     /// out nothing else (`MarkdownDocument.safeLink`).
     private static func open(_ url: URL) {
       #if os(Windows)
+        // A file by its path: Windows reads an accent escaped in an address as others.
+        let target =
+          url.isFileURL
+          ? url.path.replacingOccurrences(of: "/", with: "\\") : url.absoluteString
         _ = "open".withCString(encodedAs: UTF16.self) { verb in
-          url.absoluteString.withCString(encodedAs: UTF16.self) { address in
-            // Opens outside: a web or mail address, checked by `ConversationReader.perform`.
+          target.withCString(encodedAs: UTF16.self) { address in
+            // Opens outside: a web or mail address, checked by `ConversationReader.perform`, or an
+            // image the application wrote.
             ShellExecuteW(nil, verb, address, nil, nil, SW_SHOWNORMAL)
           }
         }
       #else
-        // Opens outside: a web or mail address, checked by `ConversationReader.perform`.
+        // Opens outside: a web or mail address, checked by `ConversationReader.perform`, or an image
+        // the application wrote.
         _ = g_app_info_launch_default_for_uri(url.absoluteString, nil, nil)
       #endif
     }
