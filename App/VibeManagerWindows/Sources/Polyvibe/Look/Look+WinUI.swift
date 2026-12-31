@@ -74,6 +74,21 @@
       }
     }
 
+    /// The words of a button whose content SwiftCrossUI lays out stood a point and a half under its
+    /// middle: a point higher, they are where WinUI's own buttons have theirs. An icon is a text too,
+    /// in the middle already: only SwiftCrossUI's have this way of stacking lines.
+    static func centerWords(of button: WinUI.Button) {
+      centerWords(in: button.content as? WinUI.UIElement)
+    }
+
+    private static func centerWords(in element: WinUI.UIElement?) {
+      if let words = element as? WinUI.TextBlock, words.lineStackingStrategy == .blockLineHeight {
+        words.margin = WinUI.Thickness(left: 0, top: -1, right: 0, bottom: 0)
+      }
+      guard let children = (element as? WinUI.Panel)?.children else { return }
+      for index in 0..<children.count { centerWords(in: children[index]) }
+    }
+
     static func makeSubtle(firstButtonIn element: WinUI.FrameworkElement) {
       guard let button = button(in: element) else { return }
       makeSubtle(button)

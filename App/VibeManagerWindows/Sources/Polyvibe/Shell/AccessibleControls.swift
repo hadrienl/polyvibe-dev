@@ -39,6 +39,9 @@
       SwiftCrossUI.Button(title, action: action)
         .inspect([.onCreate, .afterUpdate]) { button in
           NativeAccessibility.setLabel(name, of: button)
+          #if os(Windows)
+            NativeLook.centerWords(of: button)
+          #endif
           native?(button)
         }
     }

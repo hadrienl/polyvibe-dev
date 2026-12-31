@@ -33,6 +33,7 @@
       static let toolButton = 32
       static let sidebarWidth = 280
       static let settingsSidebarWidth = 260
+      static let settingsSize = (width: 960, height: 760)
       static let pageWidth = 1_000.0
     #else
       static let pageMargin = 24
@@ -45,6 +46,7 @@
       static let toolButton = 34
       static let sidebarWidth = 280
       static let settingsSidebarWidth = 240
+      static let settingsSize = (width: 960, height: 760)
       static let pageWidth = 720.0
     #endif
   }
@@ -447,6 +449,9 @@
       }
       .inspect([.onCreate, .afterUpdate]) { button in
         NativeLook.apply(look, to: button)
+        #if os(Windows)
+          NativeLook.centerWords(of: button)
+        #endif
         NativeAccessibility.setLabel(name, of: button)
         native?(button)
       }

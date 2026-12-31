@@ -59,6 +59,8 @@ typedef struct {
   GtkStringList *strings;
   GtkSelectionModel *selection;
   GtkWidget *popover;
+  // What had the keyboard as the menu opened, while it is there.
+  GtkWidget *keyboard;
   // Token → Row, as Swift last gave it.
   GHashTable *rows;
   // Token → the row widget it is bound to, while it is on screen.
@@ -687,6 +689,22 @@ static void on_menu_action(GSimpleAction *action, GVariant *parameter, gpointer 
   sidebar->callbacks.menu_chosen(sidebar->callbacks.context, identifier);
 }
 
+/// The keyboard goes back where it was: GTK gives it to the first control it finds, "Archived".
+/// Before what the entry chosen does, which can take it.
+static void on_menu_closed(GtkPopover *popover, gpointer data) {
+  Sidebar *sidebar = data;
+  GtkWidget *before = sidebar->keyboard;
+  g_clear_weak_pointer(&sidebar->keyboard);
+  GtkRoot *root = gtk_widget_get_root(sidebar->box);
+  GtkWidget *focus = root != NULL ? gtk_root_get_focus(root) : NULL;
+  // A click elsewhere has taken it.
+  if (focus != NULL && focus != GTK_WIDGET(popover) &&
+      !gtk_widget_is_ancestor(focus, GTK_WIDGET(popover)))
+    return;
+  if (before == NULL || !gtk_widget_get_mapped(before) || !gtk_widget_grab_focus(before))
+    gtk_widget_grab_focus(sidebar->view);
+}
+
 void *polyvibe_sidebar_new(const char *accessible_name, PolyvibeSidebarCallbacks callbacks) {
   Sidebar *sidebar = g_new0(Sidebar, 1);
   sidebar->callbacks = callbacks;
@@ -741,6 +759,7 @@ void *polyvibe_sidebar_new(const char *accessible_name, PolyvibeSidebarCallbacks
   gtk_popover_set_has_arrow(GTK_POPOVER(sidebar->popover), FALSE);
   gtk_widget_set_halign(sidebar->popover, GTK_ALIGN_START);
   gtk_widget_set_parent(sidebar->popover, sidebar->box);
+  g_signal_connect(sidebar->popover, "closed", G_CALLBACK(on_menu_closed), sidebar);
   return sidebar;
 }
 
@@ -1099,5 +1118,9 @@ void polyvibe_sidebar_show_menu(void *handle, const PolyvibeMenuEntry *entries, 
   }
   GdkRectangle rectangle = {(int)placed.x, (int)placed.y, 1, 1};
   gtk_popover_set_pointing_to(GTK_POPOVER(sidebar->popover), &rectangle);
+  if (!gtk_widget_get_visible(sidebar->popover)) {
+    GtkRoot *root = gtk_widget_get_root(sidebar->box);
+    g_set_weak_pointer(&sidebar->keyboard, root != NULL ? gtk_root_get_focus(root) : NULL);
+  }
   gtk_popover_popup(GTK_POPOVER(sidebar->popover));
 }

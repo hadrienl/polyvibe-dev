@@ -200,8 +200,10 @@
     @State private var proposal = Proposal()
     /// The size drawn, not the one the reader is given: a view that scrolls sideways has its content
     /// laid out once for all the widths tried in one update, the split view's narrowest included.
-    /// At first, about what a new window leaves beside the list.
-    @State private var drawn = ViewSize(740, 0)
+    /// At first, what a new window leaves beside the list: any other width shows, the page moving a
+    /// moment after it opens.
+    @State private var drawn = ViewSize(
+      Double(Look.settingsSize.width - Look.settingsSidebarWidth), 0)
 
     init(@ViewBuilder page: @escaping () -> Page) { self.page = page }
 
