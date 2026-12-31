@@ -1,5 +1,5 @@
 # Lab #924: the first opening of a session whose conversation is as long as real ones, then the second.
-param([string] $Executable, [string] $Symbols, [string] $Output, [int] $Count = 9, [string] $Sizes = '0.2,0.2,1,5,10,20,50,100,150')
+param([string] $Before, [string] $After, [string] $Symbols, [string] $Output, [int] $Count = 9, [string] $Sizes = '0.2,0.2,1,5,10,20,50,100,150')
 $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $false; $t = $env:RUNNER_TEMP
 New-Item -ItemType Directory -Force $Output | Out-Null
 $tool = New-Item -ItemType Directory -Force "$t\tool"
@@ -58,7 +58,8 @@ $bin = New-Item -ItemType Directory -Force "$t\s\bin"; $env:LAB_PYTHON = (Get-Co
 Copy-Item "$PSScriptRoot\..\lab905\fake_codex.py" $bin; $env:PATH = "$bin;$env:PATH"
 $rows = New-Object Collections.Generic.List[string]; $marks = New-Object Collections.Generic.List[string]; $turn = 0
 function Save([string] $Name) { $b = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$Output\$Name.png"); $g.Dispose(); $b.Dispose() }
-foreach ($which in 'warm', 'pixels', 'pauses', 'pixels', 'pauses', 'sampled') {
+foreach ($case in 'after warm', 'before pixels', 'after pixels', 'after pauses', 'before pauses', 'after pixels', 'after pauses', 'after sampled') {
+  $version, $which = $case -split ' '; $Executable = if ($version -eq 'after') { $After } else { $Before }
   $turn++; $root = "$t\s\$turn"; $null = New-Item -ItemType Directory -Force "$root\work"
   python "$PSScriptRoot\sessions924.py" "$root\data" "$root\codex" $bin "$root\work" $Count $Sizes
   $env:CODEX_HOME = "$root\codex"; $env:VIBE_DATA_DIRECTORY = "$root\data"
@@ -71,12 +72,12 @@ foreach ($which in 'warm', 'pixels', 'pauses', 'pixels', 'pauses', 'sampled') {
   # The sessions never shown since the launch, then the same ones again.
   foreach ($round in 'first', 'again') {
     $a = [G]::Now()
-    foreach ($k in 2..9) { $wait = if ($k -ge 7) { 9000 } elseif ($k -ge 5) { 4000 } else { 2000 }
+    foreach ($k in 2..9) { $wait = if ($round -eq 'again') { 3000 } elseif ($k -ge 7) { 25000 } elseif ($k -ge 5) { 8000 } else { 3000 }
       if ($which -eq 'pauses') {
         $app.Refresh(); $cpu = $app.TotalProcessorTime.TotalMilliseconds; [G]::Watch($main); Start-Sleep -Milliseconds 30; [G]::Keys(0x11, 0x30 + $k); Start-Sleep -Milliseconds $wait; [G]::Unwatch(); $app.Refresh()
-        $long = @([G]::Pauses | Where-Object { $_ -gt 16 }); $rows.Add("$which`t$turn`t$round`t$k`t$([int]($long | Measure-Object -Maximum).Maximum)`t$([int]($long | Measure-Object -Sum).Sum)`t$([int]($app.TotalProcessorTime.TotalMilliseconds - $cpu))")
+        $long = @([G]::Pauses | Where-Object { $_ -gt 16 }); $rows.Add("$version`t$which`t$turn`t$round`t$k`t$([int]($long | Measure-Object -Maximum).Maximum)`t$([int]($long | Measure-Object -Sum).Sum)`t$([int]($app.TotalProcessorTime.TotalMilliseconds - $cpu))")
       } elseif ($which -eq 'sampled') { [G]::Keys(0x11, 0x30 + $k); Start-Sleep -Milliseconds $wait }
-      else { $r = [G]::Look({ [G]::Keys(0x11, 0x30 + $k) }, 300, 50, 1400, 900, $wait); $rows.Add("$which`t$turn`t$round`t$k`t$([int]$r[0])`t$([int]$r[1])"); if ($turn -eq 1) { Save "$round-$k" } }
+      else { $r = [G]::Look({ [G]::Keys(0x11, 0x30 + $k) }, 300, 50, 1400, 900, $wait); $rows.Add("$version`t$which`t$turn`t$round`t$k`t$([int]$r[0])`t$([int]$r[1])"); if ($turn -eq 1) { Save "$round-$k" } }
     }
     $marks.Add(("{0:R}`t{1:R}`t{2}`t0`t0`t0`t0`t0" -f $a, [G]::Now(), $round))
   }
