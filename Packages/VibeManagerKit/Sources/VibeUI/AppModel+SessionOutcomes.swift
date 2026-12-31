@@ -78,6 +78,7 @@ extension AppModel {
     case .starting, .running: return
     }
     coordinationProcessEnded(id)
+    switchesAwaitingTrust[id] = nil
     forgetAgentUpdate(id)
     forgetQuotaWait(id)
     sessionDidEnd(id, as: status, activity: nil, launchFailed: launchFailed)

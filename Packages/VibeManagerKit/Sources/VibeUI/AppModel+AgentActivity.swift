@@ -117,19 +117,27 @@ extension AppModel {
     }
   }
 
-  /// The trust asked for the session's own folder after a switch, the agent it left having worked
-  /// there: each account of a CLI keeps its own list of trusted folders (#963).
-  private func trustGivenAgain(in state: AgentActivityState) -> (
-    request: AgentRequestID, change: AgentChange
-  )? {
+  /// The trust Claude Code asks for the session's own folder as a switch starts it, when the agent
+  /// left was Claude Code too, on another account, and had worked there: each account keeps its own
+  /// list of trusted folders (#963). Another CLI's trust says nothing of Claude Code's hooks.
+  /// `nil` while the user types there: the arrow would move under their Return.
+  private func trustGivenAgain(in state: AgentActivityState) -> AgentRequestID? {
     guard let request = state.requests.first, case .inTerminal(let prompt) = request.content,
       prompt.kind == .trust, let asked = prompt.message,
       let session = sessions.first(where: { $0.id == request.id.sessionID }),
-      let change = session.switchFromAgentThatWorked, !trustedSwitchIDs.contains(change.id),
+      let change = session.switchFromAgentThatWorked,
+      switchesAwaitingTrust[session.id] == change.id,
+      change.previous.transcriptProviderID == EndpointHarness.claudeCode.providerID,
       let folder = RestartSession.workingDirectoryPath(of: session),
-      Self.isSameFolder(asked, folder)
+      Self.isSameFolder(asked, folder),
+      !Self.isRecent(pane(for: session.id)?.lastKeyboardInputAt)
     else { return nil }
-    return (request.id, change)
+    return request.id
+  }
+
+  /// Whether a key typed then may be followed by another: as before any message typed on its own.
+  static func isRecent(_ typed: ContinuousClock.Instant?) -> Bool {
+    typed.map { ContinuousClock.now - $0 < .seconds(2) } ?? false
   }
 
   /// The CLI writes its folder with the links resolved.
@@ -147,8 +155,13 @@ extension AppModel {
     in state: AgentActivityState, otherwise: @escaping @MainActor (AppModel) -> Void
   ) -> Bool {
     if let first = state.requests.first, trustingRequestIDs.contains(first.id) { return true }
-    guard let answerRequest, let (id, change) = trustGivenAgain(in: state) else { return false }
-    trustedSwitchIDs.insert(change.id)
+    guard let first = state.requests.first, case .inTerminal(let prompt) = first.content,
+      prompt.kind == .trust
+    else { return false }
+    let given = trustGivenAgain(in: state)
+    // Asked once: refused, or asked again, it is the user's to answer.
+    switchesAwaitingTrust[first.id.sessionID] = nil
+    guard let answerRequest, let id = given else { return false }
     trustingRequestIDs.insert(id)
     Task { [weak self] in
       let outcome = await answerRequest(.trustFolder, to: id)

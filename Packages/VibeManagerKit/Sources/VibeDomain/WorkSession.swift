@@ -594,12 +594,14 @@ public struct WorkSession: Identifiable, Hashable, Codable, Sendable {
     return false
   }
 
-  /// The last switch that went through, when the agent it left had worked here: only one whose
-  /// conversation was written down has an identifier, and none is written before the folder is
-  /// trusted. A session's folder never changes, so that agent worked in this one (#963).
+  /// The last switch, when it moved the session from an agent that had worked here to one that has
+  /// not yet (#963). Only a conversation written down has an identifier, and none is written before
+  /// the folder is trusted — but an imported one, not yet resumed on its copy, was another tool's.
+  /// A session's folder never changes, so that agent worked in this one.
   public var switchFromAgentThatWorked: AgentChange? {
-    guard let change = agentHistory.last(where: { !$0.outcome.isFailure }),
-      change.leftAgentThatRan, change.previous.resumeIdentifier?.isEmpty == false
+    guard let change = agentHistory.last, change.leftAgentThatRan, change.changesProvider,
+      change.previous.resumeIdentifier?.isEmpty == false, !change.previous.resumesOnCopy,
+      agent?.resumeIdentifier?.isEmpty ?? true
     else { return nil }
     return change
   }

@@ -241,8 +241,9 @@ public final class AppModel {
   var readStartupGuesses: Set<AgentRequestID> = []
   /// The folders' trusts being given again after a switch, no card shown meanwhile (#963).
   var trustingRequestIDs: Set<AgentRequestID> = []
-  /// The switches whose folder's trust was given again: once each, whatever came of it.
-  @ObservationIgnored var trustedSwitchIDs: Set<UUID> = []
+  /// The switch each session was just started for, until its folder's trust is asked or its agent
+  /// ends: a trust refused, or asked again later, is never given on its own.
+  @ObservationIgnored var switchesAwaitingTrust: [SessionID: AgentChange.ID] = [:]
   /// The screens followed for a permission under Codex's automatic review, until its dialog shows.
   @ObservationIgnored var permissionDialogReads:
     [AgentRequestID: (token: UUID, task: Task<Void, Never>)] = [:]
@@ -2510,6 +2511,7 @@ public final class AppModel {
         label: previous
       )
       switchAttempts[id] = (clock.now(), back)
+      switchesAwaitingTrust[id] = change.id
 
       diagnostics.record(
         .session, .info, "session.agentSwitched",
@@ -2523,6 +2525,7 @@ public final class AppModel {
       if outcome != .started {
         resumeAttempts[id] = nil
         switchAttempts[id] = nil
+        switchesAwaitingTrust[id] = nil
         // `alreadyRunning` is a failure here: something else started this session between the
         // stop and the launch, and it is not the agent the store now names.
         let why: String

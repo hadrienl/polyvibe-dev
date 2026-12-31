@@ -13,15 +13,17 @@ struct TrustAfterSwitchTests {
   private static let folder = "/Users/someone/project"
   private static let downThenReturn: [[UInt8]] = [[0x1B, 0x5B, 0x42], [0x0D]]
 
+  private static let worked = SessionAgentConfiguration(
+    providerID: "account.one", resumeIdentifier: "kept", harnessID: "claude-code")
+
   private func session(
-    previous identifier: String? = "kept", outcome: AgentChange.Outcome = .completed,
-    switched: Bool = true
+    previous: SessionAgentConfiguration = Self.worked,
+    next: SessionAgentConfiguration = SessionAgentConfiguration(providerID: "claude-code"),
+    outcome: AgentChange.Outcome = .completed, switched: Bool = true
   ) -> WorkSession {
-    let next = SessionAgentConfiguration(providerID: "stub")
     let change = AgentChange(
-      date: Date(timeIntervalSince1970: 1_700_000_000),
-      previous: SessionAgentConfiguration(providerID: "account", resumeIdentifier: identifier),
-      next: next, handover: .nothing, outcome: outcome)
+      date: Date(timeIntervalSince1970: 1_700_000_000), previous: previous, next: next,
+      handover: .nothing, outcome: outcome)
     return WorkSession(
       name: "Switched", agent: next, repositories: [RepositoryContext(path: Self.folder)],
       agentHistory: switched ? [change] : [])
@@ -36,7 +38,8 @@ struct TrustAfterSwitchTests {
   /// Starts the session's agent on a terminal asking to trust `shown`, until the dialog is
   /// answered or its card shows.
   private func start(
-    _ session: WorkSession, shown: String = Self.folder, takesKeys: Bool = true
+    _ session: WorkSession, shown: String = Self.folder, takesKeys: Bool = true,
+    justSwitched: Bool = true
   ) async throws -> Result {
     let terminal = TrustTerminal(folder: shown, takesKeys: takesKeys)
     let clock = QuickClock()
@@ -55,6 +58,7 @@ struct TrustAfterSwitchTests {
     model.requestNotifier = notifier
     model.isApplicationActive = false
     await model.load()
+    if justSwitched { model.switchesAwaitingTrust[session.id] = session.agentHistory.last?.id }
     await tracker.processStarted(session.id, decoder: SilentDecoder())
     while model.allPendingRequests.isEmpty {
       if await terminal.isAnswered, model.trustingRequestIDs.isEmpty { break }
@@ -79,11 +83,47 @@ struct TrustAfterSwitchTests {
     #expect(result.cards == 1)
   }
 
-  @Test("An agent that never wrote its conversation down trusted nothing")
-  func previousNeverWorked() async throws {
-    let result = try await start(session(previous: nil))
+  @Test(
+    "An agent left that proves no trust of Claude Code's gives none",
+    arguments: [
+      // Never wrote its conversation down.
+      SessionAgentConfiguration(providerID: "account.one", harnessID: "claude-code"),
+      // Imported, never run here.
+      SessionAgentConfiguration(
+        providerID: "account.one", resumeIdentifier: "theirs", harnessID: "claude-code",
+        copiedFromIdentifier: "theirs"),
+      // Another CLI.
+      SessionAgentConfiguration(providerID: "codex", resumeIdentifier: "kept"),
+      // The same account, on another model: its trust was withdrawn.
+      SessionAgentConfiguration(
+        providerID: "claude-code", modelID: "other", resumeIdentifier: "kept"),
+    ])
+  func previousProvesNothing(_ previous: SessionAgentConfiguration) async throws {
+    let result = try await start(session(previous: previous))
     #expect(result.keys.isEmpty)
     #expect(result.cards == 1)
+  }
+
+  @Test("An agent that already worked here asks again: its trust was withdrawn")
+  func nextAlreadyWorked() async throws {
+    let next = SessionAgentConfiguration(providerID: "claude-code", resumeIdentifier: "new")
+    let result = try await start(session(next: next))
+    #expect(result.keys.isEmpty)
+    #expect(result.cards == 1)
+  }
+
+  @Test("A later start than the switch's asks, Polyvibe relaunched included")
+  func laterStart() async throws {
+    let result = try await start(session(), justSwitched: false)
+    #expect(result.keys.isEmpty)
+    #expect(result.cards == 1)
+  }
+
+  @Test("A key just typed in the terminal holds the answer back")
+  func recentKey() {
+    #expect(AppModel.isRecent(.now))
+    #expect(!AppModel.isRecent(.now - .seconds(3)))
+    #expect(!AppModel.isRecent(nil))
   }
 
   @Test("A switch that failed gives nothing")
