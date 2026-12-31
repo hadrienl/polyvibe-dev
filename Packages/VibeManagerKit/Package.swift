@@ -275,7 +275,7 @@ let package = Package(
       name: "VibeUITests",
       dependencies: [
         "VibeUI", "VibeApplication", "VibeDomain", "VibeTerminalUI", "VibeLocalizationTesting",
-        "VibePersistence",
+        "VibePersistence", "VibeAgents",
       ]
     ),
   ]

@@ -144,6 +144,13 @@ again, shows the arrow moved — otherwise it would exit. Exiting is left to the
 titles it `Trust this folder?`, words its warning anew and draws a long folder behind a `│`: both
 titles are read, the warning is not.
 
+Each account of Claude Code keeps its own list of trusted folders, so a session switched to another
+account is asked again. That trust is given without a card, by the same keys and the same checks,
+when the folder on screen is the session's own and the agent the last switch left had worked there —
+its conversation was written down, which only follows the trust. Once per switch: not given, or asked
+again, the card shows. The trust given with one account thus holds for the next, the folder's hooks
+and settings included. `.claude.json` is not written: other sessions write it at the same time (#963).
+
 A dialog of a start worded as none known, but with an option pointed at and ending on the hint of
 its keys, `enter to confirm · esc to …`, is still one: the card of the guess is shown, to be answered in the terminal, rather than an empty
 conversation.

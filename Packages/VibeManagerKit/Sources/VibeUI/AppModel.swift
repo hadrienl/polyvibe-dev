@@ -239,6 +239,10 @@ public final class AppModel {
   /// The guesses of a dialog at a start whose screen showed one: shown only then, a banner or a
   /// resumed session's prompt being an agent still starting (#474).
   var readStartupGuesses: Set<AgentRequestID> = []
+  /// The folders' trusts being given again after a switch, no card shown meanwhile (#963).
+  var trustingRequestIDs: Set<AgentRequestID> = []
+  /// The switches whose folder's trust was given again: once each, whatever came of it.
+  @ObservationIgnored var trustedSwitchIDs: Set<UUID> = []
   /// The screens followed for a permission under Codex's automatic review, until its dialog shows.
   @ObservationIgnored var permissionDialogReads:
     [AgentRequestID: (token: UUID, task: Task<Void, Never>)] = [:]
