@@ -65,11 +65,38 @@ function Move-Pointer([double] $X, [double] $Part) {
   $o = (Get-Report).overview
   Move-Screen ($o.area[0] + $X) ($o.area[1] + ($o.area[3] - $o.area[1]) * $Part)
 }
-# Over what the report places there, in the screen's pixels.
-function Move-To([string] $Place) {
-  $point = (Get-Report).overview.$Place
-  Move-Screen $point[0] $point[1]
-  Start-Sleep -Milliseconds 700
+# Over what the report places there, in the screen's pixels: the report is written four times a second,
+# and a message that arrives moves what it places. The pointer is there once the place read again is the
+# same and, with `$Hovered`, once the application says the pointer is over it. Moved again until then; what
+# went wrong is said, and nothing is clicked here.
+function Move-To([string] $Place, [string] $Hovered = '') {
+  foreach ($try in 1..10) {
+    $point = $null
+    $now = $null
+    try {
+      $point = @((Get-Report).overview.$Place)
+      if ($point.Count -eq 2) {
+        if ($try -gt 1) { Move-Screen ($point[0] + 4) $point[1] }
+        Move-Screen $point[0] $point[1]
+        Start-Sleep -Milliseconds 700
+        $now = (Get-Report).overview
+        $there = @($now.$Place)
+        if ($there.Count -eq 2 -and [Math]::Abs($there[0] - $point[0]) -lt 2 -and
+          [Math]::Abs($there[1] - $point[1]) -lt 2 -and (-not $Hovered -or $now.$Hovered)) { return }
+      }
+    } catch { $null = $_ <# Read while it is being replaced: read again. #> }
+    $cursor = [System.Windows.Forms.Cursor]::Position
+    $under = try {
+      $found = [System.Windows.Automation.AutomationElement]::FromPoint(
+        (New-Object System.Windows.Point $cursor.X, $cursor.Y)).Current
+      "$($found.ClassName) '$($found.Name)' of process $($found.ProcessId)"
+    } catch { 'unknown' }
+    $hover = if ($Hovered -and $now) { $now.$Hovered } else { 'not read' }
+    Write-Host "$Place, try ${try}: sent to $point, now at $($now.$Place), pointer at $cursor over $under (Polyvibe is $($process.Id)), hovered: $hover"
+    Start-Sleep -Milliseconds 300
+  }
+  Save-Screen 'failed'
+  throw "FAILED: the pointer does not get to $Place"
 }
 function Move-Screen([double] $X, [double] $Y) {
   # Injected as a mouse sends it: `SetCursorPos` moves the cursor, and the page is told nothing.
@@ -122,7 +149,7 @@ function Test-Overview {
   # The days, the command to run and the way back to the end (#913).
   $null = Expect 'the days are named, and nothing leads to the end one is at' {
     param($r, $o) $o.days -ge 1 -and $o.unseen -eq -1 -and $o.canRun -and $o.runPoint.Count -eq 2 -and $o.commands -eq 0 }
-  Move-To 'runPoint'
+  Move-To 'runPoint' 'runHovered'
   Save-Screen 'run'
   Send-Click
   $null = Expect 'a click runs the command in the session, once' { param($r, $o) $o.commands -eq 1 }
@@ -140,11 +167,39 @@ function Test-Overview {
     [System.IO.File]::ReadAllText($more))
   $null = Expect 'it counts the messages that arrive' { param($r, $o) $o.unseen -eq 3 }
   Save-Screen 'counter'
-  Move-To 'wayToEndPoint'
+  Move-To 'wayToEndPoint' 'wayToEndHovered'
   Send-Click
   $null = Expect 'a click goes back to the end, and the button goes' {
     param($r, $o) $o.unseen -eq -1 -and $o.progress -gt 99 -and $o.commands -eq 1 }
   Save-Screen 'back'
+
+  # An image pasted, a table, and a bookmark on a passage of a message (#913).
+  $made = Start-Process $python -NoNewWindow -Wait -PassThru -RedirectStandardOutput $more `
+    -ArgumentList ('"' + (Join-Path $PSScriptRoot 'overview_conversation.py') + '"'), 'picture'
+  if ($made.ExitCode -ne 0) { throw 'The message with an image was not written' }
+  [System.IO.File]::AppendAllText(
+    (Join-Path $env:VIBE_MOCK_TRANSCRIPT_DIRECTORY 'mock-overview.jsonl'),
+    [System.IO.File]::ReadAllText($more))
+  $null = Expect 'the image is shown, the page at its end' {
+    param($r, $o) $o.pictures -eq 1 -and $o.progress -gt 99 -and $o.passagePoint.Count -eq 2 -and
+    $o.passagePoint[1] -gt $o.area[1] -and $o.passagePoint[1] -lt $o.area[3] }
+  Save-Screen 'picture'
+  Move-To 'passagePoint'
+  Save-Screen 'offer'
+  Send-Click
+  $null = Expect 'a click beside the last passage marks it, not the message' {
+    param($r, $o) $o.bookmarks -eq 1 -and $o.marked.Count -eq 1 -and $o.marked[0] -gt 0 }
+  Save-Screen 'passage'
+  $point = (Get-Report).overview.passagePoint
+  Move-Screen ($point[0] + 60) $point[1]
+  Send-Mouse 8
+  Send-Mouse 16
+  Save-Screen 'menu'
+  Send '{ESC}'
+  Move-To 'passagePoint'
+  Send-Click
+  $null = Expect 'a second click takes it away' { param($r, $o) $o.bookmarks -eq 0 -and $o.marked.Count -eq 0 }
+  Ask 'focus composer'
 
   # The older messages are drawn closer: the middle of the drawing is not that of the conversation.
   Move-Pointer 40 0.1
@@ -184,13 +239,19 @@ function Test-Overview {
   Send-Click
   $before = Expect 'a click brings a message up' { param($r, $o) Test-Framed $o 0.3 }
   Send '^+b'
-  $set = Expect 'Ctrl+Shift+B sets a bookmark, and says so' {
+  $null = Expect 'Ctrl+Shift+B sets a bookmark, and says so' {
     param($r, $o) $o.bookmarks -eq 1 -and $o.drawings -gt $before.drawings -and $r.announced }
   $said = (Get-Report).announced
   Write-Host "Said: $said"
   if ($said -ne "Signet ajout$([char]0xE9)") { throw "FAILED: Polyvibe is not in French: '$said'" }
+  # The next one may be the bookmark, in the message at the top: the one after is in another.
   Send '%+j'
   $null = Expect 'Alt+Shift+J brings the next moment up, lights it, and says it' {
+    param($r, $o) $o.lit -and $r.announced.Contains([string][char]0xB7) }
+  Start-Sleep -Seconds 1
+  $set = (Get-Report).overview
+  Send '%+j'
+  $null = Expect 'Alt+Shift+J again goes on to another message' {
     param($r, $o) $o.top -ne $set.top -and $o.lit -and $r.announced.Contains([string][char]0xB7) }
   Send '%+k'
   $o = Expect 'Alt+Shift+K comes back' { param($r, $o) $o.top -eq $set.top }

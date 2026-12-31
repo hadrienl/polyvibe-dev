@@ -133,9 +133,11 @@
     private static var fits: [ObjectIdentifier: ContentFit] = [:]
 
     /// GTK's main loop is the process's: nothing to keep, but it is told to serve the main actor
-    /// at once, which GtkBackend does every 50 ms.
+    /// at once, which GtkBackend does every 50 ms. Its tooltips wait for the pointer to be
+    /// over a window of the application.
     static func prepare(window _: NativeWindow) {
       polyvibe_main_queue_serve()
+      polyvibe_tooltips_follow_pointer()
     }
 
     /// Calls `handler` each time the window's frame clock has painted a frame (`after-paint`),

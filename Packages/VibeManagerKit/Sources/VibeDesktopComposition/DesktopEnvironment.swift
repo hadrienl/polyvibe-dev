@@ -2,6 +2,7 @@ import Foundation
 import VibeAgents
 import VibeApplication
 import VibeBrowser
+import VibeConversationDocument
 import VibeDesktopSpeech
 import VibeDomain
 import VibeGit
@@ -357,7 +358,8 @@ public final class DesktopEnvironment {
       commands: AgentCommandCatalog(diagnostics: diagnostics.log),
       bookmarks: FileConversationBookmarkStore(directory: data.bookmarks),
       makeModel: { id in
-        let model = ConversationModel(sessionID: id, measureUnits: { _ in [] })
+        let model = ConversationModel(
+          sessionID: id, measureUnits: { ConversationPassages.units(in: $0) })
         let defaults = UserDefaults(suiteName: data.defaultsSuite) ?? .standard
         let key = "composer.draft.\(id)"
         model.draft = defaults.string(forKey: key) ?? ""

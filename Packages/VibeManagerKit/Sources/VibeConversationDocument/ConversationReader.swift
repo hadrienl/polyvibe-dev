@@ -139,6 +139,9 @@ public final class ConversationReader {
     update(kind: .jumped)
   }
 
+  /// Opens an image in the system's viewer.
+  public var viewPicture: (MessageAttachment) -> Void = { _ in }
+
   public func perform(_ action: ConversationTextAction) {
     switch action {
     case .open(let url):
@@ -156,11 +159,12 @@ public final class ConversationReader {
       reveal(path)
     case .showEarlier: showEarlier()
     case .showLater: showLater()
-    case .toggleBookmark(let id):
+    case .toggleBookmark(let id, let passage):
       guard let model, model.usesMoments, let block = model.blocks.first(where: { $0.id == id })
       else { return }
-      model.toggleBookmark(block)
+      model.toggleBookmark(block, unit: passage)
     case .fold(let fold): self.fold(fold)
+    case .view(let attachment): viewPicture(attachment)
     case .readAloud(let id): toggleReading(id)
     case .runCommand(let command):
       // Checked again as it leaves: one command, shown whole. The model holds it back while the
@@ -300,10 +304,12 @@ public final class ConversationReader {
         text = builder.block(block, day: day)
       }
       // Not in what is kept: a bookmark set or taken away writes its block alone.
+      text.marked = []
       if !usesMarks {
         text.mark = nil
       } else if model.isBookmarked(block) {
         text.mark = .set
+        text.marked = Set(model.bookmarkUnits(in: block))
       } else {
         text.mark = block.bookmarkMarkdown == nil ? nil : .offered
       }

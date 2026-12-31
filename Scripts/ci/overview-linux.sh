@@ -151,6 +151,29 @@ expect "a click goes back to the end, and the button goes" \
   "o['unseen'] == -1 and o['progress'] > 99 and o['commands'] == 1"
 shot back
 
+# An image pasted, a table wider than the page, and a bookmark on a passage of a message (#913).
+/usr/bin/python3 "$scripts/overview_conversation.py" picture \
+  >>"$work/transcripts/mock-overview.jsonl"
+expect "the image is shown and the table's cells wrap, the page at its end" \
+  "o['pictures'] == 1 and o['wrappedCells'] >= 9 and o['progress'] > 99 and o['area'][1] < o['passagePoint'][1] < o['area'][3]"
+shot picture
+at passagePoint
+shot offer
+xdotool click 1
+expect "a click beside the last passage marks it, not the message" \
+  "o['bookmarks'] == 1 and len(o['marked']) == 1 and o['marked'][0] > 0"
+shot passage
+x=$(value "round(o['passagePoint'][0] + 60)")
+xdotool mousemove --window "$window" "$x" "$(value "round(o['passagePoint'][1])")"
+sleep 0.5
+xdotool click 3
+shot menu
+xdotool key Escape
+at passagePoint
+xdotool click 1
+expect "a second click takes it away" "o['bookmarks'] == 0 and not o['marked']"
+ask "focus composer"
+
 # The older messages are drawn closer: the middle of the drawing is not that of the conversation.
 point 40 0.1
 xdotool click 1
@@ -193,9 +216,13 @@ drawn=$(value "o['drawings']")
 xdotool key ctrl+shift+b
 expect "Ctrl+Shift+B sets a bookmark, and says so in French" \
   "o['bookmarks'] == 1 and o['drawings'] > $drawn and r['announced'] == 'Signet ajouté'"
+# The next one may be the bookmark, in the message at the top: the one after is in another.
+xdotool key alt+shift+j
+expect "Alt+Shift+J brings the next moment up, lights it, and says it" "o['lit'] and '·' in r['announced']"
+sleep 1
 top=$(value "o['top']")
 xdotool key alt+shift+j
-expect "Alt+Shift+J brings the next moment up, lights it, and says it" \
+expect "Alt+Shift+J again goes on to another message" \
   "o['top'] != '$top' and o['lit'] and '·' in r['announced']"
 xdotool key alt+shift+k
 expect "Alt+Shift+K comes back" "o['top'] == '$top'"

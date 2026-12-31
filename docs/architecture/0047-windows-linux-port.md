@@ -2066,14 +2066,16 @@ the type and the buttons that come with it.
 - **A long free name** — a theme's, a model's — has its menu under the title of its setting: beside
   it, a narrow window left the title a letter a line.
 - **The window.** On Windows its content goes up into the title bar (`WindowTitleBar+WinUI.swift`):
-  the sidebar's button, the menus, Open Quickly drawn as a search field, the web view's button (#918)
-  and the settings, with an
-  empty area between them that moves the window, so that no region of a control has to be declared.
+  the sidebar's button, the menus, Open Quickly drawn as a search field, every account's quotas (#920),
+  the web view's button (#918) and the settings, with an empty area between them that moves the window, so that no region of a control has to be declared.
   Mica is under all of it: SwiftCrossUI paints the window's content at each update, and
   `NativeLook.dress` clears it after. Without transparency WinUI puts a plain colour in its place.
   On Linux the same commands are in GNOME's header bar. The web view's button is the Mac's: its texts
   and its state come from `WebViewButtonState`, which the menu's command reads too, and in a window
   too narrow for both a press swaps the session and the web view.
+  The quotas' button and its popover are the Mac's too: `AccountQuotasPane` decides the dial's needle,
+  its words and the lines, which the inspector's native lines draw, and `QuotaSignIn` is shared with
+  the Mac. Left out: "Open Usage Window", a window these systems do not have.
 - **Two columns** (`ShellColumns`), the sidebar folded and resized by its edge on both systems, by the
   layout the Mac keeps too (`WorkspaceLayoutController`): SwiftCrossUI's split view has no divider on
   Windows. Folded, the sidebar is hidden and not taken away: its list is made once.
@@ -2222,8 +2224,8 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   `TextHighlighter`, not `RichTextBlock`, `Paragraph` nor `LineBreak`. A line break is a run that
   holds one; a link, a `Hyperlink`; the ground of code inside a sentence, a `TextHighlighter`.
   Code takes Cascadia Mono, then Consolas, as the terminal does.
-- **Not ported yet (#913):** images; tables on Linux are columns aligned by tabs in a drawn frame,
-  a grid on Windows only (#881); a bookmark marks a whole message. The link to a local launcher, which the
+- **Not ported:** videos, PDF files and texts joined to a message are shown by their name, without
+  the Mac's preview. The link to a local launcher, which the
   Mac runs with its own `open`, stays the path it is. A request is shown and answered in the card above
   the composer (#886, below), not under its call: nothing is missing there. The overview, the bookmarks and
   the moments came with #903, below.
@@ -2265,6 +2267,27 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
 - **The interface proof:** `overview-linux.sh` and `overview-windows.ps1` run a command with a real click,
   scroll up, have three messages arrive and come back with the button.
 
+### Images, wide tables, bookmarks on a passage (#913)
+
+- **Images:** those joined to a message, pasted ones included, and the one a tool made. The file, or the
+  copy in the transcript when it is gone, is decoded by the application's own codec (`DesktopImageCodec`)
+  away from the main actor, two at a time, to a bounded PNG (`ConversationPictures`); a file over 64 MB,
+  or on another computer, is not read. The view keeps only those of the messages on the page. Windows reads the thumbnail from a
+  file in the application's data folder, emptied at each start; Linux draws a `GdkTexture` over the
+  image's name, in room kept above that line. A click opens a copy the application writes, never the file
+  a transcript names (ADR 0025); the name shows the file in its folder.
+- **Tables on Linux:** the rows stay lines of the text, for the selection, a copy and Orca. When the
+  words do not fit, `ConversationTableColumns` gives the narrow columns their width and shares what is left:
+  the row's line then has no height nor colour, and its cells are drawn over it by Pango, wrapped. They are
+  laid out again when the column changes width. Such a row is selected whole. A table that fits keeps its tabs.
+- **Bookmarks on a passage:** `ConversationPassages` numbers the paragraphs, items, blocks of code and
+  tables of a message as the Mac does, and cuts a message the user typed at its blank lines, so that a
+  bookmark set there is found again here. The tag is offered
+  beside the passage under the pointer. On Linux the message's menu has the bookmark too, and the command
+  to run.
+- **The interface proof** pastes an image, shows a table too wide for the page, and marks the last
+  passage of an answer with a real click, then takes the mark away.
+
 ### The overview, bookmarks and moments (#903)
 
 The band beside the messages is the conversation drawn small and its scroll bar, as on the Mac (#567,
@@ -2300,8 +2323,7 @@ icons and the frame are (`OverviewGeometry`, taken out of the Mac's view) are th
 - **Bookmarks** are set from the tag that shows left of a message under the pointer, from the message's
   menu on Windows, or with Ctrl+Shift+B, on the message whose text is selected or the one at the top.
   Their commands are in the menus with a surface of their own, `DesktopSurfaces.moments`.
-  They mark a whole message: the paragraphs of a long one, which the Mac marks one by one, are not
-  measured there. The moments are gone through with Alt+Shift+J and K, or clicked in the band; the
+  They mark a passage since #913, above. The moments are gone through with Alt+Shift+J and K, or clicked in the band; the
   pointer on an icon shows them. The kinds shown are a menu over the band, the Mac's form when it is
   narrow.
 - **Keyboard and screen readers:** a native slider (`Slider`, `GtkScale`) lies over the band, not drawn and
@@ -2759,6 +2781,11 @@ block a panel of the agent opens in it (#219). The shell inspector is described 
   - GNOME: Alt+Space on the panel, then "Always on Top";
   - KDE Plasma: Alt+F3 on the panel (Alt+Space is KRunner's), then "More Actions", "Keep Above
     Others". A window rule on its title keeps it so.
+- **GTK's tooltips (#928):** up to 4.20 at least, GTK starts a tooltip's delay when the pointer leaves
+  the window, if it has dropped the last one: it opened over the application in front, and the
+  pointer coming to the panel moved it there, off the screen, with a `Gdk-CRITICAL`. The
+  application's widgets have no tooltip while the pointer is over none of its windows
+  (`polyvibe_tooltips_follow_pointer`); the web view's pages are WebKitGTK's, and are not covered.
 - **Not ported:** a large paste turned into a file in the draft; the undo of Discard; the draft's
   symbol and colour; a preview of the option under the pointer; in the panel, the global
   shortcut ⌃⌥⌘P and an answer in free words, for which it opens the session; the panel's place from

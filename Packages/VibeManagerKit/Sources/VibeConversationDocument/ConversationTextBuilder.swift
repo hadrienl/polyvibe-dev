@@ -1,6 +1,7 @@
 import Foundation
 import VibeApplication
 import VibeMarkdown
+import VibePresentation
 
 /// Writes the blocks of a conversation as text (#495), as the Mac's views show them
 /// (`ConversationView`, `MessageViews`, `ToolBlockView`, `SubagentViews`): the user's messages on
@@ -43,6 +44,9 @@ public struct ConversationTextBuilder {
   /// - Parameter day: the words of the day it opens, over it.
   public func block(_ block: ConversationBlock, day: String? = nil) -> ConversationTextBlock {
     var paragraphs = self.paragraphs(block, indent: 0)
+    if block.bookmarkMarkdown != nil, !Self.isTyped(block) {
+      ConversationPassages.number(&paragraphs)
+    }
     if let day {
       paragraphs.insert(
         ConversationParagraph(
@@ -134,6 +138,14 @@ public struct ConversationTextBuilder {
 
   // MARK: - Messages
 
+  /// Whether the user typed the message: `userPrompt` numbers its passages, without the quote over it.
+  private static func isTyped(_ block: ConversationBlock) -> Bool {
+    guard case .entry(let entry) = block, case .userPrompt(let text, _) = entry.content else {
+      return false
+    }
+    return RelayedMessage(text) == nil
+  }
+
   private func userPrompt(
     _ text: String, attachments: [MessageAttachment], date: Date?, indent: Int
   ) -> [ConversationParagraph] {
@@ -166,23 +178,34 @@ public struct ConversationTextBuilder {
           ]))
     }
     if !shown.isEmpty {
-      paragraphs += MarkdownText(indent: indent, background: .bubble).paragraphs(markdown(shown))
+      let writer = MarkdownText(indent: indent, background: .bubble)
+      var body = writer.paragraphs(markdown(shown))
+      if indent == 0 {
+        ConversationPassages.number(&body, typed: shown) { writer.paragraphs(markdown($0)) }
+      }
+      paragraphs += body
     }
     paragraphs.insert(
       label(
         String(localized: "You", bundle: .module), indent: indent, background: .bubble,
         following: paragraphs.count), at: 0)
-    for attachment in attachments {
-      let name = attachment.name ?? attachment.file?.lastPathComponent ?? ""
+    for (rank, attachment) in attachments.enumerated() {
+      // An image pasted without a name has its rank, as on the Mac.
+      let name =
+        attachment.name ?? attachment.file?.lastPathComponent
+        ?? (attachment.kind == .image
+          ? String(localized: "Image \(rank + 1)", bundle: .module) : "")
       guard !name.isEmpty else { continue }
-      paragraphs.append(
-        ConversationParagraph(
-          style: ConversationParagraphStyle(indent: indent, background: .bubble),
-          spans: [
-            ConversationSpan(
-              "📎 " + name, style: ConversationSpanStyle(color: .accent),
-              action: attachment.file.map { .reveal($0.path) })
-          ], kind: .attachment))
+      var line = ConversationParagraph(
+        style: ConversationParagraphStyle(
+          indent: indent, background: .bubble, isTrailing: true),
+        spans: [
+          ConversationSpan(
+            "📎 " + name, style: ConversationSpanStyle(color: .accent),
+            action: attachment.file.map { .reveal($0.path) })
+        ], kind: .attachment)
+      line.attachment = attachment
+      paragraphs.append(line)
     }
     return paragraphs + time(date, indent: indent, isTrailing: true)
   }

@@ -284,7 +284,9 @@ struct DesktopWebPanelTests {
       let model = panel.model
       var button: WebViewButtonState { WebViewButtonState(model) }
       let command = {
-        DesktopMenus(model: model, surfaces: .webView, openURL: { _ in }).resolve()
+        DesktopMenus(
+          model: model, surfaces: .webView, openURL: { _ in /* This command opens no address. */ }
+        ).resolve()
           .flatMap(\.children).first { $0.id == "toggle-web-view" }
       }
       #expect(button.isEnabled)

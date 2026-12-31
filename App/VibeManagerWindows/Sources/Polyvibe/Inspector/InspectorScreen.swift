@@ -72,9 +72,10 @@
     func cancel() { isCancelled = true }
   }
 
-  /// Lines in a popover, followed while it is open: the session's usage, a folder's.
+  /// Lines in a popover, followed while it is open: the session's usage, a folder's,
+  /// every account's quotas (#920).
   @MainActor
-  private final class LinesPopover {
+  final class LinesPopover {
     private let popover = NativePopover()
     private let lines: NativeLinesView
     private let read: @MainActor () -> [InspectorLine]
@@ -83,13 +84,15 @@
     /// Which opening is on screen: a timer of an earlier one ends.
     private var opening = 0
     private var closedAt = Date.distantPast
+    /// The lines on screen, none once closed.
+    private(set) var shown: [InspectorLine] = []
 
     init(
-      read: @escaping @MainActor () -> [InspectorLine],
+      width: Int = InspectorLine.width, read: @escaping @MainActor () -> [InspectorLine],
       perform: @escaping @MainActor (InspectorCommand) -> Void
     ) {
       self.read = read
-      lines = NativeLinesView(perform: perform)
+      lines = NativeLinesView(width: width, perform: perform)
       popover.onClosed = { [weak self] in self?.ended() }
     }
 
@@ -98,10 +101,17 @@
     /// again.
     var hasJustClosed: Bool { Date().timeIntervalSince(closedAt) < 0.3 }
 
-    func open(at anchor: PopoverAnchor, closed: @escaping @MainActor () -> Void) {
+    func open(
+      at anchor: PopoverAnchor, maximumHeight: Int = InspectorLine.maximumHeight,
+      closed: @escaping @MainActor () -> Void
+    ) {
       close()
       self.closed = closed
-      watch = InspectorWatch(read) { [lines] in lines.show($0) }
+      lines.setMaximumHeight(maximumHeight)
+      watch = InspectorWatch(read) { [weak self, lines] in
+        lines.show($0)
+        self?.shown = $0
+      }
       opening += 1
       let current = opening
       NativeHooks.every(milliseconds: 30_000) { [weak self] in
@@ -122,6 +132,7 @@
       guard isOpen else { return }
       watch?.cancel()
       watch = nil
+      shown = []
       closedAt = Date()
       let closed = closed
       self.closed = nil

@@ -21,6 +21,9 @@ void polyvibe_paragraph_tag_center(void *tag);
 /// A line written from the right of its column.
 void polyvibe_paragraph_tag_trail(void *tag);
 void polyvibe_paragraph_tag_flatten(void *tag);
+/// A line whose words are drawn elsewhere (`polyvibe_text_cells`): they stay in the text, for the
+/// selection, a copy and a screen reader, without a height or a colour.
+void polyvibe_paragraph_tag_veil(void *tag);
 /// The ground behind the words of a tag, a CSS colour.
 void polyvibe_text_tag_background(void *tag, const char *color);
 /// A tag whose text stays in the page, copied by nobody: an icon is drawn for it.
@@ -53,6 +56,45 @@ typedef struct {
 } PolyvibeTextIcon;
 /// Those drawn beside the text, in place of those before.
 void polyvibe_text_icons(void *view, const PolyvibeTextIcon *icons, unsigned long count);
+
+/// A cell of a table wider than its column (#913), its words wrapped, drawn over the line that
+/// holds its row.
+typedef struct {
+  /// The characters of its row.
+  int start, end;
+  /// From the left of the view, and from the top of the row's line.
+  double x, y;
+  int width;
+  /// Pango's markup.
+  const char *markup;
+} PolyvibeTextCell;
+/// Those drawn, in place of those before. `selection` is the ground of a row that is selected.
+void polyvibe_text_cells(void *view, const PolyvibeTextCell *cells, unsigned long count,
+                         unsigned int color, unsigned int selection);
+/// An image over the words of a line (#913), in the room kept above them.
+typedef struct {
+  int at;
+  double x, y, width, height;
+  /// A `GdkTexture`; `NULL` while it is read: its ground alone.
+  void *texture;
+} PolyvibeTextPicture;
+void polyvibe_text_pictures(void *view, const PolyvibeTextPicture *pictures, unsigned long count,
+                            unsigned int ground);
+/// A PNG as a `GdkTexture`, owned by the caller; `NULL` when it is not one.
+void *polyvibe_texture_new(const void *png, unsigned long length);
+void polyvibe_texture_free(void *texture);
+/// The height of a cell's words, wrapped.
+int polyvibe_text_cell_height(void *view, const char *markup, int width);
+/// The cell whose words are under a point of the widget, and the byte of them; -1 for none.
+int polyvibe_text_cell_at(void *view, double x, double y, int *byte);
+/// The one offered where the pointer is, over the others; `NULL` for none.
+void polyvibe_text_pointed_icon(void *view, const PolyvibeTextIcon *icon);
+/// The menu of a text view: `opening` is told the character it is about to open on, under the pointer
+/// or at the caret, and sets the entries; `chosen` the index of one of them.
+void polyvibe_text_menu_connect(void *view, void (*opening)(void *context, int offset),
+                                void (*chosen)(void *context, int index), void *context);
+/// The entries added under its own ones.
+void polyvibe_text_menu_entries(void *view, const char *const *titles, int count);
 
 /// The overview beside the conversation (#903): a `GtkWidget *` that shows a picture of the
 /// conversation, the icons of its moments and the frame of what is read, each kept until it is given
@@ -154,5 +196,8 @@ void polyvibe_panel_hide(void *window);
 
 /// Runs Swift's main actor as soon as it has something to do, from GTK's main loop (#497). Once.
 void polyvibe_main_queue_serve(void);
+
+/// No tooltip once the pointer has left the application's windows (#928). Once.
+void polyvibe_tooltips_follow_pointer(void);
 
 #endif

@@ -443,7 +443,7 @@ public final class NotesEditing {
     case .revealNotes:
       if let url = notes.fileURL(for: sessionID) { notes.reveal(url) }
     case .retryTickets: pane.model.ticketTitles.retry(sessionID)
-    case .toggle: break
+    case .toggle, .openUsagePage, .signIn, .cancelSignIn, .keepAccount: break
     }
   }
 }

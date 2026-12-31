@@ -23,6 +23,7 @@
     private(set) lazy var drag = WinUI.Grid()
     /// The room of the window's own buttons.
     private lazy var buttons = WinUI.ColumnDefinition()
+    var buttonsWidth: Double { buttons.width.value }
     private weak var window: NativeWindow?
     /// What `keepBottom(of:)` was given, before the window or after it.
     private weak var content: WinUI.FrameworkElement?
@@ -163,8 +164,9 @@
     var openSettings: @MainActor () -> Void
   }
 
-  /// The main window's title bar: the sidebar's button, the menus, Open Quickly, the web view's
-  /// button (#918) and the settings, on one row with the window's own buttons.
+  /// The main window's title bar: the sidebar's button, the menus, Open Quickly, every account's
+  /// quotas (#920), the web view's button (#918) and the settings, on one row with the window's own
+  /// buttons.
   struct ShellTitleBar: WinUIElementRepresentable {
     @MainActor
     final class Coordinator {
@@ -173,12 +175,14 @@
       let settings = WinUI.Button()
       let web = WinUI.Button()
       var webView: WebViewButton?
+      let gauge = WinUI.Button()
+      var quotas: QuotasButton?
       let searchWords = WinUI.TextBlock()
       let searchKeys = WinUI.TextBlock()
       var glyphs: [WinUI.TextBlock] = []
     }
 
-    /// Below it, Open Quickly is its icon alone.
+    /// Below it, Open Quickly is its icon alone; above it too, without the room for its words.
     private static let wideEnough = 944.0
     private static let searchWidth = 260.0
 
@@ -205,18 +209,35 @@
 
       fillSearch(coordinator)
       var trailing: [WinUI.FrameworkElement] = [coordinator.search, coordinator.settings]
+      let model = shell.environment.appModel
       if shell.web != nil {
-        let model = shell.environment.appModel
         icon(.web, in: coordinator.web, coordinator) { model.toggleWebView() }
         coordinator.web.margin = WinUI.Thickness(left: 4, top: 0, right: 0, bottom: 0)
         coordinator.webView = WebViewButton(coordinator.web, shell: shell)
         trailing.insert(coordinator.web, at: 1)
       }
+      if let quotas = QuotasButton.make(coordinator.gauge, model: model) {
+        Self.shape(coordinator.gauge)
+        coordinator.gauge.margin = WinUI.Thickness(left: 4, top: 0, right: 0, bottom: 0)
+        coordinator.quotas = quotas
+        trailing.insert(coordinator.gauge, at: 1)
+      }
       parts.arrange(leading: [coordinator.sidebar, menu], trailing: trailing)
       parts.root.sizeChanged.addHandler { [coordinator] _, args in
         MainActor.assumeIsolated {
           guard let args else { return }
-          Self.fit(coordinator, to: Double(args.newSize.width))
+          Self.fit(
+            coordinator, to: Double(args.newSize.width), menus: menu.actualWidth,
+            buttons: parts.buttonsWidth)
+        }
+      }
+      // Its titles are measured after the first size of the bar.
+      menu.sizeChanged.addHandler { [coordinator, weak menu] _, _ in
+        MainActor.assumeIsolated {
+          guard let menu, parts.root.actualWidth > 0 else { return }
+          Self.fit(
+            coordinator, to: parts.root.actualWidth, menus: menu.actualWidth,
+            buttons: parts.buttonsWidth)
         }
       }
       return parts.root
@@ -229,11 +250,15 @@
       let glyph = NativeLook.glyph(symbol)
       coordinator.glyphs.append(glyph)
       button.content = glyph
+      Self.shape(button)
+      button.click.addHandler { _, _ in MainActor.assumeIsolated { action() } }
+    }
+
+    private static func shape(_ button: WinUI.Button) {
       button.width = 40
       button.height = 36
       button.padding = WinUI.Thickness(left: 0, top: 0, right: 0, bottom: 0)
       button.verticalAlignment = .center
-      button.click.addHandler { _, _ in MainActor.assumeIsolated { action() } }
     }
 
     /// Drawn as a search box, which it opens.
@@ -271,8 +296,24 @@
       }
     }
 
-    private static func fit(_ coordinator: Coordinator, to width: Double) {
-      let isWide = width >= wideEnough
+    /// The least left to move the window by.
+    private static let dragWidth = 24.0
+
+    /// Where the menus of a long language would push the last buttons under the window's own, Open
+    /// Quickly goes first, then the web view's button: both are in the menus, the quotas are not.
+    private static func fit(
+      _ coordinator: Coordinator, to width: Double, menus: Double, buttons: Double
+    ) {
+      // The sidebar's, the settings' and the quotas' buttons with their margins.
+      let kept = 50.0 + 48 + (coordinator.quotas == nil ? 0 : 44)
+      let room = width - buttons - menus - kept - dragWidth
+      let web = coordinator.webView == nil ? 0.0 : 44
+      let search: WinUI.Visibility = room >= 40 + web ? .visible : .collapsed
+      if coordinator.search.visibility != search { coordinator.search.visibility = search }
+      let webShown: WinUI.Visibility = room >= web ? .visible : .collapsed
+      if coordinator.web.visibility != webShown { coordinator.web.visibility = webShown }
+
+      let isWide = width >= wideEnough && room >= searchWidth + web
       let words: WinUI.Visibility = isWide ? .visible : .collapsed
       guard coordinator.searchWords.visibility != words else { return }
       coordinator.searchWords.visibility = words
@@ -290,9 +331,11 @@
       let isDark = context.environment.colorScheme == .dark
       name(
         coordinator.sidebar, DesktopMenus.sidebarTitle(isShown: latest.value.isSidebarShown))
-      for button in [coordinator.sidebar, coordinator.web, coordinator.settings] {
-        NativeLook.makeSubtle(button)
-      }
+      let buttons = [
+        coordinator.sidebar, coordinator.gauge, coordinator.web, coordinator.settings,
+      ]
+      for button in buttons { NativeLook.makeSubtle(button) }
+      coordinator.quotas?.paint(isDark: isDark)
       let text = WinUI.SolidColorBrush(NativeLook.textColor(isDark: isDark))
       let faded = WinUI.SolidColorBrush(NativePalette.color(.secondary, isDark: isDark))
       for glyph in coordinator.glyphs { glyph.foreground = text }

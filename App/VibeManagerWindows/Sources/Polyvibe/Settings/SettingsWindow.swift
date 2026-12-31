@@ -34,6 +34,7 @@
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.chooseFile) private var chooseFile
     @State var snapshot: ModelMirror<SettingsSnapshot>
+    @State private var presence = SettingsPresence.shared
     #if os(Windows)
       @State private var titleBar = TitleBarParts()
     #endif
@@ -62,32 +63,7 @@
           .surface(.sidebar)
         } detail: {
           SettingsPageFrame {
-            VStack(alignment: .leading, spacing: Look.large) {
-              if let parent = snapshot.value.page.parent {
-                SymbolButton(AvatarPageWording.back, symbol: .back, look: .subtle) {
-                  shell.environment.appModel.settingsPage = parent
-                }
-              }
-              Text(snapshot.value.names[snapshot.value.page] ?? "").font(.ui(.title))
-              if snapshot.value.page == .avatars, let avatars = shell.avatars {
-                AvatarsPage(screen: avatars)
-              }
-              ForEach(snapshot.value.sections) { section in
-                if snapshot.value.page == .conversation, section.id == "theme" {
-                  // Another theme, under those there are: with them, as on the Mac.
-                  VStack(alignment: .leading, spacing: Look.medium) {
-                    ConversationPreview(workspace: shell.environment.appModel.conversations)
-                    SettingsSectionView(section: section)
-                    DesktopThemeWorkshop(workspace: shell.environment.appModel.conversations)
-                  }
-                } else {
-                  SettingsSectionView(section: section)
-                }
-              }
-              Spacer()
-            }
-            .padding(Look.pageMargin)
-            .frame(maxWidth: Look.pageWidth)
+            if presence.isShown { page }
           }
           .surface(.content)
         }
@@ -97,11 +73,16 @@
         NativeHooks.prepareSplitView($0, sidebarWidth: Look.settingsSidebarWidth)
       }
       .inspectWindow { [isDark = colorScheme == .dark] in
+        #if os(Windows)
+          guard !presence.isClosed($0) else { return }
+        #endif
         NativeHooks.decorate(window: $0)
         #if os(Windows)
           WindowPlacement.showIcon(on: $0)
           titleBar.attach(to: $0)
           titleBar.dress($0, isDark: isDark)
+          presence.keep($0) { [shell] in Self.closed(shell) }
+          presence.drawn()
         #else
           _ = isDark
         #endif
@@ -115,28 +96,69 @@
       .onChange(of: colorScheme, initial: true) { report() }
       .onChange(of: snapshot.value) { report() }
       .onChange(of: snapshot.value.page, initial: true) {
-        let environment = shell.environment
-        let page = snapshot.value.page
-        if page != .archiveRules { environment.archiveRules.closed() }
-        environment.alertSounds.chooseFile = { [chooseFile] title in
-          await chooseFile(title: title, allowSelectingDirectories: false)
-        }
-        environment.appModel.agentExecutables?.chooseFile = { [chooseFile] title in
-          await chooseFile(title: title, allowSelectingDirectories: false)
-        }
-        environment.appModel.agentExecutables?.copy = { SystemActions.hooks.copy($0) }
-        Task {
-          switch page {
-          case .archiveRules: await environment.archiveRules.opened()
-          case .alertSounds: await environment.alertSounds.opened()
-          case .requests: await environment.appModel.refreshNotificationPermission()
-          default: break
+        prepare()
+      }
+      // Shown again: at the page it was left at.
+      .onChange(of: presence.isShown) {
+        if presence.isShown { prepare() }
+      }
+      .onDisappear { [shell] in Self.closed(shell) }
+    }
+
+    /// The window is closed, or hidden.
+    private static func closed(_ shell: Shell) {
+      SettingsQuestion.closed()
+      shell.environment.archiveRules.closed()
+    }
+
+    private var page: some View {
+      VStack(alignment: .leading, spacing: Look.large) {
+        if let parent = snapshot.value.page.parent {
+          SymbolButton(AvatarPageWording.back, symbol: .back, look: .subtle) {
+            shell.environment.appModel.settingsPage = parent
           }
         }
+        Text(snapshot.value.names[snapshot.value.page] ?? "").font(.ui(.title))
+        if snapshot.value.page == .avatars, let avatars = shell.avatars {
+          AvatarsPage(screen: avatars)
+        }
+        ForEach(snapshot.value.sections) { section in
+          if snapshot.value.page == .conversation, section.id == "theme" {
+            // Another theme, under those there are: with them, as on the Mac.
+            VStack(alignment: .leading, spacing: Look.medium) {
+              ConversationPreview(workspace: shell.environment.appModel.conversations)
+              SettingsSectionView(section: section)
+              DesktopThemeWorkshop(workspace: shell.environment.appModel.conversations)
+            }
+          } else {
+            SettingsSectionView(section: section)
+          }
+        }
+        Spacer()
       }
-      .onDisappear { [shell] in
-        SettingsQuestion.closed()
-        shell.environment.archiveRules.closed()
+      .padding(Look.pageMargin)
+      .frame(maxWidth: Look.pageWidth)
+    }
+
+    /// What the page shown needs, each time it is.
+    private func prepare() {
+      let environment = shell.environment
+      let page = snapshot.value.page
+      if page != .archiveRules { environment.archiveRules.closed() }
+      environment.alertSounds.chooseFile = { [chooseFile] title in
+        await chooseFile(title: title, allowSelectingDirectories: false)
+      }
+      environment.appModel.agentExecutables?.chooseFile = { [chooseFile] title in
+        await chooseFile(title: title, allowSelectingDirectories: false)
+      }
+      environment.appModel.agentExecutables?.copy = { SystemActions.hooks.copy($0) }
+      Task {
+        switch page {
+        case .archiveRules: await environment.archiveRules.opened()
+        case .alertSounds: await environment.alertSounds.opened()
+        case .requests: await environment.appModel.refreshNotificationPermission()
+        default: break
+        }
       }
     }
 

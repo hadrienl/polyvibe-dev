@@ -58,6 +58,11 @@ void polyvibe_paragraph_tag_trail(void *tag) {
 
 void polyvibe_paragraph_tag_flatten(void *tag) { g_object_set(tag, "size-points", 1.0, NULL); }
 
+void polyvibe_paragraph_tag_veil(void *tag) {
+  const GdkRGBA none = {0, 0, 0, 0};
+  g_object_set(tag, "size-points", 1.0, "foreground-rgba", &none, NULL);
+}
+
 void polyvibe_text_tag_background(void *tag, const char *color) {
   g_object_set(tag, "background", color, NULL);
 }
@@ -84,6 +89,7 @@ int polyvibe_text_width(void *view, const char *text, const char *family, int bo
 
 static const char *BANDS_KEY = "polyvibe-text-bands";
 static const char *ICONS_KEY = "polyvibe-text-icons";
+static const char *POINTED_KEY = "polyvibe-text-pointed-icon";
 static void (*snapshot_text_layer)(GtkTextView *, GtkTextViewLayer, GtkSnapshot *) = NULL;
 
 static GdkRGBA rgba(unsigned int color) {
@@ -153,6 +159,195 @@ static void draw_icon(GtkTextView *view, GtkSnapshot *snapshot, const PolyvibeTe
   g_object_unref(paintable);
 }
 
+static const char *CELLS_KEY = "polyvibe-text-cells";
+
+typedef struct {
+  PolyvibeTextCell cell;
+  /// Made when it is first drawn.
+  PangoLayout *layout;
+} KeptCell;
+
+typedef struct {
+  GArray *cells;
+  GdkRGBA color, selection;
+} KeptCells;
+
+static void clear_cell(gpointer data) {
+  KeptCell *kept = data;
+  g_clear_object(&kept->layout);
+  g_free((char *)kept->cell.markup);
+}
+
+static void free_cells(gpointer data) {
+  KeptCells *kept = data;
+  g_array_unref(kept->cells);
+  g_free(kept);
+}
+
+static PangoLayout *cell_layout(GtkWidget *widget, const char *markup, int width) {
+  PangoLayout *layout = gtk_widget_create_pango_layout(widget, NULL);
+  pango_layout_set_markup(layout, markup, -1);
+  pango_layout_set_width(layout, width * PANGO_SCALE);
+  pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+  return layout;
+}
+
+int polyvibe_text_cell_height(void *view, const char *markup, int width) {
+  PangoLayout *layout = cell_layout(GTK_WIDGET(view), markup, width);
+  int height = 0;
+  pango_layout_get_pixel_size(layout, NULL, &height);
+  g_object_unref(layout);
+  return height;
+}
+
+void polyvibe_text_cells(void *widget, const PolyvibeTextCell *cells, unsigned long count,
+                         unsigned int color, unsigned int selection) {
+  KeptCells *kept = NULL;
+  if (count) {
+    kept = g_new0(KeptCells, 1);
+    kept->color = rgba(color);
+    kept->selection = rgba(selection);
+    kept->cells = g_array_sized_new(FALSE, TRUE, sizeof(KeptCell), (guint)count);
+    g_array_set_clear_func(kept->cells, clear_cell);
+    for (unsigned long index = 0; index < count; index++) {
+      KeptCell cell = {cells[index], NULL};
+      cell.cell.markup = g_strdup(cells[index].markup);
+      g_array_append_val(kept->cells, cell);
+    }
+  }
+  g_object_set_data_full(G_OBJECT(widget), CELLS_KEY, kept, free_cells);
+  gtk_widget_queue_draw(GTK_WIDGET(widget));
+}
+
+static void cell_row(GtkTextView *view, const PolyvibeTextCell *cell, int *top, int *height) {
+  GtkTextIter row;
+  gtk_text_buffer_get_iter_at_offset(gtk_text_view_get_buffer(view), &row, cell->start);
+  gtk_text_view_get_line_yrange(view, &row, top, height);
+}
+
+static void draw_cells(GtkTextView *view, GtkSnapshot *snapshot, KeptCells *kept) {
+  GdkRectangle visible;
+  gtk_text_view_get_visible_rect(view, &visible);
+  GtkTextIter from, to;
+  int selected_from = -1, selected_to = -1;
+  if (gtk_text_buffer_get_selection_bounds(gtk_text_view_get_buffer(view), &from, &to)) {
+    selected_from = gtk_text_iter_get_offset(&from);
+    selected_to = gtk_text_iter_get_offset(&to);
+  }
+  for (guint index = 0; index < kept->cells->len; index++) {
+    KeptCell *cell = &g_array_index(kept->cells, KeptCell, index);
+    int top, height;
+    cell_row(view, &cell->cell, &top, &height);
+    if (top > visible.y + visible.height || top + height < visible.y) continue;
+    if (!cell->layout) {
+      cell->layout = cell_layout(GTK_WIDGET(view), cell->cell.markup, cell->cell.width);
+    }
+    double x = cell->cell.x, y = top + cell->cell.y;
+    if (selected_from < cell->cell.end && selected_to > cell->cell.start) {
+      int wide, tall;
+      pango_layout_get_pixel_size(cell->layout, &wide, &tall);
+      gtk_snapshot_append_color(snapshot, &kept->selection,
+                                &GRAPHENE_RECT_INIT((float)x, (float)y, (float)wide, (float)tall));
+    }
+    gtk_snapshot_save(snapshot);
+    gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT((float)x, (float)y));
+    gtk_snapshot_append_layout(snapshot, cell->layout, &kept->color);
+    gtk_snapshot_restore(snapshot);
+  }
+}
+
+int polyvibe_text_cell_at(void *widget, double x, double y, int *byte) {
+  GtkTextView *view = GTK_TEXT_VIEW(widget);
+  KeptCells *kept = g_object_get_data(G_OBJECT(view), CELLS_KEY);
+  if (!kept) return -1;
+  int column, line;
+  gtk_text_view_window_to_buffer_coords(view, GTK_TEXT_WINDOW_WIDGET, (int)x, (int)y, &column,
+                                        &line);
+  for (guint index = 0; index < kept->cells->len; index++) {
+    KeptCell *cell = &g_array_index(kept->cells, KeptCell, index);
+    if (!cell->layout || column < cell->cell.x || column > cell->cell.x + cell->cell.width) continue;
+    int top, height;
+    cell_row(view, &cell->cell, &top, &height);
+    if (line < top || line > top + height) continue;
+    int trailing;
+    if (pango_layout_xy_to_index(cell->layout, (int)((column - cell->cell.x) * PANGO_SCALE),
+                                 (int)((line - top - cell->cell.y) * PANGO_SCALE), byte,
+                                 &trailing)) {
+      return (int)index;
+    }
+  }
+  return -1;
+}
+
+static const char *PICTURES_KEY = "polyvibe-text-pictures";
+
+typedef struct {
+  GArray *pictures;
+  GdkRGBA ground;
+} KeptPictures;
+
+static void clear_picture(gpointer data) {
+  g_clear_object((GdkTexture **)&((PolyvibeTextPicture *)data)->texture);
+}
+
+static void free_pictures(gpointer data) {
+  KeptPictures *kept = data;
+  g_array_unref(kept->pictures);
+  g_free(kept);
+}
+
+void *polyvibe_texture_new(const void *png, unsigned long length) {
+  GBytes *bytes = g_bytes_new(png, length);
+  GdkTexture *texture = gdk_texture_new_from_bytes(bytes, NULL);
+  g_bytes_unref(bytes);
+  return texture;
+}
+
+void polyvibe_texture_free(void *texture) { g_object_unref(texture); }
+
+void polyvibe_text_pictures(void *widget, const PolyvibeTextPicture *pictures, unsigned long count,
+                            unsigned int ground) {
+  KeptPictures *kept = NULL;
+  if (count) {
+    kept = g_new0(KeptPictures, 1);
+    kept->ground = rgba(ground);
+    kept->pictures = g_array_sized_new(FALSE, FALSE, sizeof(PolyvibeTextPicture), (guint)count);
+    g_array_set_clear_func(kept->pictures, clear_picture);
+    for (unsigned long index = 0; index < count; index++) {
+      PolyvibeTextPicture picture = pictures[index];
+      if (picture.texture) g_object_ref(picture.texture);
+      g_array_append_val(kept->pictures, picture);
+    }
+  }
+  g_object_set_data_full(G_OBJECT(widget), PICTURES_KEY, kept, free_pictures);
+  gtk_widget_queue_draw(GTK_WIDGET(widget));
+}
+
+static void draw_pictures(GtkTextView *view, GtkSnapshot *snapshot, KeptPictures *kept) {
+  GdkRectangle visible;
+  gtk_text_view_get_visible_rect(view, &visible);
+  for (guint index = 0; index < kept->pictures->len; index++) {
+    PolyvibeTextPicture *picture = &g_array_index(kept->pictures, PolyvibeTextPicture, index);
+    GtkTextIter line;
+    int top, height;
+    gtk_text_buffer_get_iter_at_offset(gtk_text_view_get_buffer(view), &line, picture->at);
+    gtk_text_view_get_line_yrange(view, &line, &top, &height);
+    if (top > visible.y + visible.height || top + height < visible.y) continue;
+    graphene_rect_t bounds =
+        GRAPHENE_RECT_INIT((float)picture->x, (float)(top + picture->y), (float)picture->width,
+                           (float)picture->height);
+    GskRoundedRect shape;
+    gsk_rounded_rect_init_from_rect(&shape, &bounds, 8);
+    gtk_snapshot_push_rounded_clip(snapshot, &shape);
+    if (picture->texture) {
+      gtk_snapshot_append_texture(snapshot, GDK_TEXTURE(picture->texture), &bounds);
+    } else {
+      gtk_snapshot_append_color(snapshot, &kept->ground, &bounds);
+    }
+    gtk_snapshot_pop(snapshot);
+  }
+}
+
 static void snapshot_layer(GtkTextView *view, GtkTextViewLayer layer, GtkSnapshot *snapshot) {
   GArray *bands = g_object_get_data(G_OBJECT(view), BANDS_KEY);
   if (layer == GTK_TEXT_VIEW_LAYER_BELOW_TEXT && bands) {
@@ -171,6 +366,16 @@ static void snapshot_layer(GtkTextView *view, GtkTextViewLayer layer, GtkSnapsho
     for (guint index = 0; index < icons->len; index++) {
       draw_icon(view, snapshot, &g_array_index(icons, PolyvibeTextIcon, index), &visible, width);
     }
+  }
+  KeptPictures *pictures = g_object_get_data(G_OBJECT(view), PICTURES_KEY);
+  if (layer == GTK_TEXT_VIEW_LAYER_BELOW_TEXT && pictures) draw_pictures(view, snapshot, pictures);
+  KeptCells *cells = g_object_get_data(G_OBJECT(view), CELLS_KEY);
+  if (layer == GTK_TEXT_VIEW_LAYER_BELOW_TEXT && cells) draw_cells(view, snapshot, cells);
+  PolyvibeTextIcon *pointed = g_object_get_data(G_OBJECT(view), POINTED_KEY);
+  if (layer == GTK_TEXT_VIEW_LAYER_BELOW_TEXT && pointed) {
+    GdkRectangle visible;
+    gtk_text_view_get_visible_rect(view, &visible);
+    draw_icon(view, snapshot, pointed, &visible, gtk_widget_get_width(GTK_WIDGET(view)));
   }
   if (snapshot_text_layer) snapshot_text_layer(view, layer, snapshot);
 }
@@ -202,6 +407,91 @@ void polyvibe_text_icons(void *widget, const PolyvibeTextIcon *icons, unsigned l
   }
   g_object_set_data_full(G_OBJECT(widget), ICONS_KEY, kept, (GDestroyNotify)g_array_unref);
   gtk_widget_queue_draw(GTK_WIDGET(widget));
+}
+
+void polyvibe_text_pointed_icon(void *widget, const PolyvibeTextIcon *icon) {
+  PolyvibeTextIcon *kept = NULL;
+  if (icon) {
+    kept = g_new(PolyvibeTextIcon, 1);
+    *kept = *icon;
+    kept->name = g_intern_string(icon->name);
+  }
+  g_object_set_data_full(G_OBJECT(widget), POINTED_KEY, kept, g_free);
+  gtk_widget_queue_draw(GTK_WIDGET(widget));
+}
+
+typedef struct {
+  void (*opening)(void *context, int offset);
+  void (*chosen)(void *context, int index);
+  void *context;
+} TextMenu;
+
+static void menu_chosen(GSimpleAction *action, GVariant *parameter, gpointer data) {
+  (void)action;
+  TextMenu *menu = data;
+  menu->chosen(menu->context, g_variant_get_int32(parameter));
+}
+
+static void menu_pressed(GtkGestureClick *click, int count, double x, double y, gpointer data) {
+  (void)count;
+  TextMenu *menu = data;
+  GtkTextView *view =
+      GTK_TEXT_VIEW(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(click)));
+  int column, line;
+  GtkTextIter at;
+  gtk_text_view_window_to_buffer_coords(view, GTK_TEXT_WINDOW_WIDGET, (int)x, (int)y, &column,
+                                        &line);
+  gtk_text_view_get_iter_at_location(view, &at, column, line);
+  menu->opening(menu->context, gtk_text_iter_get_offset(&at));
+}
+
+static gboolean menu_key(GtkEventControllerKey *keys, guint key, guint code, GdkModifierType state,
+                         gpointer data) {
+  (void)code;
+  if (key != GDK_KEY_Menu && !(key == GDK_KEY_F10 && (state & GDK_SHIFT_MASK))) return FALSE;
+  TextMenu *menu = data;
+  GtkTextView *view = GTK_TEXT_VIEW(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(keys)));
+  GtkTextBuffer *buffer = gtk_text_view_get_buffer(view);
+  GtkTextIter at;
+  gtk_text_buffer_get_iter_at_mark(buffer, &at, gtk_text_buffer_get_insert(buffer));
+  menu->opening(menu->context, gtk_text_iter_get_offset(&at));
+  // The view opens it.
+  return FALSE;
+}
+
+void polyvibe_text_menu_connect(void *widget, void (*opening)(void *context, int offset),
+                                void (*chosen)(void *context, int index), void *context) {
+  TextMenu *menu = g_new(TextMenu, 1);
+  *menu = (TextMenu){opening, chosen, context};
+  g_object_set_data_full(G_OBJECT(widget), "polyvibe-text-menu", menu, g_free);
+  GSimpleActionGroup *actions = g_simple_action_group_new();
+  GSimpleAction *action = g_simple_action_new("choose", G_VARIANT_TYPE_INT32);
+  g_signal_connect(action, "activate", G_CALLBACK(menu_chosen), menu);
+  g_action_map_add_action(G_ACTION_MAP(actions), G_ACTION(action));
+  g_object_unref(action);
+  gtk_widget_insert_action_group(GTK_WIDGET(widget), "conversation", G_ACTION_GROUP(actions));
+  g_object_unref(actions);
+  // Both before the view's own, which open it.
+  GtkGesture *click = gtk_gesture_click_new();
+  gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_SECONDARY);
+  gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
+  g_signal_connect(click, "pressed", G_CALLBACK(menu_pressed), menu);
+  gtk_widget_add_controller(GTK_WIDGET(widget), GTK_EVENT_CONTROLLER(click));
+  GtkEventController *keys = gtk_event_controller_key_new();
+  gtk_event_controller_set_propagation_phase(keys, GTK_PHASE_CAPTURE);
+  g_signal_connect(keys, "key-pressed", G_CALLBACK(menu_key), menu);
+  gtk_widget_add_controller(GTK_WIDGET(widget), keys);
+}
+
+void polyvibe_text_menu_entries(void *widget, const char *const *titles, int count) {
+  GMenu *menu = g_menu_new();
+  for (int index = 0; index < count; index++) {
+    char *detailed = g_strdup_printf("conversation.choose(%d)", index);
+    g_menu_append(menu, titles[index], detailed);
+    g_free(detailed);
+  }
+  gtk_text_view_set_extra_menu(GTK_TEXT_VIEW(widget), count ? G_MENU_MODEL(menu) : NULL);
+  g_object_unref(menu);
 }
 
 char *polyvibe_monospace_family(void) {

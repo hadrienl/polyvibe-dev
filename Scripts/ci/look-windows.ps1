@@ -266,7 +266,7 @@ function Save-SessionScreens([string] $Mode) {
     $env:VIBE_ENABLE_MOCK_AGENT = 'only'
   }
   Expect 'the session is listed' { param($r) $r.sessions -gt 0 } 240
-  foreach ($screen in 'block', 'session', 'archived', 'archivedLeft', 'agent', 'drawer', 'ended', 'usage', 'notes', 'notesWindow', 'webEmpty', 'web', 'webQuestion', 'webTrace') {
+  foreach ($screen in 'block', 'session', 'archived', 'archivedLeft', 'agent', 'drawer', 'ended', 'usage', 'quotas', 'notes', 'notesWindow', 'webEmpty', 'web', 'webQuestion', 'webTrace') {
     Ask "screen $screen"
     Expect "the screen $screen, or why not" { param($r) $r.screen -eq $screen -or $r.screenProblem -eq $screen }
     Start-Sleep -Seconds 2
@@ -431,8 +431,8 @@ try {
     }
     if ($mode -eq 'light') {
       Save-LongLanguage 'uk' 760
-      # The least width at which Open Quickly keeps its words (`ShellTitleBar.wideEnough`).
-      Save-LongLanguage 'fr' 944
+      # Little more than Open Quickly needs to keep its words beside French menus (`ShellTitleBar.fit`).
+      Save-LongLanguage 'fr' 960
     }
     Save-SessionScreens $mode
     Assert-Stack $process "the screens of a session, $mode"
