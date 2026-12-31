@@ -217,10 +217,17 @@ public final class AsideEditing {
     self.pane = pane
     self.sessionID = sessionID
     messages = ConversationModel(sessionID: sessionID, measureUnits: { _ in [] })
-    messages.agentName =
-      pane.model.conversations.existingModel(for: sessionID)?.agentName ?? ""
+    messages.agentName = agentName
     follow()
     aside.seen()
+  }
+
+  /// The conversation's name for its agent, which it has once the agents are known.
+  private var agentName: String {
+    let model = pane.model
+    let known = model.conversations.existingModel(for: sessionID)?.agentName ?? ""
+    guard known.isEmpty else { return known }
+    return model.session(withID: sessionID)?.agent.flatMap { model.agentNames[$0.providerID] } ?? ""
   }
 
   /// The view is going away.
@@ -271,8 +278,7 @@ public final class AsideEditing {
     let whom: String
     switch quote.author {
     case .agent:
-      let agent = pane.model.conversations.existingModel(for: sessionID)?.agentName ?? ""
-      whom = String(localized: "Replying to \(agent)", bundle: .target("VibeConversationUI"))
+      whom = String(localized: "Replying to \(agentName)", bundle: .target("VibeConversationUI"))
     case .user:
       whom = String(
         localized: "Replying to your message", bundle: .target("VibeConversationUI"))

@@ -290,6 +290,21 @@ try {
     param($r) $r.aside.open -and -not $r.aside.detached -and $r.aside.hasKeyboard }
   Send '{ESC}'
   $null = Expect 'Escape closes it again' { param($r) -not $r.aside.open }
+  # From a message, whose control is under it.
+  Ask 'sample 6'
+  Start-Sleep -Seconds 1
+  Save-Screen 'aside-control'
+  Ask 'aside quote'
+  $null = Expect 'a message is asked about in the aside' {
+    param($r) $r.aside.open -and $r.aside.quote -and $r.aside.hasKeyboard }
+  Start-Sleep -Seconds 1
+  Save-Screen 'aside-quote'
+  Send '{ESC}'
+  $null = Expect 'Escape closes it once more' { param($r) -not $r.aside.open }
+  Ask 'select Background'
+  $null = Expect 'another session is shown' { param($r) $r.selected -eq 'Background' }
+  Ask 'select Front'
+  $null = Expect 'the session has its own conversation again' { param($r) $r.selected -eq 'Front' }
 
   Send '%+(0)'
   $null = Expect 'the sidebar is back' { param($r) $r.sidebarShown }

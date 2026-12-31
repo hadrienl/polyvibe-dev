@@ -851,10 +851,11 @@
 
     /// From an edge of the view to the column the conversation is read in.
     private var side: Int {
-      max((width - reserved - Int(theme.layout.contentWidth)) / 2, Self.sideMargin)
+      max((width - reserved - Int(theme.layout.contentWidth)) / 2, sideMargin)
     }
 
-    private static let sideMargin = 24
+    /// The least left on each side: less in the aside, a third as wide.
+    var sideMargin = 24
 
     /// The same on the right, with what the overview takes.
     private var rightSide: Int { side + reserved }
@@ -1233,7 +1234,7 @@
     }
 
     private func dressOverview() {
-      let margin = Double(Self.sideMargin)
+      let margin = Double(sideMargin)
       // The blocks follow one another: the space between two is in their height.
       driver?.dress(theme, margins: (margin, margin), spacing: 0)
     }

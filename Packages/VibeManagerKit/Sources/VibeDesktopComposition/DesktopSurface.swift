@@ -164,7 +164,7 @@ enum GnomeStyle {
         min-width: 34px; min-height: 34px; padding: 0; margin: 0 1px;
       }
       headerbar button.polyvibe-quick-open {
-        background: \(ink(7)); font-weight: normal; min-width: 260px; min-height: 32px;
+        background: \(ink(7)); font-weight: normal; min-width: 216px; min-height: 32px;
         padding: 0 12px;
       }
       headerbar button.polyvibe-requests { padding: 0 10px; }

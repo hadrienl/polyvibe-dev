@@ -40,7 +40,7 @@
         }
         .polyvibe-aside-card:focus-within { border-color: \(theme.accent.hex); }
         .polyvibe-aside-card textview, .polyvibe-aside-card textview > text {
-          background: none; color: \(theme.text.hex); \(family ?? "")
+          background: none; border-color: transparent; color: \(theme.text.hex); \(family ?? "")
         }
         .polyvibe-aside-card image { color: \(theme.text.hex); }
         button.polyvibe-aside-send {

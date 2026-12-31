@@ -414,9 +414,15 @@
       case "sample":
         if let count = Int(argument) {
           let session = model.selectedSessionID
-          Shell.shared.conversation.reader.show(
+          let sample =
             session.map { ConversationSample.model(count: count, of: $0) }
-              ?? ConversationSample.model(count: count))
+            ?? ConversationSample.model(count: count)
+          // Asked about as the session's own messages are (#921).
+          if let own = session.flatMap({ model.conversations.existingModel(for: $0) }) {
+            sample.offersAside = own.offersAside
+            sample.openAside = own.openAside
+          }
+          Shell.shared.conversation.reader.show(sample)
         }
       case "settings":
         let pages = Shell.shared.settings.value.groups.flatMap(\.pages)

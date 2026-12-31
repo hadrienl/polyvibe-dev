@@ -115,7 +115,7 @@ struct AsidePaneTests {
     let editing = pane.editing(for: opening)
     #expect(editing.contents.title == "Aside · " + model.sessionName(for: id))
     #expect(editing.contents.quote?.excerpt == "First line Second line")
-    #expect(editing.contents.quote?.title.hasPrefix("Replying to") == true)
+    #expect(editing.contents.quote?.title == "Replying to Mock Agent")
     let reader = ConversationReader()
     reader.show(editing.messages)
     editing.draft = "Is it true?"

@@ -220,6 +220,20 @@ ask "aside attach"
 aside "it goes back under its button" "a['open'] and not a['detached'] and a['hasKeyboard']"
 xdotool key Escape
 aside "Escape closes it again" "not a['open']"
+# From a message, whose control is under it.
+ask "sample 6"
+sleep 1
+shot aside-control
+ask "aside quote"
+aside "a message is asked about in the aside" "a['open'] and a['quote'] and a['hasKeyboard']"
+sleep 1
+shot aside-quote
+xdotool key Escape
+aside "Escape closes it once more" "not a['open']"
+ask "select Background"
+expect "another session is shown" "r['selected'] == 'Background'"
+ask "select Front"
+expect "the session has its own conversation again" "r['selected'] == 'Front'"
 
 # The sidebar folded, the palette is out of sight: the request opens it.
 xdotool key alt+shift+0

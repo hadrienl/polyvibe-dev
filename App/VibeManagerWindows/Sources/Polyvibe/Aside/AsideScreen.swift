@@ -64,6 +64,9 @@
     private func makeConversation() -> NativeConversationView {
       let native = NativeConversationView()
       native.setName(AsidePane.title)
+      #if os(Linux)
+        native.sideMargin = 14
+      #endif
       native.perform = { [weak reader] in reader?.perform($0) }
       native.reachedTop = { [weak reader] in reader?.showEarlier() }
       native.reachedEnd = { [weak reader] in reader?.showLater() }
