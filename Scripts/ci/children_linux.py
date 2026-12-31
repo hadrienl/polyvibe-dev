@@ -116,11 +116,25 @@ def run(proof):
     proof.expect("Right shows them", lambda r: names(r) == shown)
     proof.key("Left")
     proof.expect("Left folds them", lambda r: names(r) == folded)
-    # Its menu: GTK 4.14 gives no name to the entries, so the last but one is chosen, from the first.
+    # Its menu: each entry has a name, and Escape gives the keyboard back to the row (#896).
     time.sleep(1)
     proof.key("shift+F10")
     time.sleep(1.5)
     proof.shot("menu")
+    entries = [name for _, name, _ in elements("menu item", "check menu item", "radio menu item")]
+    if "Show Children" not in entries or not all(entries):
+        sys.exit(f"FAILED: the entries of the row's menu have no name: {entries}")
+    print(f"OK: a screen reader is given the entries of the row's menu: {entries}", flush=True)
+    proof.key("Escape")
+    time.sleep(1)
+    row = proof.focused()
+    if row is None or row["role"] != "list item" or not row["name"].startswith("Session 1, "):
+        proof.shot("failed")
+        sys.exit(f"FAILED: Escape in the row's menu gives the keyboard to {row}")
+    print("OK: Escape in the row's menu gives the keyboard back to the row", flush=True)
+    # The last but one is chosen, from the first.
+    proof.key("shift+F10")
+    time.sleep(1.5)
     proof.key("Up", "Up", "Return")
     proof.expect("Show Children in the row's menu shows them", lambda r: names(r) == shown)
     time.sleep(1)

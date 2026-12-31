@@ -204,4 +204,8 @@ void polyvibe_main_queue_serve(void);
 /// No tooltip once the pointer has left the application's windows (#928). Once.
 void polyvibe_tooltips_follow_pointer(void);
 
+/// The entries of every menu have a name for a screen reader (#896): GTK 4.14 gives them the one of a
+/// label it leaves out of what is read. Once.
+void polyvibe_menus_name_entries(void);
+
 #endif

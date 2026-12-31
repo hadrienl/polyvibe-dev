@@ -27,7 +27,7 @@
     #endif
 
     private var settingsSize: (width: Int, height: Int) {
-      Shell.sizeOnScreen(width: 960, height: 760)
+      Shell.sizeOnScreen(width: Look.settingsSize.width, height: Look.settingsSize.height)
     }
 
     /// "Polyvibe #159" in a local build (`local-build.sh`, `local-build.ps1`), so that copies side by

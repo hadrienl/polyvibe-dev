@@ -134,10 +134,11 @@
 
     /// GTK's main loop is the process's: nothing to keep, but it is told to serve the main actor
     /// at once, which GtkBackend does every 50 ms. Its tooltips wait for the pointer to be
-    /// over a window of the application.
+    /// over a window of the application, and its menus name their entries.
     static func prepare(window _: NativeWindow) {
       polyvibe_main_queue_serve()
       polyvibe_tooltips_follow_pointer()
+      polyvibe_menus_name_entries()
     }
 
     /// Calls `handler` each time the window's frame clock has painted a frame (`after-paint`),

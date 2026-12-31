@@ -158,6 +158,45 @@ long_language() {
   kill "$app" && wait "$app" 2>/dev/null || true
   app=
 }
+# GNOME's fractional scales, which X11 does not have: under sway, on Wayland (#896).
+scales() {
+  local runtime socket ipc sway percent
+  runtime="$work/runtime"
+  mkdir -m 700 "$runtime"
+  printf '%s\n' 'output HEADLESS-1 resolution 2600x1600 scale 1.25' 'default_border none' \
+    'for_window [title=".*"] floating enable' >"$work/sway.conf"
+  env -u DISPLAY -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$runtime" WLR_BACKENDS=headless \
+    WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c "$work/sway.conf" >"$output/sway.log" 2>&1 &
+  sway=$!
+  pids+=("$sway")
+  for _ in $(seq 1 50); do
+    socket=$(find "$runtime" -name 'wayland-?' -printf '%f')
+    ipc=$(find "$runtime" -name 'sway-ipc.*.sock')
+    [[ -z "$socket" || -z "$ipc" ]] || break
+    sleep 0.2
+  done
+  [[ -n "$socket" && -n "$ipc" ]] || fail "sway did not start"
+  export VIBE_DATA_DIRECTORY="$work/data-light-6" POLYVIBE_CREATION_REPORT="$work/report-scales.json"
+  env -u DISPLAY XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket" GDK_BACKEND=wayland \
+    "$executable" >"$output/app-scales.log" 2>&1 &
+  app=$!
+  expect "r['sessions'] == 6"
+  ask "sample 8"
+  for percent in 125 150; do
+    swaymsg -s "$ipc" output HEADLESS-1 scale "${percent:0:1}.${percent:1}" >/dev/null
+    sleep 3
+    XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket" grim "$output/linux-scale-$percent.png"
+    echo "OK: scale-$percent"
+  done
+  ask "page conversation"
+  expect "r['settings'] == 'conversation'"
+  sleep 2
+  XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket" grim "$output/linux-scale-150-settings.png"
+  echo "OK: scale-150-settings"
+  kill "$app" && wait "$app" 2>/dev/null || true
+  app=
+  kill "$sway" && wait "$sway" 2>/dev/null || true
+}
 /usr/bin/python3 "$repository/Scripts/ci/web-pages.py" 8506 8507 2>"$output/pages.log" &
 pids+=($!)
 for mode in light dark; do
@@ -232,6 +271,7 @@ print(json.load(open(sys.argv[1]))["settingsPages"])' "$POLYVIBE_CREATION_REPORT
   if [[ "$mode" == light ]]; then
     long_language
     request_screens uk uk
+    scales
   fi
   session_screens "$mode"
   request_screens "$mode"
