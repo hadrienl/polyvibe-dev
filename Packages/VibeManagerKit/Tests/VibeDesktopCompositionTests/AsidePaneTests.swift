@@ -29,6 +29,11 @@ struct AsidePaneTests {
     }
   }
 
+  @MainActor
+  private final class Log {
+    var openings: [AsidePane.Opening?] = []
+  }
+
   private static func compose() async throws -> Composed {
     let data = FileManager.default.temporaryDirectory
       .appendingPathComponent("VibeAside-\(UUID().uuidString)", isDirectory: true)
@@ -70,8 +75,8 @@ struct AsidePaneTests {
         == AsidePane.Button(
           title: "Aside", tooltip: "Aside", spokenState: "", exists: false, hasNewAnswer: false,
           isEnabled: true))
-    var openings: [AsidePane.Opening?] = []
-    pane.onOpeningChanged { openings.append(pane.opening) }
+    let log = Log()
+    pane.onOpeningChanged { log.openings.append(pane.opening) }
     pane.toggle()
     let opening = try #require(pane.opening)
     #expect(!opening.isDetached && opening.takesKeyboard)
@@ -84,7 +89,7 @@ struct AsidePaneTests {
     #expect(editing.draft.isEmpty && editing.contents.isWaiting)
     pane.popoverClosed(opening)
     editing.end()
-    #expect(openings == [opening, nil])
+    #expect(log.openings == [opening, nil])
     #expect(await Self.eventually { pane.button.hasNewAnswer })
     #expect(pane.button.exists && pane.button.spokenState == "New answer")
 

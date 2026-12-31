@@ -101,7 +101,7 @@ struct ConversationTextBuilderTests {
     }
     let empty = builder.block(.entry(ConversationEntry(id: "e", content: .agentText(" "))))
     #expect(!empty.offersAside)
-    let call = ToolCall(callID: "c", name: "Bash", input: .other(summary: nil))
+    let call = ToolCall(callID: "c", kind: .edit)
     let tool = builder.block(.entry(ConversationEntry(id: "t", content: .tool(call))))
     #expect(!tool.offersAside)
     #expect(tool.paragraphs.flatMap(\.spans).allSatisfy { $0.action != .aside("t") })
