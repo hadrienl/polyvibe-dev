@@ -235,6 +235,8 @@ public final class ConversationOverviewDriver {
     }
     let previous = state
     state = next
+    // A moment asked for while the history is read is brought up once it is (#924).
+    if reader.awaitsHistory { state.reveals = previous.reveals }
     if isNew || next.isShown != previous.isShown { place() }
     guard page != nil else { return }
     if isNew || next.unseen != previous.unseen { page?.showWayToEnd(next.unseen) }

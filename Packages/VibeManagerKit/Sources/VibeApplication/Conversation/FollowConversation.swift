@@ -739,8 +739,9 @@ public actor FollowConversation {
     switch chunk {
     case .reset:
       reading.position = nil
-      if reading.hasLoaded {
-        // Read again from its start, what it showed staying until the new reading caught up.
+      if reading.hasLoaded, reading.isRereading || !reading.isCatchingUp {
+        // Read again from its start, what it showed staying until the new reading caught up. Not
+        // when its first reading had not: the start of a history is not worth keeping (#924).
         reading.isRereading = true
         reading.rereadDecoder = nil
       } else {

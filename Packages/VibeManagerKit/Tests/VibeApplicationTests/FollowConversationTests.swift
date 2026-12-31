@@ -137,6 +137,7 @@ private struct PiecesTail: TranscriptTailing {
   }
   func read(_ file: URL) async -> [TranscriptRecord] { [] }
 
+  func reset() { pieces.continuation.yield(.reset) }
   func write(_ lines: [String], isCaughtUp: Bool) {
     pieces.continuation.yield(
       .records(lines.map(TranscriptRecord.init(text:)), isCaughtUp: isCaughtUp))
@@ -295,11 +296,16 @@ struct FollowConversationTests {
     let start = await next(&iterator) { $0.entries.count == 2 }
     #expect(start?.availability == .available)
     #expect(start?.isReadingHistory == true)
+    // Replaced before its end was read: still a first reading, of the new file.
+    tail.reset()
+    tail.write(["user:again"], isCaughtUp: false)
+    let again = await next(&iterator) { $0.entries.count == 1 }
+    #expect(again?.isReadingHistory == true)
     tail.write([], isCaughtUp: true)
     let end = await next(&iterator) { !$0.isReadingHistory }
-    #expect(end?.entries.count == 2)
+    #expect(end?.entries.count == 1)
     tail.write(["agent:more"], isCaughtUp: true)
-    let live = await next(&iterator) { $0.entries.count == 3 }
+    let live = await next(&iterator) { $0.entries.count == 2 }
     #expect(live?.isReadingHistory == false)
   }
 
