@@ -131,8 +131,8 @@ public final class ConversationOverviewDriver {
     init() {}
 
     @MainActor
-    init(_ model: ConversationModel) {
-      isShown = model.usesMoments && !model.blocks.isEmpty
+    init(_ model: ConversationModel, awaitsHistory: Bool) {
+      isShown = model.usesMoments && !model.blocks.isEmpty && !awaitsHistory
       compresses = model.appearance.compressesOlderOverview
       hidden = model.appearance.hiddenMomentKinds
       blocks = model.blocksRevision
@@ -225,7 +225,7 @@ public final class ConversationOverviewDriver {
     let token = tracking
     let model = model
     let next = Observation.withObservationTracking {
-      model.map { State($0) } ?? State()
+      model.map { State($0, awaitsHistory: reader.awaitsHistory) } ?? State()
     } onChange: { [weak self] in
       // Called as the change begins: the model is read again once it is made.
       Task { @MainActor [weak self] in

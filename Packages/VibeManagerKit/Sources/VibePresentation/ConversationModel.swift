@@ -567,7 +567,7 @@ public final class ConversationModel {
 
   package func received(_ snapshot: ConversationSnapshot) {
     if isRereading {
-      guard snapshot.availability != .loading else {
+      guard snapshot.availability != .loading, !snapshot.isReadingHistory else {
         // Passed over: the next one's changes are counted from this one, never seen here.
         lastRevision = nil
         return
