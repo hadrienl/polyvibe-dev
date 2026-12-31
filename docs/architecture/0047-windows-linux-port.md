@@ -2282,8 +2282,8 @@ as the Mac (`ConversationWorkspace.show`), and writes it as text into one native
   a transcript names (ADR 0025); the name shows the file in its folder.
 - **Tables on Linux:** the rows stay lines of the text, for the selection, a copy and Orca. When the
   words do not fit, `ConversationTableColumns` gives the narrow columns their width and shares what is left:
-  the row's line then has no height nor colour, and its cells are drawn over it by Pango, wrapped. They are
-  laid out again when the column changes width. Such a row is selected whole. A table that fits keeps its tabs.
+  the row's line then has no height nor colour (an alpha of 1/255: GTK draws an alpha of 0 opaque), and
+  its cells are drawn over it by Pango, wrapped. They are laid out again when the column changes width. Such a row is selected whole. A table that fits keeps its tabs.
 - **Bookmarks on a passage:** `ConversationPassages` numbers the paragraphs, items, blocks of code and
   tables of a message as the Mac does, and cuts a message the user typed at its blank lines, so that a
   bookmark set there is found again here. The tag is offered
