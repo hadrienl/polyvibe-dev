@@ -1,5 +1,6 @@
 import Foundation
 import VibeApplication
+import VibeDomain
 
 /// The sandbox a launch in Manual or in Auto holds Codex to, for every conversation of its process.
 ///
