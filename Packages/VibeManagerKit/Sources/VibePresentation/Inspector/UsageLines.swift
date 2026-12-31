@@ -9,7 +9,7 @@ import VibeDomain
 struct UsageLines {
   let agentNames: [String: String]
   let now: Date
-  var locale = Locale.current
+  var locale = Locale.interface
 
   // MARK: - The context
 

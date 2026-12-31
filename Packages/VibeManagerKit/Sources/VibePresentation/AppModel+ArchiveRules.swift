@@ -77,7 +77,7 @@ extension AppModel {
     return ArchiveRuleContext(
       now: archiveRules?.now() ?? Date(), timeZone: calendar.timeZone,
       firstWeekday: calendar.firstWeekday,
-      language: Locale.current.language.minimalIdentifier,
+      language: Locale.interface.language.minimalIdentifier,
       palette: appearancePalette.offered.swatches.map {
         ArchiveRuleContext.Color(name: vocabulary.colorNames[$0.hex] ?? $0.hex, hex: $0.hex)
       },

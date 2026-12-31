@@ -149,11 +149,11 @@ package struct AgentHistoryPresentation: Equatable {
   }
 
   private static func shown(_ date: Date) -> String {
-    date.formatted(date: .abbreviated, time: .shortened)
+    date.interfaceText(date: .abbreviated, time: .shortened)
   }
 
   private static func spoken(_ date: Date) -> String {
-    date.formatted(date: .long, time: .shortened)
+    date.interfaceText(date: .long, time: .shortened)
   }
 
   /// The size of what was handed over: “1.2 KiB”.

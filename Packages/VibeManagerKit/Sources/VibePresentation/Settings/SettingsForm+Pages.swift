@@ -468,7 +468,7 @@ public enum SettingsForm {
         control: .choice(
           selection: usage.currencyCode,
           options: CostCurrency.codes.map {
-            SettingsOption(id: $0, title: .verbatim(currencyName(of: $0, locale: .current)))
+            SettingsOption(id: $0, title: .verbatim(currencyName(of: $0, locale: .interface)))
           },
           set: { usage.currencyCode = $0 })),
     ]

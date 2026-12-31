@@ -101,7 +101,7 @@ public final class ArchiveRulesModel {
 
   /// The explanation of rules and protections, in the application's language.
   public var explanation: ArchiveRuleExplanation {
-    ArchiveRuleExplanation(vocabulary: vocabulary(), calendar: calendar(), locale: .current)
+    ArchiveRuleExplanation(vocabulary: vocabulary(), calendar: calendar(), locale: .interface)
   }
 
   public var lines: [Line] {

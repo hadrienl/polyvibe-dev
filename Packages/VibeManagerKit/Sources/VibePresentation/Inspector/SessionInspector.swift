@@ -285,7 +285,7 @@ public final class SessionInspector {
       figures: usage.sessionUsage[session.id],
       percent: usage.contextWindows[session.id]?.percentUsed,
       family: usage.familyUsage[session.id])
-    let locale = Locale.current
+    let locale = Locale.interface
     return InspectorStatusBar.Usage(
       title: summary.label(locale: locale),
       titleWithoutCost: summary.labelWithoutCost(locale: locale),

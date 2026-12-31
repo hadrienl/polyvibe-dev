@@ -1,5 +1,6 @@
 import Foundation
 import VibeApplication
+import VibeDomain
 
 /// Settings › Voice on Windows and Linux (#511): the Mac's page (`DictationSettingsView`) as rows.
 /// The names of the voices are the Mac's model's: Windows reads with its own and Linux with Piper's,
@@ -99,7 +100,7 @@ extension SettingsForm {
           "Not downloaded · \(bytes(variant.downloadSize))", bundle: .module)
       if isSelected, case .downloading(let fraction) = dictation.phase {
         control = .value(
-          .verbatim(fraction.formatted(.percent.precision(.fractionLength(0)))))
+          .verbatim(fraction.formatted(.percent.precision(.fractionLength(0)).locale(.interface))))
         buttons.append(
           SettingsButton(id: "cancel", title: cancelTitle) { dictation.cancel() })
       } else if isSelected, dictation.phase == .preparing {
@@ -196,7 +197,7 @@ extension SettingsForm {
       switch readAloud.phase {
       case .downloading(let fraction):
         control = .value(
-          .verbatim(fraction.formatted(.percent.precision(.fractionLength(0)))))
+          .verbatim(fraction.formatted(.percent.precision(.fractionLength(0)).locale(.interface))))
         buttons.append(cancel)
       case .preparing:
         control = .value(.verbatim("…"))
@@ -241,7 +242,7 @@ extension SettingsForm {
   /// Languages by their codes, named in the user's language, in its alphabetical order.
   private static func languages(_ codes: [String]) -> [SettingsOption] {
     codes
-      .map { ($0, Locale.current.localizedString(forLanguageCode: $0) ?? $0) }
+      .map { ($0, Locale.interface.localizedString(forLanguageCode: $0) ?? $0) }
       .map { (code: $0.0, name: $0.1.prefix(1).uppercased() + $0.1.dropFirst()) }
       .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
       .map { SettingsOption(id: $0.code, title: .verbatim($0.name)) }

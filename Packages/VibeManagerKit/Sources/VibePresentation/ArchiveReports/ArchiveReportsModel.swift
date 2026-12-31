@@ -209,7 +209,7 @@ public final class ArchiveReportsModel {
   }
 
   /// The language the paragraph is written in: the application's.
-  static var language: String { Locale.current.language.minimalIdentifier }
+  static var language: String { Locale.interface.language.minimalIdentifier }
 
   // MARK: Clearing
 

@@ -1,4 +1,5 @@
 import Foundation
+import VibeDomain
 
 /// How a tool call, or a group of them, reads folded: an icon, a title, and a word on how it went.
 public struct ToolCallTitle: Hashable, Sendable {
@@ -153,7 +154,7 @@ public enum ToolCallSummary {
       let listed = names.isEmpty ? nil : ListFormatter.localizedString(byJoining: names)
     #else
       // No ListFormatter outside Apple's platforms (#484): Foundation's list style.
-      let listed = names.isEmpty ? nil : names.formatted(.list(type: .and))
+      let listed = names.isEmpty ? nil : names.formatted(.list(type: .and).locale(.interface))
     #endif
     let title: String
     switch first.kind {

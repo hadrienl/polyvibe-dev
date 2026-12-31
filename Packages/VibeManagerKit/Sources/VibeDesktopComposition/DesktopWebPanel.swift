@@ -607,7 +607,7 @@ public final class DesktopWebPanel {
         comment: "Who acted in the web view: the session's aside, not its agent.") : ""
     let (decision, tone) = decision(of: record)
     return WebPanelContent.Trace.Line(
-      id: record.id, time: record.date.formatted(date: .omitted, time: .standard),
+      id: record.id, time: record.date.interfaceText(date: .omitted, time: .standard),
       tool: record.count > 1 ? "\(record.tool) ×\(record.count)" : record.tool,
       target: [aside, record.origin, record.target].filter { !$0.isEmpty }.joined(separator: " "),
       decision: decision, tone: tone)

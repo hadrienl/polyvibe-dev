@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import VibeApplication
+import VibeDomain
 
 /// The page of the avatars on Windows and Linux (#510): what its window shows of the library, and
 /// what its buttons do. The Mac's view (#154) holds the same state itself.
@@ -495,7 +496,7 @@ public final class AvatarPagePresentation<Image: Equatable> {
     if entry.id == .default { return AvatarPageWording.shipped }
     guard let manifest = entry.manifest else { return AvatarPageWording.cannotBeRead }
     let date = (manifest.createdAt ?? entry.addedAt).formatted(
-      .dateTime.day().month(.abbreviated).year())
+      .dateTime.day().month(.abbreviated).year().locale(.interface))
     switch manifest.source {
     case .generated:
       let agent = AvatarLibraryPresentation.agentName(manifest.provider ?? "", avatars: library)
@@ -516,6 +517,6 @@ public final class AvatarPagePresentation<Image: Equatable> {
   }
 
   private static func time(_ date: Date) -> String {
-    date.formatted(date: .omitted, time: .shortened)
+    date.interfaceText(date: .omitted, time: .shortened)
   }
 }

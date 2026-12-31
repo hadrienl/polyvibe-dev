@@ -1,5 +1,6 @@
 import Foundation
 import VibeApplication
+import VibeDomain
 import VibePresentation
 
 /// The Updates page of the settings outside the Mac (#515): `UpdatesSettingsView` as rows, on the
@@ -139,7 +140,8 @@ public enum UpdatesForm {
 
   private static func status(_ updates: UpdatesModel) -> SettingsText {
     if let download = updates.download {
-      let part = download.fraction.formatted(.percent.precision(.fractionLength(0)))
+      let part = download.fraction.formatted(
+        .percent.precision(.fractionLength(0)).locale(.interface))
       return ui(
         LocalizedStringResource(
           "Downloading version \(download.version): \(part)", bundle: .module,
@@ -158,7 +160,7 @@ public enum UpdatesForm {
     if let last = updates.lastCheck {
       return ui(
         LocalizedStringResource(
-          "Last checked \(last.formatted(date: .abbreviated, time: .shortened))",
+          "Last checked \(last.interfaceText(date: .abbreviated, time: .shortened))",
           bundle: .target("VibeUI")))
     }
     return ui(LocalizedStringResource("Never checked", bundle: .target("VibeUI")))

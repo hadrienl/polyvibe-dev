@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import VibeApplication
+import VibeDomain
 import VibePresentation
 
 /// The settings' page of the alert sounds (#508) outside the Mac: `AlertSoundLibraryView` and
@@ -102,7 +103,7 @@ public final class AlertSoundsForm {
       id: "sound-\(choice.rawValue)", title: .verbatim(DisplaySafeText.visible(entry.name)),
       detail: .verbatim(
         AlertSoundPresentation.origin(of: choice, in: sounds) + " · "
-          + AlertSoundPresentation.duration(entry.duration, locale: .current)),
+          + AlertSoundPresentation.duration(entry.duration, locale: .interface)),
       control: .text, buttons: buttons)
     guard entry.recipe != nil, sounds.selectedEntry?.id == id else { return [row] }
     return [row] + changeRows(entry)

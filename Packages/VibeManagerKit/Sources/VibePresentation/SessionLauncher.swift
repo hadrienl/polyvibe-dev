@@ -1001,7 +1001,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
     previous: String,
     at date: Date
   ) -> String {
-    let stamp = date.formatted(date: .abbreviated, time: .shortened)
+    let stamp = date.interfaceText(date: .abbreviated, time: .shortened)
     let what: String
     switch plan.mode {
     case .resumeWithModel:
@@ -1040,7 +1040,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// Dim, on its own lines, and it says which of the three restarts this was: a user who reads
   /// "new process" knows the agent above has not been told any of it.
   package static func separator(for mode: SessionRestartMode, at date: Date) -> String {
-    let stamp = date.formatted(date: .abbreviated, time: .shortened)
+    let stamp = date.interfaceText(date: .abbreviated, time: .shortened)
     let what: String
     switch mode {
     case .firstLaunch:
@@ -1070,7 +1070,7 @@ public final class SessionLauncher: SessionRuntime, SessionRestarting, SessionHa
   /// The line written into the terminal above an agent restarted onto its updated CLI (#409):
   /// the output above it is the previous build's.
   package static func updateSeparator(for update: AgentUpdate, at date: Date) -> String {
-    let stamp = date.formatted(date: .abbreviated, time: .shortened)
+    let stamp = date.interfaceText(date: .abbreviated, time: .shortened)
     let title = String(
       localized: "separator.update", defaultValue: "Update", bundle: .module,
       comment:

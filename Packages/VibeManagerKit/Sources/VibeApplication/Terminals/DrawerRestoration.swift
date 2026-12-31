@@ -1,4 +1,5 @@
 import Foundation
+import VibeDomain
 
 /// What putting a side terminal back looks like (#43), decided without a process.
 ///
@@ -83,7 +84,7 @@ public enum DrawerRestoration {
   /// "── Resumed · 26 Sep 2026 at 09:12 · new shell ──", dim and on its own lines, like the line
   /// over a restarted agent.
   public static func separator(for resumption: Resumption, at date: Date) -> String {
-    let stamp = date.formatted(date: .abbreviated, time: .shortened)
+    let stamp = date.interfaceText(date: .abbreviated, time: .shortened)
     let title: String
     switch resumption {
     case .resumed:

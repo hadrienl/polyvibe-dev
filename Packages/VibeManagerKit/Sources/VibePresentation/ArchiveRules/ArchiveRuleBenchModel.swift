@@ -152,7 +152,8 @@ public final class ArchiveRuleBenchModel: Identifiable {
   public var calendarMarks: [Date] {
     var marks: [Date] = []
     var cursor = start
-    while let next = calendar.timeZone.nextDaylightSavingTimeTransition(after: cursor), next <= end {
+    while let next = calendar.timeZone.nextDaylightSavingTimeTransition(after: cursor), next <= end
+    {
       marks.append(next)
       cursor = next
     }
@@ -183,7 +184,7 @@ public final class ArchiveRuleBenchModel: Identifiable {
 
   public var counter: String {
     let date = cursor.formatted(
-      .dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+      .dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute().locale(.interface))
     let standings = sessions.map(standing(of:))
     let archived = standings.filter { $0 == .archived }.count
     let skipped = standings.filter { $0 == .skipped }.count
@@ -196,11 +197,12 @@ public final class ArchiveRuleBenchModel: Identifiable {
   }
 
   private func day(_ date: Date) -> String {
-    date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(.interface))
   }
 
   private func dayAndTime(_ date: Date) -> String {
-    date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+    date.formatted(
+      .dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute().locale(.interface))
   }
 
   /// Why a session ends where it does, in one sentence — never the rule's text.
@@ -236,7 +238,8 @@ public final class ArchiveRuleBenchModel: Identifiable {
       sentences.append(
         String(
           localized: "Archived on \(date) by “\(archival.ruleName)”.", bundle: .module,
-          comment: "The test bench of archive rules: when and by which rule a session is archived."))
+          comment: "The test bench of archive rules: when and by which rule a session is archived.")
+      )
     } else if outcome.skips[session.id] == nil {
       sentences.append(neverSentence(session))
     }
@@ -249,12 +252,14 @@ public final class ArchiveRuleBenchModel: Identifiable {
           sentences.append(
             String(
               localized: "Changed: the version before archived it on \(date).", bundle: .module,
-              comment: "The test bench of archive rules: a session whose fate the new version changed."))
+              comment:
+                "The test bench of archive rules: a session whose fate the new version changed."))
         } else {
           sentences.append(
             String(
               localized: "Changed: the version before never archived it.", bundle: .module,
-              comment: "The test bench of archive rules: a session whose fate the new version changed."))
+              comment:
+                "The test bench of archive rules: a session whose fate the new version changed."))
         }
       }
     }

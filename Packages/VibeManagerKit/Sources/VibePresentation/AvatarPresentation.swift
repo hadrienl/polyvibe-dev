@@ -1,5 +1,6 @@
 import Foundation
 import VibeApplication
+import VibeDomain
 
 /// What the avatar screen says (#41): the names of the expressions, why an agent cannot draw, and
 /// why an avatar was not accepted — each problem in a sentence that says what to do.
@@ -84,7 +85,7 @@ public enum AvatarPresentation {
     case .archive(let problem):
       return message(for: problem)
     case .storedAvatar(let missing) where !missing.isEmpty:
-      let names = missing.map(name).formatted(.list(type: .and))
+      let names = missing.map(name).formatted(.list(type: .and).locale(.interface))
       return LocalizedStringResource(
         "Your avatar lacks expressions this version shows (\(names)): the default one is shown until they are generated.",
         bundle: .module, comment: "The kept avatar is incomplete.")
