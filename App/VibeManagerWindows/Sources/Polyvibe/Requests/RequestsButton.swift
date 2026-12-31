@@ -115,19 +115,21 @@
         native.verticalAlignment = .center
         native.visibility = .collapsed
         native.click.addHandler { [weak self, weak model] _, _ in
-          MainActor.assumeIsolated {
-            // A key held presses it again and again.
-            guard let self, !self.isPressed else { return }
-            self.isPressed = true
-            Self.onceKeysAreUp { [weak self] in
-              guard let self else { return }
-              self.isPressed = false
-              // Answered elsewhere meanwhile, the keyboard would go to another request.
-              if self.isShown { model?.focusRequestPalette() }
-            }
-          }
+          MainActor.assumeIsolated { self?.press(model) }
         }
         watch(model)
+      }
+
+      /// A key held presses it again and again.
+      private func press(_ model: AppModel?) {
+        guard !isPressed else { return }
+        isPressed = true
+        Self.onceKeysAreUp { [weak self, weak model] in
+          guard let self else { return }
+          self.isPressed = false
+          // Answered elsewhere meanwhile, the keyboard would go to another request.
+          if self.isShown { model?.focusRequestPalette() }
+        }
       }
 
       /// WinUI presses a button as Enter goes down.

@@ -19,6 +19,7 @@ from gi.repository import Atspi  # noqa: E402
 
 PID = int(sys.argv[1])
 OUTPUT = pathlib.Path(sys.argv[2])
+BUTTON = "push button"
 REPORT = pathlib.Path(os.environ["POLYVIBE_CREATION_REPORT"])
 STATES = {
     "focused": Atspi.StateType.FOCUSED, "checked": Atspi.StateType.CHECKED,
@@ -221,6 +222,21 @@ def translated():
     settings(window=None, with_tabs=False)
 
 
+def requests():
+    """A request that waits: in the palette, then on its button, the sidebar folded (#922)."""
+    ask("ask Reader")
+    expect("the request is in the palette", lambda r: r["cards"] == ["Reader"])
+    time.sleep(1)
+    take("palette", with_tabs=False)
+    key("alt+shift+0")
+    expect("a button says it, the sidebar folded",
+           lambda r: not r["sidebarShown"] and r["requestsButton"] == "Pending requests: 1")
+    reach("Pending requests: 1", "push button")
+    take("requests-button", with_tabs=False)
+    key("Return")
+    expect("it shows the palette", lambda r: r["sidebarShown"] and not r["requestsButton"])
+
+
 def main():
     expect("the sessions are shown", lambda r: r["sessions"] and r["active"], 90)
     if "A11Y_LANGUAGE" in os.environ:
@@ -267,17 +283,17 @@ def main():
     shot("long-message")
     ask("compose 0")
     expect("the field is empty again", lambda r: not r["composerText"])
-    reach("Quotas, no figure yet", "push button")
+    reach("Quotas, no figure yet", BUTTON)
     key("Return")
     expect("the quotas open", lambda r: r["quotasOpen"])
     time.sleep(1)
     take("quotas", with_tabs=False)
     key("Escape")
     expect("the quotas close", lambda r: not r["quotasOpen"])
-    reach("Show Web View", "push button")
+    reach("Show Web View", BUTTON)
     # The usage goes from "0 min" to "< 1 min" when it is counted again, every thirty seconds.
     for name, screen in (("Usage, ", "usage"), ("Session Notes, Empty", "notes")):
-        reach(name, "push button", starts=screen == "usage")
+        reach(name, BUTTON, starts=screen == "usage")
         key("Return")
         time.sleep(1)
         take(screen, with_tabs=False)
@@ -292,17 +308,7 @@ def main():
     key("Return")
     expect("it goes to the session", lambda r: r["stage"] == "none" and r["selected"] != "Reader")
 
-    ask("ask Reader")
-    expect("the request is in the palette", lambda r: r["cards"] == ["Reader"])
-    time.sleep(1)
-    take("palette", with_tabs=False)
-    key("alt+shift+0")
-    expect("a button says it, the sidebar folded",
-           lambda r: not r["sidebarShown"] and r["requestsButton"] == "Pending requests: 1")
-    reach("Pending requests: 1", "push button")
-    take("requests-button", with_tabs=False)
-    key("Return")
-    expect("it shows the palette", lambda r: r["sidebarShown"] and not r["requestsButton"])
+    requests()
 
     ask("announce Heard by Orca")
     expect("it is announced", lambda r: r["announced"] == "Heard by Orca")
