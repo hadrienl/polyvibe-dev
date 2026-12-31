@@ -85,7 +85,8 @@ struct CodexAgentProviderTests {
         locator: AgentTranscriptLocator(codexSessions: root),
         now: { Date(timeIntervalSince1970: 1_796_800_000) }))
 
-    var request = AgentLaunchRequest(workingDirectoryPath: "/tmp", resume: .identifier(id))
+    var request = AgentLaunchRequest(
+      workingDirectoryPath: hostPath("/tmp"), resume: .identifier(id))
     let cli = try await agent.launchPlan(for: request)
     let separator = try #require(cli.arguments.firstIndex(of: "--"))
     #expect(cli.arguments[..<separator].suffix(2) == ["-c", #"approvals_reviewer="user""#])
