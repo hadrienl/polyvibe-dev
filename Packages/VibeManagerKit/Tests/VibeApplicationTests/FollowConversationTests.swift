@@ -128,6 +128,21 @@ private actor ScriptedTail: TranscriptTailing {
   }
 }
 
+/// A transcript handed over in the pieces the test gives.
+private struct PiecesTail: TranscriptTailing {
+  private let pieces = AsyncStream<TranscriptChunk>.makeStream()
+
+  func follow(_ file: URL, from position: TranscriptPosition?) -> AsyncStream<TranscriptChunk> {
+    pieces.stream
+  }
+  func read(_ file: URL) async -> [TranscriptRecord] { [] }
+
+  func write(_ lines: [String], isCaughtUp: Bool) {
+    pieces.continuation.yield(
+      .records(lines.map(TranscriptRecord.init(text:)), isCaughtUp: isCaughtUp))
+  }
+}
+
 /// Files that appear while the test runs.
 private final class FileList: @unchecked Sendable {
   private let lock = NSLock()
@@ -264,6 +279,28 @@ struct FollowConversationTests {
     await tail.replace(file, with: ["user:again"])
     let third = await next(&iterator) { $0.entries.count == 1 }
     #expect(third?.entries.first?.content == .userPrompt("again", attachments: []))
+  }
+
+  @Test("A long history read in pieces says so until its end, which may add nothing (#924)")
+  func readingHistory() async throws {
+    let file = URL(fileURLWithPath: "/t/long.jsonl")
+    let tail = PiecesTail()
+    let follow = FollowConversation(
+      agents: Registry(providers: [LineProvider(descriptor: alpha, files: [file])]), tail: tail,
+      refreshInterval: .milliseconds(100), publishInterval: .milliseconds(10))
+    let session = WorkSession(
+      name: "S", agent: SessionAgentConfiguration(providerID: "alpha", resumeIdentifier: "long"))
+    var iterator = await follow.follow(session).makeAsyncIterator()
+    tail.write(["user:hi", "agent:hello"], isCaughtUp: false)
+    let start = await next(&iterator) { $0.entries.count == 2 }
+    #expect(start?.availability == .available)
+    #expect(start?.isReadingHistory == true)
+    tail.write([], isCaughtUp: true)
+    let end = await next(&iterator) { !$0.isReadingHistory }
+    #expect(end?.entries.count == 2)
+    tail.write(["agent:more"], isCaughtUp: true)
+    let live = await next(&iterator) { $0.entries.count == 3 }
+    #expect(live?.isReadingHistory == false)
   }
 
   @Test("A file emptied: its conversation is emptied, not left as it was (#249)")

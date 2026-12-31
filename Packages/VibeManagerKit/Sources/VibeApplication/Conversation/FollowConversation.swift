@@ -22,6 +22,9 @@ public struct ConversationSnapshot: Hashable, Sendable {
   /// How many entries, from the first, are the same as in the publication `revision - 1`: a
   /// reader lays out again only what follows them. 0 promises nothing.
   public var unchangedPrefix = 0
+  /// Whether the entries are only the start of the history, still being read for the first time
+  /// (#924): a long transcript comes in pieces, and its end is not there yet.
+  public var isReadingHistory = false
 
   public init(entries: [ConversationEntry] = [], availability: Availability) {
     self.entries = entries
@@ -30,11 +33,13 @@ public struct ConversationSnapshot: Hashable, Sendable {
 
   /// What the view shows: how the snapshot came is left out.
   public static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.availability == rhs.availability && lhs.entries == rhs.entries
+    lhs.availability == rhs.availability && lhs.isReadingHistory == rhs.isReadingHistory
+      && lhs.entries == rhs.entries
   }
 
   public func hash(into hasher: inout Hasher) {
     hasher.combine(availability)
+    hasher.combine(isReadingHistory)
     hasher.combine(entries)
   }
 
@@ -704,7 +709,8 @@ public actor FollowConversation {
     let file = reading.file
     reading.generation += 1
     reading.isFollowed = live
-    reading.isCatchingUp = position == nil
+    // One put aside before the end of its file goes on catching up.
+    if position == nil { reading.isCatchingUp = true }
     let generation = reading.generation
     reading.task = Task { [weak self] in
       if live {
@@ -785,6 +791,7 @@ public actor FollowConversation {
     let previous = following.lastPublished
     let unchanged = previous.map { Self.commonPrefix($0.entries, snapshot.entries) } ?? 0
     if let previous, previous.availability == snapshot.availability,
+      previous.isReadingHistory == snapshot.isReadingHistory,
       unchanged == previous.entries.count, unchanged == snapshot.entries.count
     {
       return
@@ -840,7 +847,12 @@ public actor FollowConversation {
     } else {
       availability = .available
     }
-    return ConversationSnapshot(entries: entries, availability: availability)
+    var snapshot = ConversationSnapshot(entries: entries, availability: availability)
+    // Not a transcript read again: what it held stays shown until then.
+    snapshot.isReadingHistory = following.chapters.flatMap(\.readings).contains {
+      $0.isCatchingUp && !$0.isRereading
+    }
+    return snapshot
   }
 
   /// Why the conversation at `index` of the session's started, when it was not the user's doing:

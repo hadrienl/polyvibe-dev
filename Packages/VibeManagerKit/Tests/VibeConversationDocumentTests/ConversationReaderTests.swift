@@ -39,12 +39,13 @@ struct ConversationReaderTests {
     return model
   }
 
-  private static func snapshot(_ entries: [ConversationEntry], revision: Int)
-    -> ConversationSnapshot
-  {
+  private static func snapshot(
+    _ entries: [ConversationEntry], revision: Int, isReadingHistory: Bool = false
+  ) -> ConversationSnapshot {
     var snapshot = ConversationSnapshot(entries: entries, availability: .available)
     snapshot.revision = revision
     snapshot.unchangedPrefix = 0
+    snapshot.isReadingHistory = isReadingHistory
     return snapshot
   }
 
@@ -68,6 +69,32 @@ struct ConversationReaderTests {
     #expect(view.blocks[1].id == "m1940")
     #expect(view.blocks.last?.id == "m1999")
     #expect(view.blocks == reader.shown)
+  }
+
+  @Test("A history read in pieces is written once, its last page alone (#924)")
+  func historyInPieces() async {
+    let entries = Self.messages(2_000)
+    let model = ConversationModel(sessionID: SessionID(), measureUnits: { _ in [] })
+    let view = TextView()
+    let reader = ConversationReader(pageSize: 60)
+    reader.view = view
+    reader.show(model)
+    for piece in 1...3 {
+      model.apply(
+        Self.snapshot(
+          Array(entries[..<(piece * 500)]), revision: piece, isReadingHistory: true))
+      // Long enough for the reader to have written it, if it did.
+      try? await Task.sleep(for: .milliseconds(30))
+      #expect(view.blocks.map(\.id) == ["status"])
+    }
+    #expect(view.changes.count == 1)
+
+    model.apply(Self.snapshot(entries, revision: 4))
+    await settle { view.blocks.count > 1 }
+
+    #expect(view.changes.count == 2)
+    #expect(view.blocks.count == 61)
+    #expect(view.blocks.last?.id == "m1999")
   }
 
   @Test("2,000 messages are read and their page written well under two seconds")

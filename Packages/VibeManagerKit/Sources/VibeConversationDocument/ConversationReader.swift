@@ -58,6 +58,10 @@ public final class ConversationReader {
   /// The page starts at the end of what is read until the first reading is done: the transcript
   /// arrives in pieces while it is read.
   private var isAnchoredAtEnd = true
+  /// Whether the page only says that the history is being read (#924). Each piece of a long
+  /// transcript would otherwise write a page of messages nobody asked for, one after the other,
+  /// and hold the window meanwhile.
+  var awaitsHistory: Bool { isAnchoredAtEnd && model?.snapshot.isReadingHistory == true }
   private var cache:
     [String: (
       block: ConversationBlock, context: Context, day: String?, text: ConversationTextBlock
@@ -243,12 +247,13 @@ public final class ConversationReader {
   private func page(keepsPlace: Bool) -> [ConversationTextBlock] {
     guard let model else { return [] }
     let blocks = model.blocks
-    switch model.snapshot.availability {
-    case .loading where blocks.isEmpty:
+    if awaitsHistory || (blocks.isEmpty && model.snapshot.availability == .loading) {
       return [
         ConversationTextBuilder.status(
           String(localized: "Reading the conversation…", bundle: .module))
       ]
+    }
+    switch model.snapshot.availability {
     case .notYetWritten(let name) where blocks.isEmpty:
       return [
         ConversationTextBuilder.status(
