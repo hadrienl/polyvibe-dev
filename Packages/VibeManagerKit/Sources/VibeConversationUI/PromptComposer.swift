@@ -54,7 +54,8 @@ struct PromptComposer: View {
           .fixedSize(horizontal: false, vertical: true)
           .background(
             HiddenFieldGate(
-              isShown: isActive, acceptsInsertion: { model.acceptsInsertion($0, replacing: $1) })
+              isShown: isActive, acceptsInsertion: { model.acceptsInsertion($0, replacing: $1) },
+              rendered: model.draft, draft: { model.draft })
           )
           // A file dropped on the field is a chip, as anywhere else on the conversation (#146).
           .overlay(ComposerFileDropCatcher())
@@ -264,6 +265,18 @@ struct PromptComposer: View {
       if isOpen { isFocused = false }
     }
     .onChange(of: isActive) { takePendingFocusRequest() }
+    .onChange(of: model.dictation?.phase) { _, phase in
+      guard isActive, let phase else { return }
+      // Its name alone: a phase may carry a value.
+      let name = String(describing: phase).prefix { $0 != "(" }
+      ComposerFieldTrace.note("dictation \(name)")
+    }
+    .onChange(of: state) { _, state in
+      if isActive { ComposerFieldTrace.note("composer \(state)") }
+    }
+    .onChange(of: model.isSubmitting) { _, isSubmitting in
+      if isActive { ComposerFieldTrace.note(isSubmitting ? "sending" : "sent") }
+    }
   }
 
   /// Takes the keyboard if it was asked for and can be typed into; a request the composer cannot
