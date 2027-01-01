@@ -217,6 +217,10 @@ struct AgentSwitchWorkspaceTests {
     let stored = try #require(await repository.session(id: subject.id))
     #expect(stored.agent?.providerID == "other")
     #expect(stored.agentHistory.last?.handover == .conversationHistory(byteCount: 4_096))
+    // The folder's trust may be given again for this start (#963), not once its agent ended.
+    #expect(model.switchesAwaitingTrust[subject.id] == stored.agentHistory.last?.id)
+    model.processDidEnd(subject.id, state: .exited(code: 0))
+    #expect(model.switchesAwaitingTrust[subject.id] == nil)
     #expect(
       await supervisor.lastSpec?.arguments.contains { $0.contains("/copies/switch/history.md") }
         == true)

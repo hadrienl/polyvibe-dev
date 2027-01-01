@@ -30,9 +30,13 @@ extension AppModel {
         self.readPermissionDialog(of: update.state, for: update.sessionID)
         if let state = update.state {
           // A permission under automatic review is the agent still working, to every reader.
-          self.activityDidChange(
-            update.sessionID, from: previous.map(Self.withoutPendingReviews),
-            to: Self.withoutPendingReviews(state), isReplayed: update.isReplayed)
+          let tell: @MainActor (AppModel) -> Void = { model in
+            model.activityDidChange(
+              update.sessionID, from: previous.map(Self.withoutPendingReviews),
+              to: Self.withoutPendingReviews(state), isReplayed: update.isReplayed)
+          }
+          // A trust given again on its own waits on no one, unless it could not be given.
+          if update.isReplayed || !self.trustFolderAgain(in: state, otherwise: tell) { tell(self) }
           self.readStartupDialog(of: state, previous: previous)
         }
         self.conversations.activityChanged(
@@ -99,6 +103,10 @@ extension AppModel {
     Task { [weak self] in
       // Shown once the screen shows a dialog: anything else is an agent still starting (#474).
       await answerRequest.followStartupDialog(id) { @MainActor [weak self] in
+        // The tracker knows the dialog before its update comes here: no card for a trust about to
+        // be given.
+        let state = await self?.activityTracker?.state(for: id.sessionID)
+        if let state, self?.trustGivenAgain(in: state) != nil { return }
         self?.readStartupGuesses.insert(id)
         self?.requestsDidChange()
         self?.shownActivityChanged(id.sessionID)
@@ -107,6 +115,65 @@ extension AppModel {
       self?.requestsDidChange()
       self?.shownActivityChanged(id.sessionID)
     }
+  }
+
+  /// The trust Claude Code asks for the session's own folder as a switch starts it, when the agent
+  /// left was Claude Code too, on another account, and had worked there: each account keeps its own
+  /// list of trusted folders (#963). Another CLI's trust says nothing of Claude Code's hooks.
+  /// `nil` while the user types there: the arrow would move under their Return.
+  private func trustGivenAgain(in state: AgentActivityState) -> AgentRequestID? {
+    guard let request = state.requests.first, case .inTerminal(let prompt) = request.content,
+      prompt.kind == .trust, let asked = prompt.message,
+      let session = sessions.first(where: { $0.id == request.id.sessionID }),
+      let change = session.switchFromAgentThatWorked,
+      switchesAwaitingTrust[session.id] == change.id,
+      change.previous.transcriptProviderID == EndpointHarness.claudeCode.providerID,
+      let folder = RestartSession.workingDirectoryPath(of: session),
+      Self.isSameFolder(asked, folder),
+      !Self.isRecent(pane(for: session.id)?.lastKeyboardInputAt)
+    else { return nil }
+    return request.id
+  }
+
+  /// Whether a key typed then may be followed by another: as before any message typed on its own.
+  static func isRecent(_ typed: ContinuousClock.Instant?) -> Bool {
+    typed.map { ContinuousClock.now - $0 < .seconds(2) } ?? false
+  }
+
+  /// The CLI writes its folder with the links resolved.
+  static func isSameFolder(_ one: String, _ other: String) -> Bool {
+    let resolved = [one, other].map {
+      URL(fileURLWithPath: $0, isDirectory: true).resolvingSymlinksInPath().path
+    }
+    return resolved[0] == resolved[1]
+  }
+
+  /// Gives that trust as the card would, reading the folder on screen again before each key.
+  /// - Parameter otherwise: called when it could not be given: its card then shows.
+  /// - Returns: whether the trust is being given.
+  private func trustFolderAgain(
+    in state: AgentActivityState, otherwise: @escaping @MainActor (AppModel) -> Void
+  ) -> Bool {
+    if let first = state.requests.first, trustingRequestIDs.contains(first.id) { return true }
+    guard let first = state.requests.first, case .inTerminal(let prompt) = first.content,
+      prompt.kind == .trust
+    else { return false }
+    let given = trustGivenAgain(in: state)
+    // Asked once: refused, or asked again, it is the user's to answer.
+    switchesAwaitingTrust[first.id.sessionID] = nil
+    guard let answerRequest, let id = given else { return false }
+    trustingRequestIDs.insert(id)
+    Task { [weak self] in
+      let outcome = await answerRequest(.trustFolder, to: id)
+      guard let self else { return }
+      self.trustingRequestIDs.remove(id)
+      if outcome != .sent, self.activity(for: id.sessionID)?.requests.first?.id == id {
+        otherwise(self)
+      }
+      self.requestsDidChange()
+      self.shownActivityChanged(id.sessionID)
+    }
+    return true
   }
 
   /// A dialog of the start shown or hidden without the activity changing: the conversation, which

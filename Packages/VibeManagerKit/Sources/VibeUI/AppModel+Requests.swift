@@ -77,7 +77,7 @@ extension AppModel {
     guard case .inTerminal(let prompt) = request.content,
       [.startup, .update, .trust, .imports].contains(prompt.kind)
     else { return true }
-    guard restoration == nil else { return false }
+    guard restoration == nil, !trustingRequestIDs.contains(request.id) else { return false }
     return prompt.kind != .startup || readStartupGuesses.contains(request.id)
   }
 

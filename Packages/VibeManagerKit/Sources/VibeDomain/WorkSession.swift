@@ -594,6 +594,18 @@ public struct WorkSession: Identifiable, Hashable, Codable, Sendable {
     return false
   }
 
+  /// The last switch, when it moved the session from an agent that had worked here to one that has
+  /// not yet (#963). Only a conversation written down has an identifier, and none is written before
+  /// the folder is trusted — but an imported one, not yet resumed on its copy, was another tool's.
+  /// A session's folder never changes, so that agent worked in this one.
+  public var switchFromAgentThatWorked: AgentChange? {
+    guard let change = agentHistory.last, change.leftAgentThatRan, change.changesProvider,
+      change.previous.resumeIdentifier?.isEmpty == false, !change.previous.resumesOnCopy,
+      agent?.resumeIdentifier?.isEmpty ?? true
+    else { return nil }
+    return change
+  }
+
   /// Hands the session to another agent or model, keeping the one it leaves in the history.
   ///
   /// Neither the lifecycle nor anything else the user wrote is touched: the lifecycle records when
