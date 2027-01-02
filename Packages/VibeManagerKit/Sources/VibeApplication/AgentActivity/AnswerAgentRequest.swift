@@ -153,7 +153,10 @@ public struct AnswerAgentRequest: Sendable {
     // before drawing it (#283). The screen is read first: every dialog on it was reported by then,
     // and once the log is read up to its end, every report is known. Read again after, it must
     // show the same dialog — the keys are taken from that last reading.
-    if await tracker.readsRequestsOnScreen(id.sessionID) {
+    // Startup dialogs have no hook report. Their keymap validates the live screen directly.
+    if await tracker.readsRequestsOnScreen(id.sessionID),
+      await !tracker.waitsOnStartupDialog(id)
+    {
       let before = text
       guard await tracker.catchUp(id.sessionID), let before else {
         return await tracker.isFirstRequest(id) ? .otherDialog : .requestGone
@@ -243,6 +246,7 @@ public struct AnswerAgentRequest: Sendable {
               || dialog?.confirmation?.server != original?.confirmation?.server
               || dialog?.confirmation?.message != original?.confirmation?.message
               || dialog?.folderTrust?.folder != original?.folderTrust?.folder
+              || dialog?.codexFolderAccess?.folder != original?.codexFolderAccess?.folder
               || Self.importsChanged(dialog?.externalImports, from: original?.externalImports))
           changedReadings =
             changed && !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

@@ -610,6 +610,41 @@ struct DialogScreenKeymapTests {
     #expect(!codex.showsPromptAtRest(onScreen: panel))
   }
 
+  @Test("Codex folder access is surfaced and only accepts the matching, selected dialog")
+  func codexFolderAccess() throws {
+    let codex = CodexAnswerKeymap()
+    let folder = "/Users/dev/Documents/formulad"
+    let text = """
+      Folder access
+      \(folder)
+
+      Trust this folder? Codex can read, edit, and run files here.
+      Continue only if you trust these files.
+
+      › 1. Trust and continue
+        2. Back to Agent Command Center
+
+      enter continue · esc back · ^c quit
+      """
+    let prompt = try #require(codex.startupDialog(onScreen: text))
+    #expect(prompt == AgentTerminalPrompt(kind: .trust, message: folder))
+    let request = AgentRequestContent.inTerminal(prompt)
+    #expect(codex.answers(for: request) == [.trustFolder])
+    #expect(
+      codex.keystrokes(for: .trustFolder, to: request, screen: DialogScreens.dialog(text))
+        == [TerminalKeys.enter])
+
+    let otherFolder = text.replacingOccurrences(of: folder, with: "/tmp/other")
+    let backSelected = text.replacingOccurrences(of: "› 1.", with: "  1.")
+      .replacingOccurrences(of: "  2.", with: "› 2.")
+    #expect(codex.startupDialog(onScreen: backSelected) == prompt)
+    for screen in [otherFolder, backSelected, text + "\n› New prompt"] {
+      #expect(
+        codex.keystrokes(
+          for: .trustFolder, to: request, screen: AgentDialogScreen(screen: screen)) == nil)
+    }
+  }
+
   @Test("Claude Code's folder trust, read off the screen: the down arrow, then Return")
   func claudeTrust() throws {
     let folder = "/Users/hadrien/Documents/prisme.ai/.worktrees/oauth-failure-design"

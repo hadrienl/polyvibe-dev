@@ -88,13 +88,19 @@ private struct CodexLikeDecoder: AgentSignalDecoding {
 /// no hook reports, from a `computer: <app>` line, and allows with `y`.
 private struct ScreenKeymap: AgentAnswerKeymap {
   func answers(for content: AgentRequestContent) -> Set<AgentAnswerKind> {
-    [.allowOnce, .deny]
+    if case .inTerminal(let prompt) = content, prompt.kind == .trust {
+      return [.trustFolder]
+    }
+    return [.allowOnce, .deny]
   }
 
   func keystrokes(
     for answer: AgentAnswer, to content: AgentRequestContent, screen: AgentDialogScreen?
   ) -> [[UInt8]]? {
-    answer == .allowOnce ? [[0x79]] : [[0x1B]]
+    if answer == .trustFolder {
+      return screen?.pointedOption == 1 ? [TerminalKeys.enter] : nil
+    }
+    return answer == .allowOnce ? [[0x79]] : [[0x1B]]
   }
 
   var readsRequestOnScreen: Bool {
@@ -274,6 +280,20 @@ struct DialogOnScreenTests {
     await following.value
     #expect(await fixture.tracker.state(for: fixture.id)?.requests.isEmpty == true)
     #expect(await !fixture.tracker.waitsOnStartupDialog(guessed.id))
+  }
+
+  @Test("A startup folder dialog can be answered without a matching hook report")
+  func answerStartupFolderTrust() async throws {
+    let clock = TestClock(t1)
+    let fixture = Fixture(clock: clock)
+    await fixture.tracker.processStarted(fixture.id, decoder: CodexLikeDecoder())
+    clock.advance(11)
+    await fixture.tracker.tick()
+    let guessed = try #require(await fixture.tracker.state(for: fixture.id)?.requests.first)
+    await fixture.screen.show("trust: /p\n› 1. Trust and continue\n  2. Back")
+    await fixture.answer.readStartupDialog(guessed.id)
+    #expect(await fixture.answer(.trustFolder, to: guessed.id) == .sent)
+    #expect(await fixture.written.bytes == [TerminalKeys.enter])
   }
 
   @Test("A start that drew no dialog waits on none: the guess shows once one is (#474)")

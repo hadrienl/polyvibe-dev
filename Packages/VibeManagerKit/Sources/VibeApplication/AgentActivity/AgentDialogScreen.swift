@@ -160,6 +160,7 @@ public struct AgentDialogScreen: Hashable, Sendable {
   public let confirmation: Confirmation?
   /// The folder's trust the screen ends on, asked before anything else.
   public let folderTrust: FolderTrust?
+  public let codexFolderAccess: FolderTrust?
   /// The external imports the screen ends on, asked before anything else.
   public let externalImports: ExternalImports?
 
@@ -173,6 +174,7 @@ public struct AgentDialogScreen: Hashable, Sendable {
     self.questionTabs = questionTabs
     self.isSubmitPointed = isSubmitPointed
     self.confirmation = confirmation
+    self.codexFolderAccess = nil
     self.folderTrust = folderTrust
     self.externalImports = externalImports
   }
@@ -267,6 +269,7 @@ public struct AgentDialogScreen: Hashable, Sendable {
       self.questionTabs = nil
       self.isSubmitPointed = false
       self.confirmation = confirmation
+      self.codexFolderAccess = nil
       self.folderTrust = folderTrust
       self.externalImports = externalImports
       return
@@ -283,7 +286,35 @@ public struct AgentDialogScreen: Hashable, Sendable {
     self.isSubmitPointed = isSubmitPointed
     self.confirmation = nil
     self.folderTrust = nil
+    self.codexFolderAccess = Self.codexFolderAccess(
+      in: lines, firstOption: run[0].line, lastOption: last.line, lastContent: lastContent,
+      options: options, pointedOption: pointedOption)
     self.externalImports = nil
+  }
+
+  private static func codexFolderAccess(
+    in lines: [String], firstOption: Int, lastOption: Int, lastContent: Int,
+    options: [Option], pointedOption: Int?
+  ) -> FolderTrust? {
+    guard options.map(\.label) == ["Trust and continue", "Back to Agent Command Center"],
+      let pointedOption, lastContent > lastOption
+    else { return nil }
+
+    let trimmed = lines.map { $0.trimmingCharacters(in: .whitespaces) }
+    guard trimmed[lastContent].hasPrefix("enter continue"),
+      trimmed[lastContent].contains("esc back"),
+      trimmed[(lastOption + 1)..<lastContent].allSatisfy(\.isEmpty),
+      let title = trimmed[..<firstOption].lastIndex(of: "Folder access")
+    else { return nil }
+
+    let body = trimmed[(title + 1)..<firstOption].drop(while: \.isEmpty)
+    let pathLines = body.prefix(while: { !$0.isEmpty })
+    let folder = pathLines.joined()
+    guard ExternalImports.startsPath(folder),
+      body.dropFirst(pathLines.count).drop(while: \.isEmpty).first?
+        .hasPrefix("Trust this folder? Codex") == true
+    else { return nil }
+    return FolderTrust(folder: folder, isTrustPointed: pointedOption == 1)
   }
 
   /// The line of tabs above the options, up to the rule the dialog starts under: boxes, then

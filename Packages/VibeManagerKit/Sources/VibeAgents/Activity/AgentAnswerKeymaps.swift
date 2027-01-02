@@ -399,6 +399,8 @@ public struct CodexAnswerKeymap: AgentAnswerKeymap {
         ? [.allowOnce, .deny] : [.allowOnce, .allowAlways, .deny]
     case .inTerminal(let prompt) where prompt.kind == .update:
       return [.skipUpdate]
+    case .inTerminal(let prompt) where prompt.kind == .trust:
+      return [.trustFolder]
     // Every answer waits for the screen to name its request (#283): a report that cannot be read
     // never matches what it shows — even a refusal, whose Escape would refuse another dialog.
     case .unreadable, .questions, .plan, .elicitation, .inTerminal:
@@ -423,7 +425,10 @@ public struct CodexAnswerKeymap: AgentAnswerKeymap {
   }
 
   public func startupDialog(onScreen text: String) -> AgentTerminalPrompt? {
-    CodexDrawnDialogReading.update(onScreen: text).map {
+    if let access = AgentDialogScreen(screen: text)?.codexFolderAccess {
+      return AgentTerminalPrompt(kind: .trust, message: access.folder)
+    }
+    return CodexDrawnDialogReading.update(onScreen: text).map {
       AgentTerminalPrompt(kind: .update, message: $0.isEmpty ? nil : $0)
     }
   }
@@ -453,6 +458,11 @@ public struct CodexAnswerKeymap: AgentAnswerKeymap {
       return [key]
     case (.deny, .permission), (.deny, .unreadable):
       return [TerminalKeys.escape]
+    case (.trustFolder, .inTerminal(let prompt)) where prompt.kind == .trust:
+      guard let access = screen?.codexFolderAccess, access.folder == prompt.message,
+        access.isTrustPointed
+      else { return nil }
+      return [TerminalKeys.enter]
     case (.skipUpdate(let untilNextVersion), .inTerminal(let prompt)) where prompt.kind == .update:
       let label = untilNextVersion ? "Skip until next version" : "Skip"
       return ClaudeCodeAnswerKeymap.digit(of: screen?.option { $0 == label })
