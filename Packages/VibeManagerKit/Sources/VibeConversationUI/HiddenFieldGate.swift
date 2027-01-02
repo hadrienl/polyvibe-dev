@@ -14,6 +14,7 @@ struct HiddenFieldGate: NSViewRepresentable {
   /// The draft this view is evaluated with, and the draft as it is, compared with the field (#965).
   var rendered = ""
   var draft: (() -> String)? = nil
+  var reportGap: ((ComposerFieldGap) -> Void)? = nil
 
   func makeNSView(context: Context) -> GateView { GateView() }
 
@@ -21,6 +22,7 @@ struct HiddenFieldGate: NSViewRepresentable {
     view.acceptsInsertion = acceptsInsertion
     view.trace.rendered = rendered
     view.trace.draft = draft
+    view.trace.report = reportGap
     view.isShown = isShown
     // Each update is another chance to find a field not placed yet.
     view.findFieldIfNeeded()
@@ -45,8 +47,13 @@ struct HiddenFieldGate: NSViewRepresentable {
       let textView = field?.documentView as? NSTextView
       let delegate = textView?.delegate.map { String(describing: type(of: $0)) } ?? "nil"
       let original = insertionDelegate?.original.map { String(describing: type(of: $0)) } ?? "nil"
+      let asked =
+        insertionDelegate?.lastAsked.map {
+          String(format: "%.1fs", Date().timeIntervalSince($0))
+        } ?? "never"
       return "gate=\(label) delegate=\(delegate) mine=\(textView?.delegate === insertionDelegate)"
         + " original=\(original) shown=\(isShown) hidden=\(field?.isHidden ?? true)"
+        + " asked=\(asked)"
         + " editable=\(textView?.isEditable ?? false)"
         + " keyboard=\(textView != nil && window?.firstResponder === textView)"
     }
@@ -137,6 +144,8 @@ struct HiddenFieldGate: NSViewRepresentable {
     final class InsertionDelegate: NSObject, NSTextViewDelegate {
       weak var original: (any NSTextViewDelegate)?
       var acceptsInsertion: ((String, NSRange) -> Bool)?
+      /// When AppKit last asked it about an edit: whether the field still speaks to it (#965).
+      private(set) var lastAsked: Date?
 
       override func responds(to selector: Selector!) -> Bool {
         super.responds(to: selector) || original?.responds(to: selector) == true
@@ -149,6 +158,7 @@ struct HiddenFieldGate: NSViewRepresentable {
       func textView(
         _ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?
       ) -> Bool {
+        lastAsked = Date()
         if let replacementString, acceptsInsertion?(replacementString, range) == false {
           return false
         }

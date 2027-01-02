@@ -13,24 +13,76 @@ struct ComposerFieldTraceTests {
     #expect(ComposerFieldTrace.gap(shown: "a", draft: "a", rendered: "a") == nil)
   }
 
-  @Test("A missed edit is reported once, then its recovery, never with the text")
-  func reportsOnceAndRecovers() async throws {
+  /// A trace whose field is ahead of its draft, and what it reports.
+  @MainActor private final class Probe {
     let trace = ComposerFieldTrace(delay: .milliseconds(5))
     let textView = NSTextView()
     var draft = ""
-    var reports: [String] = []
-    trace.draft = { draft }
-    trace.report = { reports.append($0) }
-    trace.follow(textView)
-    textView.insertText("secret", replacementRange: NSRange(location: 0, length: 0))
-    while reports.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(trace.gap == .draftMissed)
-    draft = "secret"
-    trace.rendered = "secret"
-    while reports.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(reports[0].hasPrefix("draftMissed shown=6 draft=0"))
-    #expect(reports[1].hasPrefix("recovered"))
-    #expect(!reports.joined().contains("secret"))
+    var gaps: [ComposerFieldGap] = []
+    var logs: [String] = []
+
+    init() {
+      trace.draft = { [unowned self] in draft }
+      trace.report = { [unowned self] in gaps.append($0) }
+      trace.log = { [unowned self] in logs.append($0) }
+      trace.follow(textView)
+    }
+
+    func type(_ text: String) {
+      textView.insertText(text, replacementRange: NSRange(location: 0, length: 0))
+    }
+
+    func wait(for condition: () -> Bool) async throws {
+      while !condition() { try await Task.sleep(for: .milliseconds(5)) }
+    }
+  }
+
+  @Test("A missed edit is reported once, with its recovery, never with the text")
+  func reportsOnceAndRecovers() async throws {
+    let probe = Probe()
+    probe.type("secret")
+    try await probe.wait { !probe.logs.isEmpty }
+    #expect(probe.gaps.isEmpty)
+    probe.draft = "secret"
+    probe.trace.rendered = "secret"
+    try await probe.wait { !probe.gaps.isEmpty }
+    #expect(probe.gaps.count == 1)
+    #expect(probe.gaps[0].kind == "draftMissed")
+    #expect(probe.gaps[0].details.contains("shown=6 draft=0"))
+    #expect(probe.gaps[0].details.contains("recovered after"))
+    #expect(!(probe.gaps[0].details + probe.logs.joined()).contains("secret"))
+    #expect(probe.trace.gap == nil)
+  }
+
+  @Test("One that lasts is reported without its end, and once")
+  func lastingGap() async throws {
+    let probe = Probe()
+    probe.type("secret")
+    try await probe.wait { !probe.gaps.isEmpty }
+    #expect(probe.gaps[0].details.contains("still there after"))
+    probe.draft = "secret"
+    probe.trace.rendered = "secret"
+    try await probe.wait { probe.trace.gap == nil }
+    #expect(probe.gaps.count == 1)
+  }
+
+  @Test("A field put away in the middle of it is reported, a view one look late is not")
+  func goneAndLate() async throws {
+    let probe = Probe()
+    probe.type("secret")
+    try await probe.wait { !probe.logs.isEmpty }
+    probe.trace.stop()
+    #expect(probe.gaps.count == 1)
+    #expect(probe.gaps[0].details.contains("the field is gone"))
+
+    let late = Probe()
+    late.draft = "a"
+    late.type("a")
+    try await late.wait { late.trace.gap == .viewStale }
+    late.trace.rendered = "a"
+    try await late.wait { late.trace.gap == nil }
+    #expect(late.gaps.isEmpty)
+    #expect(late.logs.isEmpty)
   }
 
   @Test("In SwiftUI's own field, nothing is reported while it works, and a lost delegate is")
@@ -59,7 +111,7 @@ struct ComposerFieldTraceTests {
     let textView = try #require(find(NSTextView.self, in: host))
     let gate = try #require(find(HiddenFieldGate.GateView.self, in: host))
     var reports: [String] = []
-    gate.trace.report = { reports.append($0) }
+    gate.trace.log = { reports.append($0) }
     textView.insertText("ab", replacementRange: NSRange(location: 0, length: 0))
     while box.text != "ab" || gate.trace.rendered != "ab" {
       try await Task.sleep(for: .milliseconds(5))

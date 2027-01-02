@@ -627,6 +627,9 @@ public final class AppEnvironment {
       appModel.interactionFailureReportsTurnedOn = {
         Task { await interactionFailures.start() }
       }
+      appModel.composerFieldGapFound = { gap in
+        Task { await interactionFailures.enqueue(gap) }
+      }
     }
     // The first launch's tour (#338), before the window loads and resumes it.
     appModel.onboarding = OnboardingModel(

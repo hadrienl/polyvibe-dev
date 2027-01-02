@@ -284,6 +284,8 @@ public final class AppModel {
   /// Sends what waits once the reports are turned on. Set by the application only, which alone
   /// reports: without it, Settings does not offer the reports.
   public var interactionFailureReportsTurnedOn: (@MainActor () -> Void)?
+  /// A composer's field found apart from its draft (#965). Set by the application only, as above.
+  public var composerFieldGapFound: (@MainActor (ComposerFieldGap) -> Void)?
   let hookConsents: any AgentHookConsentStore
   /// Every launch waiting on the consent sheet. One answer settles them all.
   var hookConsentWaiters: [UUID: CheckedContinuation<AgentHookConsent, Never>] = [:]

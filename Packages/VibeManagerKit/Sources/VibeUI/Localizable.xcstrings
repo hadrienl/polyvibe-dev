@@ -1384,6 +1384,106 @@
         }
       }
     },
+    "Also when the text typed in the message field does not reach its message: that issue holds only lengths and the state of the field, never what you typed." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وكذلك عندما لا يصل النص المكتوب في حقل الرسالة إلى رسالته: لا تتضمن هذه المشكلة سوى الأطوال وحالة الحقل، ولا تتضمن أبدًا ما كتبته."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch wenn der im Nachrichtenfeld eingegebene Text nicht in der Nachricht ankommt: Dieses Issue enthält nur Längen und den Zustand des Felds, niemals deinen Text."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También cuando el texto escrito en el campo de mensaje no llega a su mensaje: esa incidencia solo contiene longitudes y el estado del campo, nunca lo que escribiste."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aussi quand le texte tapé dans le champ de message n’atteint pas son message : cette issue ne contient que des longueurs et l’état du champ, jamais ce que vous avez tapé."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "तब भी, जब संदेश फ़ील्ड में टाइप किया गया टेक्स्ट अपने संदेश तक नहीं पहुँचता: उस issue में केवल लंबाई और फ़ील्ड की स्थिति होती है, आपका टाइप किया हुआ टेक्स्ट कभी नहीं।"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anche quando il testo scritto nel campo del messaggio non raggiunge il messaggio: quella issue contiene solo lunghezze e lo stato del campo, mai ciò che hai scritto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージ欄に入力したテキストがメッセージに反映されないときも作成されます。その Issue に含まれるのは文字数と入力欄の状態だけで、入力した内容は含まれません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지 필드에 입력한 텍스트가 메시지에 반영되지 않을 때도 열립니다. 이 이슈에는 길이와 필드 상태만 포함되며, 입력한 내용은 절대 포함되지 않습니다."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ook als de tekst in het berichtveld niet in het bericht terechtkomt: dat issue bevat alleen lengtes en de toestand van het veld, nooit wat je hebt getypt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Także wtedy, gdy tekst wpisany w polu wiadomości nie trafia do wiadomości: to zgłoszenie zawiera tylko długości i stan pola, nigdy to, co wpisano."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Também quando o texto digitado no campo de mensagem não chega à mensagem: essa issue contém apenas comprimentos e o estado do campo, nunca o que você digitou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Также когда текст, введённый в поле сообщения, не попадает в сообщение: такой issue содержит только длины и состояние поля, но никогда не введённый текст."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesaj alanına yazılan metin mesaja ulaşmadığında da açılır: bu issue yalnızca uzunlukları ve alanın durumunu içerir, yazdıklarınızı asla içermez."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Також коли текст, введений у поле повідомлення, не потрапляє до повідомлення: такий issue містить лише довжини та стан поля, але ніколи не введений текст."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当在消息栏中输入的文本没有进入消息时也会创建：该 issue 仅包含长度和输入栏的状态，绝不包含你输入的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當在訊息欄中輸入的文字沒有進入訊息時也會建立：該 issue 僅包含長度和輸入欄的狀態，絕不包含你輸入的內容。"
+          }
+        }
+      }
+    },
     "An archived session has no asides." : {
       "comment" : "Why the Aside button is disabled.",
       "localizations" : {
@@ -205691,102 +205791,102 @@
         }
       }
     },
-    "Report failed answers on GitHub" : {
+    "Report problems on GitHub" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "الإبلاغ عن الإجابات الفاشلة على GitHub"
+            "value" : "الإبلاغ عن المشكلات على GitHub"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fehlgeschlagene Antworten auf GitHub melden"
+            "value" : "Probleme auf GitHub melden"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Informar de respuestas fallidas en GitHub"
+            "value" : "Informar de problemas en GitHub"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Signaler les réponses qui échouent sur GitHub"
+            "value" : "Signaler les problèmes sur GitHub"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "विफल उत्तरों की GitHub पर रिपोर्ट करें"
+            "value" : "GitHub पर समस्याओं की रिपोर्ट करें"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Segnala su GitHub le risposte non riuscite"
+            "value" : "Segnala i problemi su GitHub"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "失敗した回答を GitHub に報告"
+            "value" : "問題を GitHub に報告"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "실패한 응답을 GitHub에 보고"
+            "value" : "문제를 GitHub에 보고"
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mislukte antwoorden melden op GitHub"
+            "value" : "Problemen melden op GitHub"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zgłaszaj nieudane odpowiedzi na GitHubie"
+            "value" : "Zgłaszaj problemy na GitHubie"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Relatar respostas que falharam no GitHub"
+            "value" : "Relatar problemas no GitHub"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сообщать о неудачных ответах на GitHub"
+            "value" : "Сообщать о проблемах на GitHub"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Başarısız yanıtları GitHub’da bildir"
+            "value" : "Sorunları GitHub’da bildir"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Повідомляти про невдалі відповіді на GitHub"
+            "value" : "Повідомляти про проблеми на GitHub"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 GitHub 上报告失败的回答"
+            "value" : "在 GitHub 上报告问题"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 GitHub 上回報失敗的回答"
+            "value" : "在 GitHub 上回報問題"
           }
         }
       }

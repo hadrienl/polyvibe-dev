@@ -4,6 +4,7 @@ import VibeApplication
 import VibeProcess
 
 @testable import VibeComposition
+@testable import VibeConversationUI
 
 private actor ReportingCLI {
   var calls: [BoundedProcessRequest] = []
@@ -225,6 +226,39 @@ struct InteractionFailureReporterTests {
       AppEnvironment.interactionFailureReporter(
         logs: FileManager.default.temporaryDirectory, environment: [:], isEnabled: { true })
         == nil)
+  }
+
+  @Test("A field apart from its draft is posted once a day, and not at all turned off (#965)")
+  func composerFieldGap() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cli = ReportingCLI()
+    let gap = ComposerFieldGap(kind: "draftMissed", details: "shown=6 draft=0")
+    let off = InteractionFailureReporter(
+      directory: directory, environment: [:], isEnabled: { false }, run: { await cli.run($0) })
+    await off.enqueue(gap)
+    #expect(!FileManager.default.fileExists(atPath: directory.path))
+
+    let clock = TestClock()
+    let reporter = InteractionFailureReporter(
+      directory: directory, environment: [:], isEnabled: { true }, now: { clock.now },
+      run: { await cli.run($0) })
+    for expected in 1...2 {
+      await reporter.enqueue(gap)
+      await reporter.enqueue(gap)
+      for _ in 0..<300 {
+        if await cli.count("create") == expected { break }
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      try await Task.sleep(for: .milliseconds(50))
+      #expect(await cli.count("create") == expected)
+      clock.advance(by: 24 * 3600)
+    }
+    let created = try #require(await cli.calls.last { $0.arguments.contains("create") })
+    #expect(created.arguments.contains("Composer field apart from its draft: draftMissed"))
+    let body = String(decoding: try #require(created.standardInput).data, as: UTF8.self)
+    #expect(body.contains("shown=6 draft=0"))
+    #expect(body.contains("interaction-failure-"))
   }
 
   @Test("A failure is persisted, posted once and remains deduplicated after restart")
