@@ -11,26 +11,61 @@ import SwiftUI
 struct HiddenFieldGate: NSViewRepresentable {
   let isShown: Bool
   var acceptsInsertion: ((String, NSRange) -> Bool)? = nil
+  /// The draft this view is evaluated with, and the draft as it is, compared with the field (#965).
+  var rendered = ""
+  var draft: (() -> String)? = nil
+  var reportGap: ((ComposerFieldGap) -> Void)? = nil
 
   func makeNSView(context: Context) -> GateView { GateView() }
 
   func updateNSView(_ view: GateView, context: Context) {
     view.acceptsInsertion = acceptsInsertion
+    view.trace.rendered = rendered
+    view.trace.draft = draft
+    view.trace.report = reportGap
     view.isShown = isShown
     // Each update is another chance to find a field not placed yet.
     view.findFieldIfNeeded()
   }
 
   static func dismantleNSView(_ view: GateView, coordinator: ()) {
+    view.trace.stop()
+    ComposerFieldTrace.note("gate \(view.label) dismantled")
     view.restoreDelegate()
   }
 
   final class GateView: NSView {
     var acceptsInsertion: ((String, NSRange) -> Bool)?
     private var insertionDelegate: InsertionDelegate?
+    let trace = ComposerFieldTrace()
+    fileprivate var label: String {
+      String(UInt(bitPattern: ObjectIdentifier(self).hashValue), radix: 16)
+    }
+
+    /// What the field is like, without its text.
+    private var fieldState: String {
+      let textView = trace.textView
+      let isKnown = textView != nil && field?.documentView === textView
+      let delegate = textView?.delegate.map { String(describing: type(of: $0)) } ?? "nil"
+      let original = insertionDelegate?.original.map { String(describing: type(of: $0)) } ?? "nil"
+      let asked =
+        insertionDelegate?.lastAsked.map {
+          String(format: "%.1fs", Date().timeIntervalSince($0))
+        } ?? "never"
+      return
+        "gate=\(label) known=\(isKnown) delegate=\(delegate) mine=\(textView?.delegate === insertionDelegate)"
+        + " original=\(original) shown=\(isShown) hidden=\(field?.isHidden ?? true)"
+        + " asked=\(asked)"
+        + " editable=\(textView?.isEditable ?? false)"
+        + " keyboard=\(textView != nil && window?.firstResponder === textView)"
+    }
 
     var isShown = true {
-      didSet { if oldValue != isShown { apply() } }
+      didSet {
+        guard oldValue != isShown else { return }
+        ComposerFieldTrace.note("gate \(label) \(isShown ? "shown" : "put away")")
+        apply()
+      }
     }
     private weak var field: NSScrollView?
     /// The field each gate took, so that no other gate takes it too.
@@ -44,6 +79,8 @@ struct HiddenFieldGate: NSViewRepresentable {
 
     override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
+      trace.state = { [weak self] in self?.fieldState ?? "" }
+      trace.isMine = window == nil ? nil : { [weak self] in self?.isInPlace($0) ?? false }
       retries = 20
       apply()
     }
@@ -81,6 +118,10 @@ struct HiddenFieldGate: NSViewRepresentable {
       guard let textView = field?.documentView as? NSTextView else {
         return
       }
+      // A field heard where this one should be is not given up for it: that is the fault looked for.
+      if trace.draft != nil, trace.textView == nil || trace.textView?.window !== window {
+        trace.follow(textView)
+      }
       if textView.delegate !== insertionDelegate || insertionDelegate == nil {
         let proxy = InsertionDelegate()
         proxy.original = textView.delegate
@@ -88,6 +129,8 @@ struct HiddenFieldGate: NSViewRepresentable {
           self?.acceptsInsertion?(text, range) ?? true
         }
         insertionDelegate = proxy
+        let wrapped = proxy.original.map { String(describing: type(of: $0)) } ?? "nil"
+        ComposerFieldTrace.note("gate \(label) wraps \(wrapped)")
         textView.delegate = proxy
       }
     }
@@ -105,6 +148,8 @@ struct HiddenFieldGate: NSViewRepresentable {
     final class InsertionDelegate: NSObject, NSTextViewDelegate {
       weak var original: (any NSTextViewDelegate)?
       var acceptsInsertion: ((String, NSRange) -> Bool)?
+      /// When AppKit last asked it about an edit: whether the field still speaks to it (#965).
+      private(set) var lastAsked: Date?
 
       override func responds(to selector: Selector!) -> Bool {
         super.responds(to: selector) || original?.responds(to: selector) == true
@@ -117,12 +162,23 @@ struct HiddenFieldGate: NSViewRepresentable {
       func textView(
         _ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?
       ) -> Bool {
+        lastAsked = Date()
         if let replacementString, acceptsInsertion?(replacementString, range) == false {
           return false
         }
         return original?.textView?(
           textView, shouldChangeTextIn: range, replacementString: replacementString) ?? true
       }
+    }
+
+    /// Whether `textView` is the field shown where this gate is, known to it or not (#965).
+    private func isInPlace(_ textView: NSTextView) -> Bool {
+      guard isShown, let window, textView.window === window, !textView.isFieldEditor,
+        let scroll = textView.enclosingScrollView, !scroll.isHiddenOrHasHiddenAncestor
+      else { return false }
+      let place = convert(bounds, to: nil)
+      let frame = scroll.convert(scroll.bounds, to: nil)
+      return abs(frame.midX - place.midX) < 1 && abs(frame.midY - place.midY) < 1
     }
 
     private func claimField() -> NSScrollView? {

@@ -2013,6 +2013,8 @@ public final class ConversationModel {
 
   public var isAgentWorking: Bool { activity == .working && isProcessRunning }
 
+  /// Told when the field and the draft part ways (#965).
+  @ObservationIgnored public var reportFieldGap: ((ComposerFieldGap) -> Void)?
   @ObservationIgnored public var reportLargePromptError: (((any Error)) -> Void)?
   @ObservationIgnored public var saveLargePrompt: ((String) async throws -> URL)?
   public private(set) var pendingLargeInsertions = 0

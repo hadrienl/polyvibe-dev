@@ -40,9 +40,12 @@ struct SignallingSettings: View {
       if model.interactionFailureReportsTurnedOn != nil {
         Section {
           Toggle(isOn: $model.reportsInteractionFailures) {
-            Text("Report failed answers on GitHub", bundle: .module)
+            Text("Report problems on GitHub", bundle: .module)
             Text(
               "When an answer given from Polyvibe cannot be confirmed, a public issue is opened in hadrienl/polyvibe-dev under your GitHub account, with gh. It contains the request and the text of the terminal; known secrets and your user name are masked.",
+              bundle: .module)
+            Text(
+              "Also when the text typed in the message field does not reach its message: that issue holds only lengths and the state of the field, never what you typed.",
               bundle: .module)
           }
           .accessibilityIdentifier("interaction-failure-reports-toggle")

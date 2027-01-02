@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import SystemConfiguration
 import VibeApplication
+import VibeConversationUI
 import VibeProcess
 
 /// Durable outbox: a failed interaction remains reportable through offline periods and restarts.
@@ -65,15 +66,34 @@ actor InteractionFailureReporter {
   func enqueue(_ failure: AnswerAgentRequest.Failure) async {
     // Turned off, the failure is not even kept: the terminal fallback is all that happens.
     guard await isEnabled() else { return }
-    let fingerprint = SHA256.hash(data: Data(failure.requestID.utf8))
-      .map { String(format: "%02x", $0) }.joined()
+    let fingerprint = Self.fingerprint(failure.requestID)
+    queue(
+      title: "Interaction failed: \(failure.outcome.rawValue)",
+      body: Self.body(failure, fingerprint: fingerprint), fingerprint: fingerprint)
+  }
+
+  /// A composer's field apart from its draft (#965): one issue a day for each kind and build, the
+  /// same one for everybody.
+  func enqueue(_ gap: ComposerFieldGap) async {
+    guard await isEnabled() else { return }
+    let day = now().formatted(.iso8601.year().month().day())
+    let fingerprint = Self.fingerprint("composer-field \(gap.kind) \(Self.appVersion) \(day)")
+    queue(
+      title: "Composer field apart from its draft: \(gap.kind)",
+      body: Self.body(gap, at: now(), fingerprint: fingerprint), fingerprint: fingerprint)
+  }
+
+  private static func fingerprint(_ text: String) -> String {
+    SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+  }
+
+  private func queue(title: String, body: String, fingerprint: String) {
     let file = directory.appendingPathComponent(fingerprint + ".json")
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       if !FileManager.default.fileExists(atPath: file.path) {
         let report = Report(
-          title: "Interaction failed: \(failure.outcome.rawValue)",
-          body: Self.body(failure, fingerprint: fingerprint), queuedAt: now())
+          title: title, body: body, queuedAt: now())
         try JSONEncoder().encode(report).write(to: file, options: .atomic)
       }
       needsDrain = true
@@ -294,6 +314,30 @@ actor InteractionFailureReporter {
     return capped(body, bodyLimit - 400) + "\n…\n" + String(body.suffix(200))
   }
 
+  nonisolated static var appVersion: String {
+    let info = Bundle.main.infoDictionary
+    let version = info?["CFBundleShortVersionString"] as? String ?? "development"
+    return "\(version) (\(info?["CFBundleVersion"] as? String ?? "unknown"))"
+  }
+
+  nonisolated static func body(_ gap: ComposerFieldGap, at date: Date, fingerprint: String)
+    -> String
+  {
+    """
+    Automatic report: the text shown in the message field and its draft differ (see #965). It holds lengths and the field's recent events, never what was typed.
+
+    - Time: \(date.ISO8601Format())
+    - App: \(appVersion); OS: \(ProcessInfo.processInfo.operatingSystemVersionString)
+    - Kind: \(gap.kind) (`draftMissed`: the draft did not get the text; `viewStale`: the draft has it, the view was not drawn again)
+
+    ```
+    \(capped(gap.details, blockLimit))
+    ```
+
+    interaction-failure-\(fingerprint)
+    """
+  }
+
   nonisolated static func body(_ failure: AnswerAgentRequest.Failure, fingerprint: String) -> String
   {
     func block(_ text: String) -> String {
@@ -312,14 +356,11 @@ actor InteractionFailureReporter {
         return isDigit || isControl ? String(describing: group) : "<text input omitted>"
       }.joined(separator: "\n")
     }
-    let version =
-      Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "development"
-    let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown"
     return """
       Automatic interaction failure report. No screenshot is required; the terminal layout is included below.
 
       - Time: \(Date().ISO8601Format())
-      - App: \(version) (\(build)); OS: \(ProcessInfo.processInfo.operatingSystemVersionString)
+      - App: \(appVersion); OS: \(ProcessInfo.processInfo.operatingSystemVersionString)
       - Outcome: \(failure.outcome.rawValue)
       - Request: \(failure.requestID)
       - Expected: selecting the answer in the interaction card completes this request in its own terminal.

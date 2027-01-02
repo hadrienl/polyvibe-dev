@@ -163,6 +163,7 @@ extension AppModel {
           Self.dictationVocabulary(atPath: path, branch: branch)
         }.value
       }
+      model.reportFieldGap = { [weak self] in self?.composerFieldGapFound?($0) }
       if let drops = self?.dropStore {
         model.reportLargePromptError = { error in NSApp.presentError(error) }
         model.saveLargePrompt = { text in

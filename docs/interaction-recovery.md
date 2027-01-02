@@ -22,7 +22,7 @@ completed/confirmed (`interrupted`), the app opens the affected session in termi
 the request pending and never automatically retries input. A request already settled elsewhere is
 not treated as a bug.
 
-If the user turned on **Settings › Notifications › Problem Reports › Report failed answers on
+If the user turned on **Settings › Notifications › Problem Reports › Report problems on
 GitHub** (off by default), the same failure queues a **public** GitHub issue in
 `hadrienl/polyvibe-dev`, labelled `bug`, opened under the user's own GitHub account. Turned off,
 nothing is written to the outbox and nothing waiting in it is sent. The report includes the
@@ -48,6 +48,19 @@ Pending reports from older versions are sanitized again before they are submitte
 SHA-256 fingerprint: an existing local result or a matching GitHub issue prevents another post,
 including after a crash between issue creation and saving its URL. Completed entries retain the
 issue URL in their JSON file. Network/API failures do not delay the terminal fallback.
+
+## The message field apart from its draft
+
+The same setting and outbox report a fault of the message field (#965): the text shows, but the
+placeholder stays under it and Send stays dimmed. `ComposerFieldTrace` compares the field with the
+draft after each edit, by a notification that needs no delegate, and believes a difference seen
+three times, 0.7 s apart. `draftMissed` says the draft did not get the text, `viewStale` that it
+did and the view was not drawn again. The report is queued at once, as the user may quit over
+it; how it ends is in the system log only. It holds lengths, the field's state and its recent events, never what
+was typed; one is opened a day for each kind and build. Reports on or off, the system log
+keeps it:
+
+    /usr/bin/log show --last 1d --predicate 'category == "composer-field"'
 
 Regression cases:
 
