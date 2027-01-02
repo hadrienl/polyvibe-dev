@@ -37,43 +37,31 @@ struct ComposerFieldTraceTests {
     }
   }
 
-  @Test("A missed edit is reported once, with its recovery, never with the text")
+  @Test("A missed edit is reported once, as soon as it is sure, never with the text")
   func reportsOnceAndRecovers() async throws {
     let probe = Probe()
     probe.type("secret")
-    try await probe.wait { !probe.logs.isEmpty }
-    #expect(probe.gaps.isEmpty)
-    probe.draft = "secret"
-    probe.trace.rendered = "secret"
     try await probe.wait { !probe.gaps.isEmpty }
-    #expect(probe.gaps.count == 1)
     #expect(probe.gaps[0].kind == "draftMissed")
     #expect(probe.gaps[0].details.contains("shown=6 draft=0"))
-    #expect(probe.gaps[0].details.contains("recovered after"))
-    #expect(!(probe.gaps[0].details + probe.logs.joined()).contains("secret"))
-    #expect(probe.trace.gap == nil)
-  }
-
-  @Test("One that lasts is reported without its end, and once")
-  func lastingGap() async throws {
-    let probe = Probe()
-    probe.type("secret")
-    try await probe.wait { !probe.gaps.isEmpty }
-    #expect(probe.gaps[0].details.contains("still there after"))
+    try await Task.sleep(for: .milliseconds(50))
     probe.draft = "secret"
     probe.trace.rendered = "secret"
     try await probe.wait { probe.trace.gap == nil }
     #expect(probe.gaps.count == 1)
+    #expect(probe.logs.count == 2)
+    #expect(probe.logs[1].hasPrefix("recovered after"))
+    #expect(!(probe.gaps[0].details + probe.logs.joined()).contains("secret"))
   }
 
-  @Test("A field put away in the middle of it is reported, a view one look late is not")
+  @Test("A field put away in the middle of it is logged, a view one look late is not")
   func goneAndLate() async throws {
     let probe = Probe()
     probe.type("secret")
-    try await probe.wait { !probe.logs.isEmpty }
+    try await probe.wait { !probe.gaps.isEmpty }
     probe.trace.stop()
     #expect(probe.gaps.count == 1)
-    #expect(probe.gaps[0].details.contains("the field is gone"))
+    #expect(probe.logs.last?.hasPrefix("the field is gone after") == true)
 
     let late = Probe()
     late.draft = "a"
@@ -145,16 +133,26 @@ struct ComposerFieldTraceTests {
     let (other, otherText) = field(place.offsetBy(dx: 0, dy: 100))
     // Below its gate: the gate looks for its field above it only.
     let gate = HiddenFieldGate.GateView(frame: place)
+    gate.acceptsInsertion = { _, _ in true }
     for view in [mine, other, gate] { window.contentView?.addSubview(view) }
     var draft = ""
     gate.trace.draft = { draft }
-    gate.trace.isMine = { gate.isInPlace($0) }
     otherText.insertText("b", replacementRange: NSRange(location: 0, length: 0))
     #expect(gate.trace.textView == nil)
     text.insertText("a", replacementRange: NSRange(location: 0, length: 0))
     #expect(gate.trace.textView === text)
-    while gate.trace.gap == nil { try await Task.sleep(for: .milliseconds(20)) }
-    #expect(gate.trace.gap == .draftMissed)
+    // The gate finds another field meanwhile: the one typed in is still the one followed.
+    let (known, _) = field(place)
+    window.contentView?.addSubview(known)
+    var gaps: [ComposerFieldGap] = []
+    gate.trace.report = { gaps.append($0) }
+    while gaps.isEmpty {
+      gate.findFieldIfNeeded()
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(gate.trace.textView === text)
+    #expect(gaps[0].kind == "draftMissed")
+    #expect(gaps[0].details.contains("known=false"))
     draft = "a"
     gate.trace.rendered = "a"
     gate.trace.isMine = nil

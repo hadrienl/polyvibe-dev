@@ -55,9 +55,10 @@ The same setting and outbox report a fault of the message field (#965): the text
 placeholder stays under it and Send stays dimmed. `ComposerFieldTrace` compares the field with the
 draft after each edit, by a notification that needs no delegate, and believes a difference seen
 three times, 0.7 s apart. `draftMissed` says the draft did not get the text, `viewStale` that it
-did and the view was not drawn again. The report is queued when they agree again, when the field
-goes, or after about 14 s. It holds lengths, the field's state and its recent events, never what
-was typed; one is opened a day for each kind and build. Reports off, the system log alone keeps it:
+did and the view was not drawn again. The report is queued at once, as the user may quit over
+it; how it ends is in the system log only. It holds lengths, the field's state and its recent events, never what
+was typed; one is opened a day for each kind and build. Reports on or off, the system log
+keeps it:
 
     /usr/bin/log show --last 1d --predicate 'category == "composer-field"'
 

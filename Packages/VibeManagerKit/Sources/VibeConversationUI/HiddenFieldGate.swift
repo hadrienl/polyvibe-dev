@@ -22,8 +22,6 @@ struct HiddenFieldGate: NSViewRepresentable {
     view.acceptsInsertion = acceptsInsertion
     view.trace.rendered = rendered
     view.trace.draft = draft
-    view.trace.state = { [weak view] in view?.fieldState ?? "" }
-    view.trace.isMine = { [weak view] in view?.isInPlace($0) ?? false }
     view.trace.report = reportGap
     view.isShown = isShown
     // Each update is another chance to find a field not placed yet.
@@ -31,7 +29,6 @@ struct HiddenFieldGate: NSViewRepresentable {
   }
 
   static func dismantleNSView(_ view: GateView, coordinator: ()) {
-    view.trace.isMine = nil
     view.trace.stop()
     ComposerFieldTrace.note("gate \(view.label) dismantled")
     view.restoreDelegate()
@@ -46,7 +43,7 @@ struct HiddenFieldGate: NSViewRepresentable {
     }
 
     /// What the field is like, without its text.
-    fileprivate var fieldState: String {
+    private var fieldState: String {
       let textView = trace.textView
       let isKnown = textView != nil && field?.documentView === textView
       let delegate = textView?.delegate.map { String(describing: type(of: $0)) } ?? "nil"
@@ -82,6 +79,8 @@ struct HiddenFieldGate: NSViewRepresentable {
 
     override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
+      trace.state = { [weak self] in self?.fieldState ?? "" }
+      trace.isMine = window == nil ? nil : { [weak self] in self?.isInPlace($0) ?? false }
       retries = 20
       apply()
     }
@@ -119,7 +118,10 @@ struct HiddenFieldGate: NSViewRepresentable {
       guard let textView = field?.documentView as? NSTextView else {
         return
       }
-      if trace.draft != nil { trace.follow(textView) }
+      // A field heard where this one should be is not given up for it: that is the fault looked for.
+      if trace.draft != nil, trace.textView == nil || trace.textView?.window !== window {
+        trace.follow(textView)
+      }
       if textView.delegate !== insertionDelegate || insertionDelegate == nil {
         let proxy = InsertionDelegate()
         proxy.original = textView.delegate
@@ -170,7 +172,7 @@ struct HiddenFieldGate: NSViewRepresentable {
     }
 
     /// Whether `textView` is the field shown where this gate is, known to it or not (#965).
-    func isInPlace(_ textView: NSTextView) -> Bool {
+    private func isInPlace(_ textView: NSTextView) -> Bool {
       guard isShown, let window, textView.window === window, !textView.isFieldEditor,
         let scroll = textView.enclosingScrollView, !scroll.isHiddenOrHasHiddenAncestor
       else { return false }

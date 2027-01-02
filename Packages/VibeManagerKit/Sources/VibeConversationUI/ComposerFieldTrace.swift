@@ -19,7 +19,8 @@ public struct ComposerFieldGap: Sendable {
 ///
 ///     /usr/bin/log show --last 1d --predicate 'category == "composer-field"'
 ///
-/// An incident also goes to `report`, once: when it is over, or after a while if it lasts.
+/// An incident also goes to `report`, once, as soon as it is confirmed: a user may well quit the
+/// application over it. How it ends is in the log only.
 @MainActor
 final class ComposerFieldTrace {
   enum Gap: String {
@@ -54,12 +55,9 @@ final class ComposerFieldTrace {
   private(set) var gap: Gap?
   /// The looks it takes to believe a gap: under load, the view may be one late.
   static let confirmingLooks = 3
-  /// A gap that lasts is reported without waiting for its end, which may be the application's.
-  static let sendingLooks = 20
   private var looks = 0
   private var began = Date()
   private var lines: [String] = []
-  private var isSent = false
   private(set) weak var textView: NSTextView?
   /// Whether a text view not followed is this composer's all the same.
   var isMine: ((NSTextView) -> Bool)?
@@ -130,33 +128,20 @@ final class ComposerFieldTrace {
       began = Date()
       lines.append("before: " + Self.recentEvents())
       log(lines.joined(separator: " | "))
+      report?(ComposerFieldGap(kind: found.rawValue, details: lines.joined(separator: "\n")))
     }
-    if looks == Self.sendingLooks { send("still there") }
     return true
   }
 
-  /// The incident is over: one seen once only was the view catching up, and is nobody's business.
+  /// The incident is over: one not confirmed was the view catching up, and is nobody's business.
   private func finish(_ outcome: String) {
     if looks >= Self.confirmingLooks {
-      log(outcome)
-      send(outcome)
+      let after = String(format: "%.1f", Date().timeIntervalSince(began))
+      log("\(outcome) after \(after) s | since: \(Self.recentEvents())")
     }
     gap = nil
     looks = 0
     lines = []
-    isSent = false
-  }
-
-  private func send(_ outcome: String) {
-    guard !isSent else { return }
-    isSent = true
-    let kind = lines.first?.prefix { $0 != " " } ?? ""
-    let after = String(format: "%.1f", Date().timeIntervalSince(began))
-    report?(
-      ComposerFieldGap(
-        kind: String(kind),
-        details: (lines + ["\(outcome) after \(after) s", "since: " + Self.recentEvents()])
-          .joined(separator: "\n")))
   }
 
   private static func recentEvents() -> String {
