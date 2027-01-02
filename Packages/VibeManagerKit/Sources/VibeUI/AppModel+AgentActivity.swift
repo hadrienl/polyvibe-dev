@@ -125,6 +125,7 @@ extension AppModel {
     guard let request = state.requests.first, case .inTerminal(let prompt) = request.content,
       prompt.kind == .trust, let asked = prompt.message,
       let session = sessions.first(where: { $0.id == request.id.sessionID }),
+      session.agent?.transcriptProviderID == EndpointHarness.claudeCode.providerID,
       let change = session.switchFromAgentThatWorked,
       switchesAwaitingTrust[session.id] == change.id,
       change.previous.transcriptProviderID == EndpointHarness.claudeCode.providerID,
