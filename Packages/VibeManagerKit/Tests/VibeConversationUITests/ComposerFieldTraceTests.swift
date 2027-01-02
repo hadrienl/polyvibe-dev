@@ -127,6 +127,39 @@ struct ComposerFieldTraceTests {
     #expect(textView.string == "abc")
   }
 
+  @Test("A field its gate does not know is still heard, where the gate is; another is not")
+  func unknownField() async throws {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let place = NSRect(x: 10, y: 10, width: 200, height: 40)
+    func field(_ frame: NSRect) -> (NSScrollView, NSTextView) {
+      let scroll = NSScrollView(frame: frame)
+      let text = NSTextView(frame: NSRect(origin: .zero, size: frame.size))
+      scroll.documentView = text
+      return (scroll, text)
+    }
+    let (mine, text) = field(place)
+    let (other, otherText) = field(place.offsetBy(dx: 0, dy: 100))
+    // Below its gate: the gate looks for its field above it only.
+    let gate = HiddenFieldGate.GateView(frame: place)
+    for view in [mine, other, gate] { window.contentView?.addSubview(view) }
+    var draft = ""
+    gate.trace.draft = { draft }
+    gate.trace.isMine = { gate.isInPlace($0) }
+    otherText.insertText("b", replacementRange: NSRange(location: 0, length: 0))
+    #expect(gate.trace.textView == nil)
+    text.insertText("a", replacementRange: NSRange(location: 0, length: 0))
+    #expect(gate.trace.textView === text)
+    while gate.trace.gap == nil { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(gate.trace.gap == .draftMissed)
+    draft = "a"
+    gate.trace.rendered = "a"
+    gate.trace.isMine = nil
+  }
+
   @Observable final class Box { var text = "" }
   private struct Field: View {
     @Bindable var box: Box

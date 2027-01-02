@@ -60,11 +60,15 @@ final class ComposerFieldTrace {
   private var began = Date()
   private var lines: [String] = []
   private var isSent = false
-  private weak var textView: NSTextView?
+  private(set) weak var textView: NSTextView?
+  /// Whether a text view not followed is this composer's all the same.
+  var isMine: ((NSTextView) -> Bool)?
   private var check: Task<Void, Never>?
 
   init(delay: Duration = .milliseconds(700)) {
     self.delay = delay
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(edited), name: NSText.didChangeNotification, object: nil)
   }
 
   static func gap(shown: String, draft: String, rendered: String) -> Gap? {
@@ -72,24 +76,28 @@ final class ComposerFieldTrace {
     return rendered != draft ? .viewStale : nil
   }
 
-  /// Follows the edits of `textView` by their notification, which needs no delegate.
   func follow(_ textView: NSTextView) {
     guard self.textView !== textView else { return }
     stop()
     self.textView = textView
-    NotificationCenter.default.addObserver(
-      self, selector: #selector(edited), name: NSText.didChangeNotification, object: textView)
   }
 
   func stop() {
-    NotificationCenter.default.removeObserver(self)
     check?.cancel()
     check = nil
     finish("the field is gone")
     textView = nil
   }
 
+  /// Every text view's edits are heard, by a notification that needs no delegate: a field its
+  /// composer lost track of is one of the faults looked for.
   @objc private func edited(_ notification: Notification) {
+    guard let edited = notification.object as? NSTextView else { return }
+    if edited !== textView {
+      guard isMine?(edited) == true else { return }
+      Self.note("a field its composer did not know")
+      follow(edited)
+    }
     guard check == nil else { return }
     check = Task { [weak self, delay] in
       // Looked at again while they differ: what puts them right tells as much as what broke them.

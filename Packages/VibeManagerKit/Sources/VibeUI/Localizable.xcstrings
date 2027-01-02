@@ -1407,7 +1407,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aussi quand le texte tapé dans le champ de message n’atteint pas son message : cette issue ne contient que des longueurs et l’état du champ, jamais ce que vous avez tapé."
+            "value" : "Aussi quand le texte tapé dans le champ de message n’atteint pas son message : cette issue ne contient que des longueurs et l’état du champ, jamais ce que vous avez tapé."
           }
         },
         "hi" : {
